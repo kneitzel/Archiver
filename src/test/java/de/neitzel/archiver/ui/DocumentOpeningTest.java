@@ -28,7 +28,7 @@ class DocumentOpeningTest {
     private static void fx(Runnable action) throws Exception {
         var task = new FutureTask<Void>(action, null); Platform.runLater(task); task.get(10, TimeUnit.SECONDS);
     }
-    private static void await(BooleanSupplier condition) throws Exception {
+    private static void await(BooleanSupplier condition, String description) throws Exception {
         var matched = new AtomicBoolean();
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (System.nanoTime() < until) {
@@ -36,7 +36,7 @@ class DocumentOpeningTest {
             if (matched.get()) return;
             Thread.sleep(10);
         }
-        fail("Timed out waiting for document tab");
+        fail("Timed out waiting for " + description);
     }
 
     @ParameterizedTest @CsvSource({"pdf,false", "html,false", "pdf,true", "html,true"})
@@ -73,7 +73,14 @@ class DocumentOpeningTest {
                 var bar = (MenuBar) stageRef.get().getScene().lookup(".menu-bar");
                 return bar.getMenus().stream().flatMap(menu -> menu.getItems().stream())
                         .anyMatch(item -> item.getText().equals("Neu einlesen") && !item.isDisable());
-            });
+            }, "archive readiness");
+            if (!trash) await(() -> {
+                if (!(stageRef.get().getScene().lookup(".data-grid") instanceof DataGrid<?, ?> grid)) {
+                    return false;
+                }
+                var state = grid.stateProperty().get();
+                return state != null && state.result() != null && !state.result().rows().isEmpty();
+            }, "document row in the file grid");
             fx(() -> {
                 windows.addAll(Window.getWindows());
                 if (trash) {
@@ -91,7 +98,7 @@ class DocumentOpeningTest {
                 }
                 opener.get().run();
             });
-            await(() -> stageRef.get().getScene().lookup("#document-details") != null);
+            await(() -> stageRef.get().getScene().lookup("#document-details") != null, "document tab");
             var first = new AtomicReference<Node>();
             fx(() -> {
                 first.set(stageRef.get().getScene().lookup("#document-details"));
@@ -114,7 +121,7 @@ class DocumentOpeningTest {
             if (!trash) await(() -> {
                 var details = stageRef.get().getScene().lookup("#document-details");
                 return details != null && details != first.get();
-            });
+            }, "additional document tab");
         } finally {
             fx(() -> {
                 try {
