@@ -1,0 +1,252 @@
+package de.neitzel.archiver.core;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import de.neitzel.archiver.core.ReadingProgress.Anchor;
+import de.neitzel.archiver.core.ReadingProgress.Saved;
+import de.neitzel.archiver.document.EpubBook;
+import de.neitzel.archiver.document.PdfFile;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class ReadingAndSearchTest {
+    @TempDir Path temporary;
+    private static final Anchor START = new Anchor(0, -1, 0, 0, "");
+
+    @Test
+    void indexesFiveFormatsAndShowsReasonsWhenContentIsUnavailable() throws Exception {
+        var root = Files.createDirectory(temporary.resolve("Archiv"));
+        pdf(root.resolve("Belege.pdf"), "Zeilenfund Beitrag", "Zeilenfund Jahresende");
+        pdf(root.resolve("Scan.pdf"), "");
+        epub(root.resolve("Roman.epub"), false, "<h1>Ankunft</h1><p>Zeilenfund im Absatz.</p>");
+        epub(root.resolve("Schutz.epub"), true, "<p>Verborgener Zeilenfund</p>");
+        Files.writeString(root.resolve("Defekt.pdf"), "kein PDF");
+        Files.writeString(root.resolve("Web.html"), """
+                <html><head><title>Titelwort</title><script>unsichtbar</script></head>
+                <body><p>Zeilenfund im Web</p><span hidden>versteckt</span></body></html>
+                """);
+        Files.writeString(root.resolve("Notiz.md"), "# Markdownwort\n\nEin **Zeilenfund**");
+        Files.writeString(root.resolve("Brief.eml"), """
+                From: sender@example.com
+                To: recipient@example.org
+                Subject: Betreffwort
+                MIME-Version: 1.0
+                Content-Type: multipart/mixed; boundary=x
+
+                --x
+                Content-Type: text/plain
+
+                Zeilenfund im Brief
+                --x
+                Content-Type: text/plain
+                Content-Disposition: attachment; filename="Anhangsname.txt"
+
+                UnindizierterAnhangsinhalt
+                --x--
+                """);
+
+        try (var archive = archive(root, false)) {
+            var snapshot = archive.refresh();
+            assertEquals(Set.of("Belege.pdf", "Roman.epub", "Web.html", "Notiz.md", "Brief.eml"),
+                    paths(snapshot, archive.search("Zeilenfund").keySet()));
+            var pages = archive.search("Beitrag Jahresende").get(find(snapshot, "Belege.pdf").id()).places();
+            assertEquals(List.of(0, 1), pages.stream().map(SearchResult.Place::unit).toList());
+            var paragraph = archive.search("Zeilenfund").get(find(snapshot, "Roman.epub").id()).places().getFirst();
+            assertEquals(0, paragraph.unit());
+            assertEquals(1, paragraph.block());
+            assertTrue(paragraph.snippet().contains("Zeilenfund"));
+            assertEquals(Set.of("Brief.eml"), paths(snapshot, archive.search("Anhangsname Betreffwort").keySet()));
+            assertTrue(archive.search("UnindizierterAnhangsinhalt").isEmpty());
+            assertTrue(archive.search("unsichtbar").isEmpty());
+            assertTrue(archive.search("versteckt").isEmpty());
+            assertEquals(Set.of("Web.html"), paths(snapshot, archive.search("Titelwort").keySet()));
+            assertEquals(Set.of("Notiz.md"), paths(snapshot, archive.search("Markdownwort").keySet()));
+            assertEquals("PDF ohne Textschicht", find(snapshot, "Scan.pdf").searchStatus());
+            assertTrue(find(snapshot, "Schutz.epub").searchStatus().contains("DRM"));
+            assertTrue(find(snapshot, "Defekt.pdf").searchStatus().contains("unlesbar"));
+            assertEquals(Set.of("Schutz.epub"), paths(snapshot, archive.search("Schutz").keySet()));
+            assertEquals(Set.of("Scan.pdf"), paths(snapshot, archive.search("Scan").keySet()));
+
+            Files.writeString(root.resolve("Notiz.md"), "# NeuerInhalt");
+            var updated = archive.refresh();
+            assertEquals(Set.of("Notiz.md"), paths(updated, archive.search("NeuerInhalt").keySet()));
+            assertTrue(archive.search("Markdownwort").isEmpty());
+            var indexedBook = find(updated, "Belege.pdf");
+            archive.setTags(indexedBook, List.of("Beleg"));
+            var rebuilt = archive.rebuildSearchIndex();
+            assertEquals(List.of("Beleg"), find(rebuilt, "Belege.pdf").tags());
+            assertEquals(indexedBook.id(), find(rebuilt, "Belege.pdf").id());
+            assertEquals(Set.of("Notiz.md"), paths(rebuilt, archive.search("NeuerInhalt").keySet()));
+        }
+    }
+
+    @Test
+    void formatsUseStableAnchorsAndUpdatedEditionsRequireUniqueMatching() throws Exception {
+        var path = temporary.resolve("Buch.pdf");
+        pdf(path, "Seite mit stabilem Inhalt", "Noch eine Seite");
+        try (var original = new PdfFile(path)) {
+            var old = original.text().getFirst();
+            var start = new Anchor(old.unit(), -1, 0.1, 0.43, old.anchor());
+            assertTrue(original.render(0).getHeight() > 100);
+
+            var revised = temporary.resolve("Neu.pdf");
+            pdf(revised, "Neu eingefuegt", "Seite mit stabilem Inhalt", "Noch eine Seite");
+            try (var edition = new PdfFile(revised)) {
+                var match = ReadingProgress.relocate(start, edition.text());
+                assertEquals(1, match.unit());
+                assertEquals(0.43, match.y());
+            }
+            var duplicate = temporary.resolve("Doppelt.pdf");
+            pdf(duplicate, "Seite mit stabilem Inhalt", "Seite mit stabilem Inhalt");
+            try (var edition = new PdfFile(duplicate)) {
+                assertNull(ReadingProgress.relocate(start, edition.text()));
+            }
+        }
+
+        var first = temporary.resolve("Alt.epub");
+        epub(first, false, "<h1>Titel</h1><p>Der Absatz bleibt gleich.</p>");
+        var second = temporary.resolve("Neu.epub");
+        epub(second, false, "<h1>Titel</h1><p>Neu.</p><p>Der Absatz bleibt gleich.</p>");
+        var old = EpubBook.read(first).fragments().get(1);
+        var revised = EpubBook.read(second);
+        var match = ReadingProgress.relocate(new Anchor(0, 1, 0, 0, old.anchor()), revised.fragments());
+        assertEquals(2, match.block());
+        assertTrue(revised.chapters().getFirst().html().contains("data-archiver-paragraph=\"2\""));
+    }
+
+    @Test
+    void readonlyIndexStaysInMemoryAndNewerLocalProgressWinsWhenWritableAgain() throws Exception {
+        var root = Files.createDirectory(temporary.resolve("Archiv"));
+        pdf(root.resolve("Buch.pdf"), "Abschnitt");
+        var file = root.resolve(LocalArchive.DATABASE_NAME);
+
+        try (var writable = archive(root, false)) {
+            var entry = find(writable.refresh(), "Buch.pdf");
+            writable.readingProgress(entry).save(saved(10, 0.2));
+        }
+        byte[] original = Files.readAllBytes(file);
+        Files.writeString(root.resolve("Neu.md"), "ZusaetzlicherSuchtext");
+        try (var readonly = archive(root, true)) {
+            var snapshot = readonly.refresh();
+            var entry = find(snapshot, "Buch.pdf");
+            assertEquals(Set.of("Neu.md"), paths(snapshot, readonly.search("ZusaetzlicherSuchtext").keySet()));
+            var progress = readonly.readingProgress(entry);
+            assertEquals(0.2, progress.restore(START, List::of).anchor().y());
+            progress.save(saved(20, 0.7));
+            assertEquals(0.7, progress.restore(START, List::of).anchor().y());
+        }
+        assertArrayEquals(original, Files.readAllBytes(file));
+        var copy = Files.createDirectory(temporary.resolve("Kopie"));
+        Files.copy(file, copy.resolve(LocalArchive.DATABASE_NAME));
+        Files.copy(root.resolve("Buch.pdf"), copy.resolve("Buch.pdf"));
+        try (var separate = archive(copy, true)) {
+            var progress = separate.readingProgress(find(separate.refresh(), "Buch.pdf"));
+            assertEquals(0.2, progress.restore(START, List::of).anchor().y());
+        }
+        try (var writable = archive(root, false)) {
+            var entry = find(writable.refresh(), "Buch.pdf");
+            assertEquals(0.7, ReadingProgress.decode(entry.position()).anchor().y());
+            writable.readingProgress(entry).save(saved(15, 0.5));
+            assertEquals(0.7, writable.readingProgress(entry).restore(START, List::of).anchor().y());
+        }
+    }
+
+    @Test
+    void provesFormerPositionBeforeUsingItAndReportsWhenItCannotBeLocated() throws Exception {
+        var root = Files.createDirectory(temporary.resolve("Archiv"));
+        var path = root.resolve("Buch.epub");
+        epub(path, false, "<h1>Titel</h1><p>Alter Absatz</p>");
+        try (var archive = archive(root, false)) {
+            var original = find(archive.refresh(), "Buch.epub");
+            var old = EpubBook.read(path).fragments().get(1);
+            archive.readingProgress(original).save(Saved.capture(new Anchor(0, 1, 0, 0, old.anchor())));
+            epub(path, false, "<h1>Titel</h1><p>Neuer Absatz</p>");
+            var changed = archive.refresh();
+            var entry = find(changed, "Buch.epub");
+            archive.assign(changed.pending().getFirst(), entry, false, true);
+            var restored = archive.readingProgress(entry).restore(START, EpubBook.read(path)::fragments);
+            assertEquals(START, restored.anchor());
+            assertTrue(restored.notice().contains("nicht eindeutig"));
+            assertNull(find(archive.refresh(), "Buch.epub").positionToResolve());
+        }
+    }
+
+    private static Saved saved(long time, double y) {
+        return new Saved(Instant.ofEpochSecond(time).toString(), new Anchor(0, -1, 0, y, "anchor"));
+    }
+
+    private LocalArchive archive(Path root, boolean readOnly) throws Exception {
+        return new LocalArchive(root, readOnly, temporary.resolve("profile"));
+    }
+
+    private static Set<String> paths(LocalArchive.Snapshot snapshot, Set<String> ids) {
+        return snapshot.entries().stream().filter(entry -> ids.contains(entry.id()))
+                .map(LocalArchive.Entry::path).collect(java.util.stream.Collectors.toSet());
+    }
+
+    private static LocalArchive.Entry find(LocalArchive.Snapshot snapshot, String path) {
+        return snapshot.entries().stream().filter(entry -> entry.path().equals(path)).findFirst().orElseThrow();
+    }
+
+    static void pdf(Path path, String... pages) throws Exception {
+        try (var document = new PDDocument()) {
+            for (String text : pages) {
+                var page = new PDPage();
+                document.addPage(page);
+                if (!text.isEmpty()) {
+                    try (var stream = new PDPageContentStream(document, page)) {
+                        stream.beginText();
+                        stream.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 16);
+                        stream.newLineAtOffset(60, 650);
+                        stream.showText(text);
+                        stream.endText();
+                    }
+                }
+            }
+            document.save(path.toFile());
+        }
+    }
+
+    static void epub(Path path, boolean drm, String body) throws Exception {
+        try (var zip = new ZipOutputStream(Files.newOutputStream(path))) {
+            put(zip, "META-INF/container.xml", """
+                    <container><rootfiles><rootfile full-path="OPS/content.opf"/></rootfiles></container>
+                    """);
+            put(zip, "OPS/content.opf", """
+                    <package xmlns:dc="http://purl.org/dc/elements/1.1/">
+                      <metadata><dc:title>Buchtitel</dc:title></metadata>
+                      <manifest><item id="kapitel" href="kapitel.xhtml" media-type="application/xhtml+xml"/></manifest>
+                      <spine><itemref idref="kapitel"/></spine>
+                    </package>
+                    """);
+            put(zip, "OPS/kapitel.xhtml", "<html><body>" + body + "</body></html>");
+            if (drm) {
+                put(zip, "META-INF/encryption.xml", """
+                        <encryption xmlns:enc="http://www.w3.org/2001/04/xmlenc#">
+                          <enc:EncryptedData><enc:EncryptionMethod Algorithm="opaque"/>
+                          <enc:CipherData><enc:CipherReference URI="OPS/kapitel.xhtml"/></enc:CipherData></enc:EncryptedData>
+                        </encryption>
+                        """);
+            }
+        }
+    }
+
+    private static void put(ZipOutputStream zip, String name, String text) throws Exception {
+        zip.putNextEntry(new ZipEntry(name));
+        zip.write(text.getBytes(StandardCharsets.UTF_8));
+        zip.closeEntry();
+    }
+}
