@@ -5,28 +5,36 @@ Archiver ist eine eigenständige JavaFX-Anwendung für verzeichnisbasierte Archi
 ## Archiv öffnen
 
 1. Über **Archiv → Archiv öffnen …** einen vorhandenen Ordner auswählen. Ein leerer Ordner kann als neues Archiv dienen. Beim ersten beschreibbaren Öffnen legt Archiver `archiver.sqlite` an. Der Katalog speichert den Dateibestand und die Ersterfassung mit Pfaden relativ zur Archivwurzel.
-2. Links einen Ordner wählen. Die Liste zeigt Dateien aus diesem Ordner und seinen Unterordnern. **Neu einlesen** erfasst Änderungen von außerhalb der App. **Volltextindex neu aufbauen** erstellt die abgeleiteten Suchdaten aus den Dateien erneut.
+   Bei bestehenden Archiven zeigt Archiver zuerst den gespeicherten Katalog mit dem Ordnerbaum. Danach liest es die Ordnerregeln und Dateien ein, gleicht den Bestand ab, aktualisiert den Volltextindex und prüft auf lokale Mail-Altarchive. Die Statusleiste zeigt die laufende Phase und die Zähler für Ordner und Dateien. Der Serverabruf wird über die Mailkonten separat gestartet.
+2. Links einen Ordner doppelklicken oder im Kontextmenü **Öffnen** wählen. **In neuem Tab öffnen** behält die bisherige Liste mit ihren Filtern. Die lokale Symbolleiste schaltet zwischen **Ordner anzeigen** (direkte Unterordner und Dateien) und **Dateien rekursiv anzeigen** um. Die NeitzelLib DataGrid gruppiert die aktuelle Seite, zum Beispiel nach Ordner oder Dateityp. **Neu einlesen** erfasst Änderungen von außerhalb der App. **Volltextindex neu aufbauen** erstellt die abgeleiteten Suchdaten aus den Dateien erneut.
 3. Über **Bestand → Ordnerregeln …** die lokale Beschreibung, die Dateiliste und den Mail-Typ bearbeiten. Vor dem Speichern zeigt Archiver, wie viele Dateien und Ordner neu betroffen sind. Betroffene Dateien bleiben am vorhandenen Pfad und in der Liste.
 4. **Archiv → Archiv schreibgeschützt öffnen …** liest den Bestand und den vorhandenen Katalog ohne Schreibzugriff. Ein Ordner ohne Katalog lässt sich auf diesem Weg ebenfalls ansehen.
+
+Unter **Archiv → Zuletzt geöffnet** stehen die letzten zehn erfolgreich geöffneten Archive. Beim Start ohne Archivargument öffnet Archiver den jüngsten Eintrag im gespeicherten Öffnungsmodus, sofern der Ordner verfügbar ist. Unter macOS liegen die Benutzereinstellungen in `~/Library/Application Support/Archiver/config.json`.
 
 Die [lokalen KI-Ablagevorschläge](https://gitea.neitzel.de/konrad/workspace-java/src/branch/main/docs/issues/2026-11-20-mailarchive-universelles-archiv/ki-ablagevorschlaege.md) sind als zukünftiges Feature dokumentiert. Die Umsetzung ist zurückgestellt.
 
 ## Mailbestand übernehmen und abgleichen
 
-Über **Mail → Mailkonten verwalten …** kannst du einen EML-Ordner, einen Altarchiv-Ordner mit `config.yml` und `eml/` oder ein Konto aus einer geschlossenen MailArchive-Datenbank übernehmen. Jeder Bestand erhält einen eigenen Mail-Teilbaum. Ein EML-Ordner im aktuellen Archiv kann direkt verwendet werden. Externe EMLs werden mitsamt leeren Ordnern in ein neues oder leeres Ziel kopiert. Die Quelldateien bleiben erhalten.
+Kopiere den Altarchiv-Ordner mitsamt EML-Dateien und geschlossener MailArchive-Datenbank in das Archiver-Archiv. Beim beschreibbaren Öffnen, unter **Archiv → Neu einlesen** und beim Neuaufbau des Volltextindexes fragt Archiver, ob es erkannte Mailkonten übernehmen soll. Dazu gehören MailArchive-Datenbanken mit lokal zuordenbarem EML-Ordner und Altarchive mit `config.yml` und `eml/`. **Später** verschiebt die Frage bis zum nächsten Öffnen. Lose EML-Dateien sind über die normale Archivsuche auffindbar.
+
+Bestätigte Konten erscheinen unter **Mail → Mailkonten verwalten …**. Hat derselbe Ordner bereits ein lokales Konto ohne Serververbindung, ergänzt Archiver dieses Konto. Bei einer kopierten MailArchive-Datenbank ordnet Archiver den alten Pfad anhand der mitkopierten Ordnerstruktur zu. Der kopierte Ordner sollte dafür seinen bisherigen Namen behalten.
 
 Archiver übernimmt bekannte Kontoeinstellungen und Abgleichdaten. Zugangsdaten gibst du beim ersten Abgleich ein oder speicherst sie über **Serververbindung …** im Systemschlüsselbund. Bei Go-Altarchiven werden Teil-Tage in der Aufbewahrungsfrist auf volle Tage aufgerundet. Wenn das Altprofil Port 143 ohne direktes TLS verwendet, verlangt Archiver STARTTLS.
 
-Bei Übernahme am bestehenden Ort indiziert Archiver den Bestand neu. Erst danach entfernt es eine eindeutig als separater alter Volltextindex erkannte `database.search.db`. Originale, Abgleichdatenbanken und unbekannte Altdateien bleiben erhalten. Schließe das Quellprogramm vor der Übernahme. Bei einem Fehler beim Indexaufbau kann die Übernahme für denselben Altordner und Kontonamen erneut gestartet werden.
+Beim Altarchiv mit separatem Suchindex indiziert Archiver den Bestand neu. Erst danach entfernt es eine eindeutig als alter Volltextindex erkannte `database.search.db`. Originale, Abgleichdatenbanken und unbekannte Altdateien bleiben erhalten. Bei einem Fehler beim Indexaufbau bietet der nächste Scan die Übernahme erneut an.
 
 1. **Mailabgleich aktivieren** schaltet Abruf und Prüflauf für das gewählte Konto frei.
 2. **Abrufen ohne Löschen** ist jederzeit nach Aktivierung möglich. **Prüflauf ohne Löschen** prüft die Zuordnungen gegen die Servernachrichten und zeigt bestätigte und übersprungene Fälle.
-3. Bei positiver Aufbewahrungsfrist kannst du nach dem Prüflauf **Serverlöschungen freigeben**. Die Freigabe gilt für Konto, Verbindung und geöffneten Archivstandort. Beim erneut geöffneten Archiv beginnt der Ablauf mit deaktiviertem Abgleich.
+3. Bei positiver Aufbewahrungsfrist kannst du **Serverlöschungen freigeben** wählen. Falls noch ein Prüflauf fehlt, führt die Schaltfläche zuerst durch einen Prüflauf ohne Löschen. Anschließend bestätigst du die Freigabe separat. Sie gilt für Konto, Verbindung und geöffneten Archivstandort. Beim erneut geöffneten Archiv beginnt der Ablauf mit deaktiviertem Abgleich.
 4. **Löschlauf starten** löst den getrennten Lauf aus. Vor der Löschung werden Serveridentität, Alter und vollständige Bytegleichheit mit der lokalen EML geprüft. Die lokale EML bleibt erhalten. Du kannst die Freigabe auch widerrufen.
 
 ## Suchen, anzeigen und weiterlesen
 
-- **Volltextsuche** durchsucht Dateinamen sowie lesbare Inhalte aus EML, HTML, Markdown, PDF und EPUB. Alle eingegebenen Suchwörter müssen im Archiveintrag vorkommen. Die Suche berücksichtigt Wortanfänge. Die Tag-Filter sind durch Kommas getrennt und alle gesetzten Tags müssen passen. **Gesamtes Archiv** erweitert die Suche über den links gewählten Ordner hinaus.
+- **Bearbeiten → Suchen …** öffnet die Suchleiste im Inhalts-Tab, auch im abgedockten Fenster. Der Kurzbefehl ist **⌘F** beziehungsweise **Strg+F**. Ein Suchbegriff oder Tag-Filter schaltet auf die rekursive Dateiansicht um. **Gesamtes Archiv** erweitert den Suchbereich. **×** oder **Esc** schließt die Leiste, leert die Filter und stellt die vorige Ansicht wieder her. Die Volltextsuche berücksichtigt Wortanfänge in Dateinamen und lesbaren Inhalten. Alle Suchwörter und alle durch Kommas getrennten Tags müssen passen.
+- Eine geöffnete E-Mail erscheint als Tab im Hauptfenster. Ziehe den Tab aus dem Hauptfenster, um die Nachricht in einem eigenen Fenster zu lesen. Du kannst den Tab in die Hauptanwendung zurückziehen. Über **Archiv → Archivübersicht anzeigen** erreichst du die Dateiliste.
+- Unter dem geöffneten Dokument zeigen **Tags** und **Datei** die Stichwörter und den Dateistatus. Die Tag-Eingabe schlägt bekannte Tags aus dem Archiv vor. Das × entfernt den betreffenden Tag vom Dokument.
+- Die Spalte **Betreff / Textausschnitt** zeigt bei E-Mails den Betreff, solange kein Suchausschnitt vorliegt. **Formatregel** zeigt, ob die Dateiendung nach den wirksamen Ordnerregeln erlaubt ist.
 - Ein Treffer zeigt einen Textausschnitt. Über **Zur Fundstelle …** lassen sich PDF-Seiten oder EPUB-Kapitel und -Absätze einzeln öffnen. Ein Doppelklick oder die Eingabetaste öffnet den Eintrag regulär. Der **Volltextstatus** erklärt fehlenden oder eingeschränkten Text, etwa bei Scan-PDFs ohne Textschicht, geschützten EPUBs und beschädigten Dateien. Die Einträge bleiben über Dateiname und Tags auffindbar.
 - Die internen Ansichten öffnen PDF und EPUB an der gespeicherten Stelle. PDF merkt sich Seite und relative Position, EPUB den sichtbaren Absatz. Archiver speichert nach einer kurzen Lesepause und beim Schließen. Ein Sprung aus der Suche allein lässt den Lesefortschritt bestehen. **Extern öffnen** übergibt die Datei an das Betriebssystem.
 - Im schreibgeschützten Modus liegt der Suchindex im Arbeitsspeicher. Neue Lesepositionen liegen im lokalen Archiver-Profil. Beim beschreibbaren Öffnen derselben Archivfassung gewinnt die neuere Position für denselben Archiveintrag und Dateiinhalt. Archivkopien an anderen Orten behalten ihre eigenen lokalen Lesepositionen.
@@ -73,10 +81,11 @@ Archiver liest eine UTF-8-JSON-Datei namens `.config` direkt im jeweiligen Ordne
 - `add` und `remove` enthalten Dateiendungen. Groß- und Kleinschreibung sowie ein führender Punkt sind beim Einlesen unerheblich. Wenn dieselbe Endung in beiden Listen steht, greift `remove`.
 - `type: "mail"` beginnt einen Mail-Teilbaum. In diesem Teilbaum kann die wirksame Dateiliste höchstens EML enthalten. `type: "general"` in einem Nachkommen hebt diese Grenze nicht auf.
 - Die Beschreibung gilt für den Ordner, in dem sie steht. Zusätzliche JSON-Felder bleiben beim Bearbeiten im Dialog erhalten.
+- `hiddenFiles` enthält einen Java-RegEx für vollständige Dateinamen. Die **Ordnerkonfiguration** im Baum bearbeitet ihn. Er gilt zusätzlich zu den Ausdrücken der Elternordner und zu **Archiv → Einstellungen → Versteckte Dateien**. Dort ist `\.DS_Store` vorgegeben. Ein leeres Feld deaktiviert den jeweiligen Ausdruck. Ausgeblendete Dateien bleiben im Katalog.
 
 ## Bauen und starten
 
-Mit einem vollständigen JDK 25 auf dem Zielbetriebssystem bauen. Das Projekt nutzt `de.neitzel.lib:fx:1.0.2-SNAPSHOT`. Falls es lokal noch fehlt, im benachbarten NeitzelLib-Checkout einmal `./mvnw -pl fx -am install` ausführen. Unter Windows ist der Maven-Wrapper als `mvnw.cmd` verfügbar.
+Mit einem vollständigen JDK 25 auf dem Zielbetriebssystem bauen. Das Projekt nutzt `de.neitzel.lib:fx:1.0.2-SNAPSHOT` mit `AutoCompleteTextField` und `TagChip`. Den passenden NeitzelLib-Stand mit `./mvnw -pl fx -am install` in dasselbe lokale Maven-Repository bauen, das Archiver verwendet. Unter Windows ist der Maven-Wrapper als `mvnw.cmd` verfügbar.
 
 ```sh
 ./mvnw verify

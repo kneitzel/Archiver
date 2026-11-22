@@ -60,6 +60,7 @@ class ReadingAndSearchTest {
 
         try (var archive = archive(root, false)) {
             var snapshot = archive.refresh();
+            assertEquals("Betreffwort", find(snapshot, "Brief.eml").subject());
             assertEquals(Set.of("Belege.pdf", "Roman.epub", "Web.html", "Notiz.md", "Brief.eml"),
                     paths(snapshot, archive.search("Zeilenfund").keySet()));
             var pages = archive.search("Beitrag Jahresende").get(find(snapshot, "Belege.pdf").id()).places();
@@ -86,10 +87,51 @@ class ReadingAndSearchTest {
             assertTrue(archive.search("Markdownwort").isEmpty());
             var indexedBook = find(updated, "Belege.pdf");
             archive.setTags(indexedBook, List.of("Beleg"));
+            assertEquals(List.of("Beleg", "Termin"), archive.changeTag(indexedBook, "Termin", true));
+            assertEquals(List.of("Beleg", "Termin"), archive.changeTag(indexedBook, "termin", true));
+            assertEquals(List.of("Beleg"), archive.changeTag(indexedBook, "Termin", false));
             var rebuilt = archive.rebuildSearchIndex();
             assertEquals(List.of("Beleg"), find(rebuilt, "Belege.pdf").tags());
             assertEquals(indexedBook.id(), find(rebuilt, "Belege.pdf").id());
             assertEquals(Set.of("Notiz.md"), paths(rebuilt, archive.search("NeuerInhalt").keySet()));
+        }
+    }
+
+    @Test
+    void restoresMailSubjectWhenAnExistingArchiveHasThePreviousIndexSchema() throws Exception {
+        var root = Files.createDirectory(temporary.resolve("Alt"));
+        Files.writeString(root.resolve("Mail.eml"), "Subject: Erhaltener Betreff\r\n\r\nInhalt\r\n");
+        String id;
+        try (var archive = archive(root, false)) {
+            var entry = find(archive.refresh(), "Mail.eml");
+            id = entry.id();
+            archive.setTags(entry, List.of("Altbestand"));
+        }
+        try (var connection = java.sql.DriverManager.getConnection(
+                "jdbc:sqlite:" + root.resolve(LocalArchive.DATABASE_NAME));
+             var statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE indexed_documents DROP COLUMN subject");
+            statement.execute("DROP TABLE catalog_folders");
+            statement.execute("UPDATE document_text SET rowid=4711");
+            statement.execute("PRAGMA user_version=3");
+        }
+        try (var archive = archive(root, false)) {
+            var cached = find(archive.cachedSnapshot().orElseThrow(), "Mail.eml");
+            assertEquals(id, cached.id());
+            assertEquals(List.of("Altbestand"), cached.tags());
+            var entry = find(archive.refresh(), "Mail.eml");
+            assertEquals("Erhaltener Betreff", entry.subject());
+            assertEquals(id, entry.id());
+            assertEquals(List.of("Altbestand"), entry.tags());
+            assertEquals(Set.of(id), archive.search("Erhaltener").keySet());
+        }
+        try (var connection = java.sql.DriverManager.getConnection(
+                "jdbc:sqlite:" + root.resolve(LocalArchive.DATABASE_NAME));
+             var statement = connection.createStatement();
+             var rows = statement.executeQuery("SELECT rowid FROM document_text")) {
+            assertTrue(rows.next());
+            assertEquals(4711L, rows.getLong(1));
+            assertFalse(rows.next());
         }
     }
 

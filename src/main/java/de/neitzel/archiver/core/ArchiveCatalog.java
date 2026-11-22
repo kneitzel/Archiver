@@ -9,6 +9,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,7 +19,7 @@ import org.sqlite.SQLiteConfig;
 
 final class ArchiveCatalog {
     private static final int APPLICATION_ID = 0x41524348;
-    private static final int VERSION = 3;
+    private static final int VERSION = 5;
     private static final Gson JSON = new Gson();
     private static final TypeToken<List<String>> TAGS = new TypeToken<>() {};
 
@@ -54,7 +55,7 @@ final class ArchiveCatalog {
         var config = new SQLiteConfig();
         config.setReadOnly(readOnly);
         config.setBusyTimeout(5000);
-        config.setTransactionMode(SQLiteConfig.TransactionMode.IMMEDIATE);
+        config.setTransactionMode(readOnly ? SQLiteConfig.TransactionMode.DEFERRED : SQLiteConfig.TransactionMode.IMMEDIATE);
         var connection = DriverManager.getConnection("jdbc:sqlite:" + path.toUri().toASCIIString(),
                 config.toProperties());
         try {
@@ -64,9 +65,9 @@ final class ArchiveCatalog {
                 upgrade(connection);
             } else if (application != APPLICATION_ID) {
                 throw new SQLException("Die vorhandene Datei ist keine Archiver-Datenbank.");
-            } else if ((version == 1 || version == 2) && !readOnly) {
+            } else if (version >= 1 && version < VERSION && !readOnly) {
                 upgrade(connection);
-            } else if (version != VERSION && version != 1 && version != 2) {
+            } else if (version < 1 || version > VERSION) {
                 throw new SQLException("Die Version der Archiver-Datenbank wird nicht unterstützt.");
             }
             return connection;
@@ -106,6 +107,36 @@ final class ArchiveCatalog {
             try (var rows = query.executeQuery()) {
                 return rows.next() ? row(rows) : null;
             }
+        }
+    }
+
+    static List<LocalArchive.Folder> folders(Connection connection) throws SQLException {
+        var result = new ArrayList<LocalArchive.Folder>();
+        if (pragma(connection, "user_version") < 5) return result;
+        try (var sql = connection.createStatement(); var rows = sql.executeQuery("""
+                SELECT path,parent,name,rules FROM catalog_folders ORDER BY length(path),path
+                """)) {
+            while (rows.next()) {
+                result.add(new LocalArchive.Folder(rows.getString(1), rows.getString(2), rows.getString(3),
+                        JSON.fromJson(rows.getString(4), FolderRules.class)));
+            }
+        }
+        return result;
+    }
+
+    static void cacheFolders(Connection connection, List<LocalArchive.Folder> folders) throws SQLException {
+        try (var sql = connection.createStatement()) {
+            sql.executeUpdate("DELETE FROM catalog_folders");
+        }
+        try (var save = connection.prepareStatement("INSERT INTO catalog_folders VALUES (?,?,?,?)")) {
+            for (var folder : folders) {
+                save.setString(1, folder.path());
+                save.setString(2, folder.parent());
+                save.setString(3, folder.name());
+                save.setString(4, JSON.toJson(folder.rules()));
+                save.addBatch();
+            }
+            save.executeBatch();
         }
     }
 
@@ -234,6 +265,11 @@ final class ArchiveCatalog {
                 statement.execute("DROP TABLE previous_entries");
             }
             DocumentIndex.create(connection);
+            statement.execute("""
+                    CREATE TABLE IF NOT EXISTS catalog_folders (
+                        path TEXT PRIMARY KEY NOT NULL, parent TEXT, name TEXT NOT NULL, rules TEXT NOT NULL
+                    )
+                    """);
             statement.execute("PRAGMA application_id = " + APPLICATION_ID);
             statement.execute("PRAGMA user_version = " + VERSION);
             connection.commit();

@@ -14,6 +14,40 @@ class LocalArchiveTest {
     @TempDir Path workspace;
 
     @Test
+    void showsSavedFoldersAndEntriesBeforeCheckingCurrentFiles() throws Exception {
+        var root = Files.createDirectory(workspace.resolve("Archiv"));
+        var empty = Files.createDirectory(root.resolve("Leer"));
+        var folder = Files.createDirectory(root.resolve("Briefe"));
+        Files.writeString(folder.resolve(".config"), """
+                {"description":"Korrespondenz","hiddenFiles":"intern.*"}
+                """);
+        var previous = Files.writeString(folder.resolve("Brief.eml"), "Subject: Alter Betreff\r\n\r\nInhalt");
+        try (var archive = new LocalArchive(root, false)) {
+            assertTrue(archive.cachedSnapshot().isEmpty());
+            archive.refresh();
+        }
+        Files.delete(previous);
+        Files.delete(empty);
+        Files.writeString(folder.resolve("Neu.md"), "Neu");
+
+        try (var archive = new LocalArchive(root, false)) {
+            var preview = archive.cachedSnapshot().orElseThrow();
+            assertEquals("Alter Betreff", preview.entries().getFirst().subject());
+            assertEquals("Briefe/Brief.eml", preview.entries().getFirst().path());
+            assertEquals("intern.*", folder(preview, "Briefe").rules().hiddenFiles());
+            assertNotNull(folder(preview, "Leer"));
+            var progress = new java.util.ArrayList<String>();
+            var updated = archive.refresh(false, progress::add);
+            assertEquals(List.of("Briefe/Neu.md"), updated.entries().stream().map(LocalArchive.Entry::path).toList());
+            assertTrue(updated.folders().stream().noneMatch(entry -> entry.path().equals("Leer")));
+            assertTrue(progress.stream().anyMatch(message -> message.contains("2 Ordner")));
+            assertTrue(progress.stream().anyMatch(message -> message.startsWith("Dateiinhalte prüfen")));
+            assertTrue(progress.stream().anyMatch(message -> message.startsWith("Volltextindex")));
+            assertEquals(updated.folders(), archive.cachedSnapshot().orElseThrow().folders());
+        }
+    }
+
+    @Test
     void appliesInheritedResetsAndMailLimitsWithoutHidingFiles() throws Exception {
         var root = Files.createDirectory(workspace.resolve("Archiv %"));
         var invoices = Files.createDirectories(root.resolve("Haus/Rechnungen/2026"));

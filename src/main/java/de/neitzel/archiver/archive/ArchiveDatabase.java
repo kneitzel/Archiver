@@ -118,6 +118,10 @@ public record ArchiveDatabase(Path file, boolean portable) {
                     """);
             SyncStore.schema(c);
             sql.execute("CREATE TABLE IF NOT EXISTS jmap_account(source TEXT PRIMARY KEY, account TEXT NOT NULL)");
+            sql.execute("""
+                    CREATE TABLE IF NOT EXISTS legacy_mail_imports(
+                        owner INTEGER PRIMARY KEY REFERENCES accounts(id), indexed INTEGER NOT NULL)
+                    """);
             c.commit();
         }
         return database;

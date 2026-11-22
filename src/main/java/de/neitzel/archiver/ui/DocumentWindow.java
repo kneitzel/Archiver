@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
+import java.util.function.Supplier;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.Scene;
@@ -33,23 +34,45 @@ final class DocumentWindow {
     record Pdf(PdfFile file, Restored start) implements Content {}
     record Epub(EpubBook book, Restored start) implements Content {}
     record Markup(String body) implements Content {}
-    record Mail(MessageReader reader, MessageReader.Preview preview) implements Content {}
+    record Mail(Path path, MessageReader reader, MessageReader.Preview preview) {}
+    record MailView(Node content, Runnable close) {}
     record Prepared(Path path, Content content, ReadingProgress progress) {}
 
     static Prepared prepare(LocalArchive archive, LocalArchive.Entry entry,
-                            SearchResult.Place place) throws IOException, SQLException, jakarta.mail.MessagingException {
+                            SearchResult.Place place) throws IOException, SQLException {
         var path = archive.documentPath(entry);
         var progress = archive.readingProgress(entry);
         Content content = switch (entry.extension()) {
             case "pdf" -> pdf(path, progress, place);
             case "epub" -> epub(path, progress, place);
-            case "eml" -> {
-                var reader = new MessageReader();
-                yield new Mail(reader, reader.preview(path));
-            }
             default -> new Markup(DocumentContent.markup(path, entry.extension()).body().outerHtml());
         };
         return new Prepared(path, content, progress);
+    }
+
+    static Mail prepareMail(LocalArchive archive, LocalArchive.Entry entry)
+            throws IOException, jakarta.mail.MessagingException {
+        var path = archive.documentPath(entry);
+        var reader = new MessageReader();
+        return new Mail(path, reader, reader.preview(path));
+    }
+
+    static MailView mailView(Mail mail, DocumentDetails details) {
+        var view = new BorderPane();
+        // The owner follows the content when its tab moves to another window.
+        Supplier<Window> owner = () -> view.getScene().getWindow();
+        var pane = new MessagePane(
+                attachment -> saveAttachment(owner.get(), mail.path(), mail, attachment),
+                attachment -> openAttachment(owner.get(), mail.path(), mail, attachment));
+        var styles = DocumentWindow.class.getResource("archiver.css");
+        if (styles != null) {
+            pane.getStylesheets().add(styles.toExternalForm());
+        }
+        pane.display(mail.preview());
+        view.setTop(controls(mail.path(), owner));
+        view.setCenter(pane);
+        view.setBottom(details);
+        return new MailView(view, () -> pane.clear(""));
     }
 
     private static Pdf pdf(Path path, ReadingProgress progress, SearchResult.Place place)
@@ -79,7 +102,7 @@ final class DocumentWindow {
         return new Epub(book, start);
     }
 
-    static void show(Window owner, Prepared prepared) {
+    static void show(Window owner, Prepared prepared, DocumentDetails details, Runnable closed) {
         var stage = new Stage();
         stage.initOwner(owner);
         stage.initModality(Modality.WINDOW_MODAL);
@@ -87,16 +110,8 @@ final class DocumentWindow {
         var status = new Label();
         status.setWrapText(true);
         status.setPadding(new Insets(5, 10, 8, 10));
-        var external = new Button("Extern öffnen");
-        external.setOnAction(event -> {
-            try {
-                openExternally(prepared.path());
-            } catch (IOException failure) {
-                showError(stage, failure);
-            }
-        });
-        var controls = new HBox(10, external);
-        controls.setPadding(new Insets(8, 10, 5, 10));
+        status.visibleProperty().bind(status.textProperty().isNotEmpty());
+        status.managedProperty().bind(status.visibleProperty());
         Node center = switch (prepared.content()) {
             case Pdf loaded -> {
                 var tracker = new ReadingTracker(prepared.progress(), status);
@@ -118,17 +133,6 @@ final class DocumentWindow {
                 });
                 yield pane;
             }
-            case Mail loaded -> {
-                var pane = new MessagePane(
-                        attachment -> saveAttachment(stage, prepared.path(), loaded, attachment),
-                        attachment -> openAttachment(stage, prepared.path(), loaded, attachment));
-                var styles = DocumentWindow.class.getResource("archiver.css");
-                if (styles != null) {
-                    pane.getStylesheets().add(styles.toExternalForm());
-                }
-                pane.display(loaded.preview());
-                yield pane;
-            }
             case Markup loaded -> {
                 var pane = new WebView();
                 pane.setContextMenuEnabled(false);
@@ -137,8 +141,24 @@ final class DocumentWindow {
                 yield pane;
             }
         };
-        stage.setScene(new Scene(new BorderPane(center, controls, null, status, null), 850, 720));
+        stage.setScene(new Scene(new BorderPane(center, controls(prepared.path(), () -> stage),
+                null, new javafx.scene.layout.VBox(status, details), null), 850, 720));
+        stage.addEventHandler(javafx.stage.WindowEvent.WINDOW_HIDDEN, event -> closed.run());
         stage.show();
+    }
+
+    private static HBox controls(Path path, Supplier<Window> owner) {
+        var external = new Button("Extern öffnen");
+        external.setOnAction(event -> {
+            try {
+                openExternally(path);
+            } catch (IOException failure) {
+                showError(owner.get(), failure);
+            }
+        });
+        var controls = new HBox(10, external);
+        controls.setPadding(new Insets(8, 10, 5, 10));
+        return controls;
     }
 
     static String html(String body) {

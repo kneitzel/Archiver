@@ -3,6 +3,8 @@ package de.neitzel.archiver.archive;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -10,6 +12,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -21,6 +24,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 final class MailMigration {
     private static final long MAIL_APPLICATION = 0x4d41494c;
+    private static final byte[] SQLITE_HEADER = "SQLite format 3\0".getBytes(StandardCharsets.US_ASCII);
     private static final Pattern DURATION = Pattern.compile("(\\d+(?:\\.\\d+)?|\\.\\d+)(ns|µs|μs|us|ms|s|m|h)");
     private static final Map<String, BigDecimal> SECONDS = Map.of(
             "ns", new BigDecimal("0.000000001"), "µs", new BigDecimal("0.000001"),
@@ -110,6 +114,35 @@ final class MailMigration {
             }
             return List.copyOf(result);
         }
+    }
+
+    static boolean hasMailHeader(Path file) throws IOException {
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        try (var stream = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+            var header = stream.readNBytes(72);
+            return header.length == 72 && Arrays.equals(header, 0, 16, SQLITE_HEADER, 0, 16)
+                    && ByteBuffer.wrap(header).getInt(68) == MAIL_APPLICATION;
+        }
+    }
+
+    static Path copiedRoot(Path database, Path storedRoot) {
+        var directory = database.getParent();
+        if (!storedRoot.isAbsolute()) {
+            return directory.resolve(storedRoot).normalize();
+        }
+        var original = storedRoot.normalize();
+        if (original.startsWith(directory)) {
+            return original;
+        }
+        // The database still stores the old absolute path after copying its enclosing folder.
+        for (var parent = original; parent.getFileName() != null; parent = parent.getParent()) {
+            if (parent.getFileName().equals(directory.getFileName())) {
+                return directory.resolve(parent.relativize(original));
+            }
+        }
+        return original.getFileName() == null ? null : directory.resolve(original.getFileName());
     }
 
     static void copyJava(Connection target, Path file, long sourceId, long targetId)

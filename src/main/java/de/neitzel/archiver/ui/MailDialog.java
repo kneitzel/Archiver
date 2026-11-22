@@ -4,8 +4,6 @@ import de.neitzel.archiver.archive.ArchiveDatabase.Account;
 import de.neitzel.archiver.archive.ArchiveDatabase.Source;
 import de.neitzel.archiver.archive.MailAccounts;
 import de.neitzel.archiver.archive.MailAccounts.Phase;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 import javafx.application.Platform;
@@ -15,15 +13,11 @@ import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
-import javafx.scene.control.ChoiceDialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
-import javafx.scene.control.TextInputDialog;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
-import javafx.stage.DirectoryChooser;
-import javafx.stage.FileChooser;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.stage.Window;
@@ -31,12 +25,9 @@ import javafx.stage.Window;
 final class MailDialog {
     private final Stage window = new Stage();
     private final MailAccounts mail;
-    private final String currentFolder;
     private final ListView<Account> accounts = new ListView<>();
     private final Label details = new Label();
     private final Label status = new Label();
-    private final Button importFolder = new Button("EML- oder Altarchiv-Ordner übernehmen …");
-    private final Button importDatabase = new Button("MailArchive-Datenbank übernehmen …");
     private final Button configure = new Button("Serververbindung …");
     private final Button activate = new Button("Mailabgleich aktivieren");
     private final Button fetch = new Button("Abrufen ohne Löschen …");
@@ -50,9 +41,8 @@ final class MailDialog {
     private Source source;
     private Phase phase = Phase.DISABLED;
 
-    MailDialog(Window owner, MailAccounts mail, String currentFolder) {
+    MailDialog(Window owner, MailAccounts mail) {
         this.mail = mail;
-        this.currentFolder = currentFolder;
         window.initOwner(owner);
         window.initModality(Modality.WINDOW_MODAL);
         window.setTitle("Archiver – Mailkonten");
@@ -66,8 +56,6 @@ final class MailDialog {
         accounts.setPlaceholder(new Label("Keine Mailkonten übernommen."));
         accounts.getSelectionModel().selectedItemProperty().addListener((value, old, next) -> selection());
 
-        importFolder.setOnAction(event -> chooseFolder());
-        importDatabase.setOnAction(event -> chooseDatabase());
         configure.setOnAction(event -> configure());
         activate.setOnAction(event -> {
             var account = selected();
@@ -89,7 +77,7 @@ final class MailDialog {
         expire.setOnAction(event -> sync(Run.DELETE));
         close.setOnAction(event -> window.close());
 
-        var layout = new VBox(12, new HBox(8, importFolder, importDatabase), accounts, details,
+        var layout = new VBox(12, accounts, details,
                 new HBox(8, configure, activate), new HBox(8, fetch, verify),
                 new HBox(8, release, revoke, expire), status, close);
         layout.setPadding(new Insets(16));
@@ -106,89 +94,6 @@ final class MailDialog {
         return changed;
     }
 
-    private void chooseFolder() {
-        var chooser = new DirectoryChooser();
-        chooser.setTitle("EML- oder MailArchiv-Ordner auswählen");
-        var folder = chooser.showDialog(window);
-        if (folder != null) {
-            var path = folder.toPath();
-            run("Altarchiv wird geprüft …", () -> mail.inspectFolder(path), candidate ->
-                    enterDestination(candidate.name(), candidate.insideArchive(), candidate.emlRoot(),
-                            (name, target) -> mail.importFolder(path, target, name)));
-        }
-    }
-
-    private void chooseDatabase() {
-        var chooser = new FileChooser();
-        chooser.setTitle("MailArchive-Datenbank auswählen");
-        var file = chooser.showOpenDialog(window);
-        if (file != null) {
-            var database = file.toPath();
-            run("MailArchive-Konten werden gelesen …", () -> MailAccounts.inspectDatabase(database), old -> {
-                if (old.isEmpty()) {
-                    status.setText("Die Quelldatenbank enthält keine Konten.");
-                    return;
-                }
-                var choice = new ChoiceDialog<>(old.getFirst(), old);
-                choice.initOwner(window);
-                choice.setTitle("MailArchive-Konto übernehmen");
-                choice.setHeaderText("Konto aus der Quelldatenbank wählen");
-                choice.showAndWait().ifPresent(account -> chooseEmlRoot(database, account));
-            });
-        }
-    }
-
-    private void chooseEmlRoot(Path database, Account account) {
-        Path root = account.root();
-        if (!Files.isDirectory(root)) {
-            var chooser = new DirectoryChooser();
-            chooser.setTitle("EML-Ordner für " + account.name() + " erneut zuordnen");
-            var folder = chooser.showDialog(window);
-            if (folder == null) {
-                return;
-            }
-            root = folder.toPath();
-        }
-        var eml = root;
-        run("Mailbestand wird geprüft …", () -> mail.inspectFolder(eml), candidate ->
-                enterDestination(account.name(), candidate.insideArchive(), eml,
-                        (name, target) -> mail.importDatabase(database, account, eml, target, name)));
-    }
-
-    @FunctionalInterface
-    private interface Transfer {
-        MailAccounts.Imported apply(String name, String target) throws Exception;
-    }
-
-    private void enterDestination(String suggestedName, boolean inside, Path eml, Transfer transfer) {
-        var name = new TextInputDialog(suggestedName);
-        name.initOwner(window);
-        name.setTitle("Mailkonto übernehmen");
-        name.setHeaderText(inside ? "Vorhandenen Ordner übernehmen · " + eml : "Mailbestand in das Archiv kopieren");
-        name.setContentText("Kontoname");
-        name.showAndWait().map(String::strip).filter(value -> !value.isEmpty()).ifPresent(value -> {
-            if (inside) {
-                importNow(transfer, value, "");
-            } else {
-                String safe = value.replaceAll("[/\\\\:]", "_");
-                var target = new TextInputDialog(currentFolder.isEmpty() ? "Meine Emails/" + safe
-                        : currentFolder + "/" + safe);
-                target.initOwner(window);
-                target.setTitle("Mailbestand kopieren");
-                target.setHeaderText("Neuen oder leeren Unterordner im Archiv angeben");
-                target.setContentText("Relativer Zielpfad");
-                target.showAndWait().map(String::strip).filter(path -> !path.isEmpty())
-                        .ifPresent(path -> importNow(transfer, value, path));
-            }
-        });
-    }
-
-    private void importNow(Transfer transfer, String name, String target) {
-        changed = true;
-        run("Mailkonto wird übernommen und indiziert …", () -> transfer.apply(name, target),
-                result -> reload(result.account(), "Mailkonto übernommen. " + result.cleanup()));
-    }
-
     private void configure() {
         var account = selected();
         ConnectionDialog.settings(window, source).ifPresent(login ->
@@ -202,10 +107,17 @@ final class MailDialog {
     }
 
     private void release() {
-        var account = selected();
+        if (phase == Phase.VERIFIED) {
+            confirmRelease(selected(), source, "");
+        } else {
+            sync(Run.VERIFY, true);
+        }
+    }
+
+    private void confirmRelease(Account account, Source connection, String summary) {
         var message = new Alert(Alert.AlertType.CONFIRMATION,
                 "Serverlöschungen für „" + account.name() + "“ an diesem Speicherort freigeben?\n"
-                + "Aufbewahrungsfrist: " + source.profile().days() + " Tage. Die Freigabe allein löscht keine Nachrichten.",
+                + "Aufbewahrungsfrist: " + connection.profile().days() + " Tage. Die Freigabe allein löscht keine Nachrichten.",
                 ButtonType.OK, ButtonType.CANCEL);
         message.initOwner(window);
         message.setHeaderText("Separate Freigabe für Serverlöschungen");
@@ -214,23 +126,34 @@ final class MailDialog {
                 mail.release(account);
                 return "Serverlöschungen für diese Archivsitzung freigegeben.";
             });
+        } else {
+            updateDetails(summary);
         }
     }
 
     private enum Run { FETCH, VERIFY, DELETE }
 
     private void sync(Run mode) {
+        sync(mode, false);
+    }
+
+    private void sync(Run mode, boolean offerRelease) {
         var account = selected();
         var connection = source;
+        boolean enable = offerRelease && phase == Phase.DISABLED;
         String action = switch (mode) {
             case FETCH -> "Abrufen ohne Löschen";
-            case VERIFY -> "Prüflauf ohne Löschen";
+            case VERIFY -> offerRelease ? "Prüflauf für Löschfreigabe" : "Prüflauf ohne Löschen";
             case DELETE -> "Löschlauf jetzt starten";
         };
-        ConnectionDialog.synchronize(window, connection, action, action).ifPresent(login -> {
+        String title = offerRelease ? "Serverlöschungen freigeben · Prüflauf ohne Löschen" : action;
+        ConnectionDialog.synchronize(window, connection, title, action).ifPresent(login -> {
             changed = true;
             run(action + " …", () -> {
                 var secret = login.credential(connection);
+                if (enable) {
+                    mail.enable(account);
+                }
                 Consumer<String> progress = text -> Platform.runLater(() -> status.setText(text));
                 return switch (mode) {
                     case FETCH -> mail.fetch(account, secret, progress);
@@ -252,7 +175,11 @@ final class MailDialog {
                     report.getDialogPane().setExpanded(true);
                     report.showAndWait();
                 }
-                updateDetails(summary);
+                if (offerRelease) {
+                    confirmRelease(account, connection, summary);
+                } else {
+                    updateDetails(summary);
+                }
             });
         });
     }
@@ -308,22 +235,22 @@ final class MailDialog {
                 case VERIFIED -> "Prüflauf erfolgreich · Serverlöschungen gesperrt";
                 case RELEASED -> "Serverlöschungen freigegeben";
             };
-            details.setText(account.root() + "\n" + connection + "\n" + activation);
+            String retention = source != null && source.profile().days() == 0
+                    ? "\nFür die Löschfreigabe ist eine Aufbewahrungsfrist erforderlich." : "";
+            details.setText(account.root() + "\n" + connection + "\n" + activation + retention);
             status.setText(message);
             buttons();
         });
     }
 
     private void buttons() {
-        importFolder.setDisable(busy);
-        importDatabase.setDisable(busy);
         accounts.setDisable(busy);
         close.setDisable(busy);
         configure.setDisable(busy || selected() == null);
         activate.setDisable(busy || source == null || phase != Phase.DISABLED);
         fetch.setDisable(busy || phase == Phase.DISABLED);
         verify.setDisable(busy || phase == Phase.DISABLED);
-        release.setDisable(busy || source == null || source.profile().days() == 0 || phase != Phase.VERIFIED);
+        release.setDisable(busy || source == null || source.profile().days() == 0 || phase == Phase.RELEASED);
         revoke.setDisable(busy || phase != Phase.RELEASED);
         expire.setDisable(busy || phase != Phase.RELEASED);
     }

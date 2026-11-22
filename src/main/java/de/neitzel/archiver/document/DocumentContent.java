@@ -32,7 +32,10 @@ public final class DocumentContent {
 
     public record Fragment(int unit, int block, String label, String text, String anchor) {}
 
-    public record Indexed(String text, List<Fragment> fragments, String status) {
+    public record Indexed(String text, List<Fragment> fragments, String status, String subject) {
+        public Indexed(String text, List<Fragment> fragments, String status) {
+            this(text, fragments, status, "");
+        }
         static Indexed text(String text) {
             return new Indexed(text, List.of(), text.isBlank() ? "Kein lesbarer Text" : "");
         }
@@ -63,7 +66,7 @@ public final class DocumentContent {
                 case "eml" -> {
                     var message = new MessageReader().searchContent(file);
                     yield new Indexed(message.text(), List.of(),
-                            message.truncated() ? "Nachrichtentext teilweise indiziert" : "");
+                            message.truncated() ? "Nachrichtentext teilweise indiziert" : "", message.subject());
                 }
                 default -> Indexed.unavailable("Kein Volltext für dieses Format");
             };
@@ -73,6 +76,14 @@ public final class DocumentContent {
             return Indexed.unavailable(e instanceof EpubBook.ProtectedContent
                     ? "EPUB mit verschlüsseltem Inhalt (DRM)" : "Datei unlesbar oder Inhalt nicht unterstützt"
                     + (e.getMessage() == null ? "" : " · " + e.getMessage()));
+        }
+    }
+
+    public static String mailSubject(Path file) {
+        try {
+            return new MessageReader().subject(file);
+        } catch (IOException | MessagingException | RuntimeException unavailable) {
+            return "";
         }
     }
 

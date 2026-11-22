@@ -100,7 +100,7 @@ public final class ArchiverApp extends Application {
     private final SimpleBooleanProperty archiveBusy = new SimpleBooleanProperty();
     private final Button imap = new Button(TEXTS.text("action.imap"));
     private final ArchiveWorkspace workspace = new ArchiveWorkspace();
-    private final RecentDatabases history = MailLanguage.SETTINGS;
+    private final UserSettings history = MailLanguage.SETTINGS;
     private final Button settings = new Button();
     private final Label connectionSummary = new Label();
     private final ListView<ArchiveDatabase.Account> configured = new ListView<>();
