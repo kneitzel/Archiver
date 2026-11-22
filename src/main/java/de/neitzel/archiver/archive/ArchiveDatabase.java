@@ -142,7 +142,7 @@ public record ArchiveDatabase(Path file, boolean portable) {
     public List<Account> accounts() throws SQLException {
         try (var c = connect();
                 var s = c.createStatement();
-                var r = s.executeQuery("SELECT id,name,root FROM accounts ORDER BY id")) {
+                var r = s.executeQuery("SELECT id,name,root FROM accounts WHERE root NOT LIKE '.Trash/%' ORDER BY id")) {
             var result = new ArrayList<Account>();
             while (r.next())
                 result.add(new Account(r.getLong(1), r.getString(2), resolveRoot(file, r.getString(3))));

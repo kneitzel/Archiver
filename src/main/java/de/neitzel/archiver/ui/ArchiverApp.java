@@ -26,6 +26,7 @@ import javafx.application.Application;
 import javafx.concurrent.Task;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
+import javafx.scene.image.Image;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
@@ -135,6 +136,7 @@ public final class ArchiverApp extends Application {
     @Override
     public void start(Stage window) {
         stage = window;
+        stage.getIcons().add(new Image(ArchiverApp.class.getResource("/icon.png").toExternalForm()));
         advanced.textProperty().bind(TEXTS.observable("search.syntax"));
         search.textProperty().bind(TEXTS.observable("action.search"));
         reset.textProperty().bind(TEXTS.observable("action.clear"));

@@ -100,7 +100,7 @@ final class EpubPane extends BorderPane {
         updatingChapter = false;
         previous.setDisable(unit == 0);
         next.setDisable(unit + 1 == book.chapters().size());
-        view.getEngine().loadContent(DocumentWindow.html(book.chapters().get(unit).html()));
+        view.getEngine().loadContent(DocumentViews.html(book.chapters().get(unit).html()));
     }
 
     private void resize(int delta) {

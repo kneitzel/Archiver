@@ -17,7 +17,7 @@ final class Placement {
 
     static Destination destination(Path root, String relative, boolean loadNames) throws IOException {
         var directory = root.resolve(relative).normalize();
-        if (Path.of(relative).isAbsolute() || !directory.startsWith(root)
+        if (Path.of(relative).isAbsolute() || !directory.startsWith(root) || TrashStore.internal(root, directory)
                 || !Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)
                 || !directory.equals(directory.toRealPath())) {
             throw new IOException("Zielordner fehlt oder liegt außerhalb des Archivs: " + relative);
@@ -47,7 +47,8 @@ final class Placement {
         checkedName(name);
         if (name.equalsIgnoreCase(FolderRules.FILE_NAME)
                 || name.startsWith(".archiver-import-") || name.startsWith(".archiver-rules-")
-                || (folder.equals(root) && LocalArchive.isCatalogFile(name))) {
+                || name.startsWith(".archiver-delete-")
+                || (folder.equals(root) && (LocalArchive.isCatalogFile(name) || name.equalsIgnoreCase(TrashStore.DIRECTORY)))) {
             throw new IOException("Der Dateiname ist für Archiver reserviert: " + name);
         }
         return folder.resolve(name);

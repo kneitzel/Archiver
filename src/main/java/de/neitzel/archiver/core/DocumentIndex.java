@@ -22,6 +22,7 @@ final class DocumentIndex {
     private record Indexed(String stamp, String name, Info info) {}
 
     static void create(Connection connection) throws SQLException {
+        boolean hasRows = ArchiveCatalog.hasTable(connection, "document_rows");
         try (var sql = connection.createStatement()) {
             sql.execute("""
                     CREATE TABLE IF NOT EXISTS indexed_documents (
@@ -40,12 +41,16 @@ final class DocumentIndex {
                         tokenize = 'unicode61 remove_diacritics 2'
                     )
                     """);
+            sql.execute("CREATE TABLE IF NOT EXISTS document_rows(text_rowid INTEGER PRIMARY KEY, id TEXT NOT NULL)");
+            sql.execute("CREATE INDEX IF NOT EXISTS document_rows_id ON document_rows(id)");
+            if (!hasRows) sql.executeUpdate("INSERT INTO document_rows SELECT rowid,id FROM document_text");
         }
     }
 
     static void clear(Connection connection) throws SQLException {
         try (var sql = connection.createStatement()) {
             sql.executeUpdate("DELETE FROM document_text");
+            sql.executeUpdate("DELETE FROM document_rows");
             sql.executeUpdate("DELETE FROM indexed_documents");
         }
     }
@@ -53,8 +58,17 @@ final class DocumentIndex {
     static Map<String, Info> refresh(Connection connection, Path root, List<LocalArchive.Entry> entries,
                                      Consumer<String> progress)
             throws SQLException {
+        return refresh(connection, root, entries, progress, true);
+    }
+
+    static void indexNew(Connection connection, Path root, List<LocalArchive.Entry> entries) throws SQLException {
+        if (!entries.isEmpty()) refresh(connection, root, entries, unused -> {}, false);
+    }
+
+    private static Map<String, Info> refresh(Connection connection, Path root, List<LocalArchive.Entry> entries,
+                                            Consumer<String> progress, boolean complete) throws SQLException {
         var indexed = new HashMap<String, Indexed>();
-        try (var sql = connection.createStatement(); var rows = sql.executeQuery(
+        if (complete) try (var sql = connection.createStatement(); var rows = sql.executeQuery(
                 "SELECT id, stamp, name, status, subject FROM indexed_documents")) {
             while (rows.next()) {
                 indexed.put(rows.getString(1), new Indexed(rows.getString(2), rows.getString(3),
@@ -68,9 +82,14 @@ final class DocumentIndex {
         }
         progress.accept("Volltextindex abgleichen …");
         removeStale(connection, stale);
+        long rowid;
+        try (var sql = connection.createStatement(); var rows = sql.executeQuery("SELECT coalesce(max(text_rowid),0) FROM document_rows")) {
+            rowid = rows.getLong(1);
+        }
         try (var subject = connection.prepareStatement("UPDATE indexed_documents SET subject=? WHERE id=?");
                 var insert = connection.prepareStatement(
-                        "INSERT INTO document_text(id,unit,block,label,body) VALUES (?,?,?,?,?)");
+                        "INSERT INTO document_text(rowid,id,unit,block,label,body) VALUES (?,?,?,?,?,?)");
+                var lookup = connection.prepareStatement("INSERT INTO document_rows(text_rowid,id) VALUES (?,?)");
                 var remember = connection.prepareStatement("""
                         INSERT INTO indexed_documents(id,stamp,name,status,subject) VALUES (?,?,?,?,?)
                         ON CONFLICT(id) DO UPDATE SET stamp=excluded.stamp,name=excluded.name,
@@ -103,11 +122,12 @@ final class DocumentIndex {
                     extracted = DocumentContent.Indexed.unavailable("Datei wurde während der Indizierung geändert");
                     stamp = "retry:" + stamp;
                 }
-                add(insert, entry.id(), -1, -1, "", entry.name() + "\n" + extracted.text());
+                add(insert, lookup, ++rowid, entry.id(), -1, -1, "", entry.name() + "\n" + extracted.text());
                 for (var fragment : extracted.fragments()) {
-                    add(insert, entry.id(), fragment.unit(), fragment.block(), fragment.label(), fragment.text());
+                    add(insert, lookup, ++rowid, entry.id(), fragment.unit(), fragment.block(), fragment.label(), fragment.text());
                 }
                 insert.executeBatch();
+                lookup.executeBatch();
                 remember.setString(1, entry.id());
                 remember.setString(2, stamp);
                 remember.setString(3, entry.name());
@@ -125,7 +145,7 @@ final class DocumentIndex {
         return old != null && old.stamp().equals(stamp) && old.name().equals(entry.name());
     }
 
-    private static void removeStale(Connection connection, Set<String> stale) throws SQLException {
+    static void removeStale(Connection connection, Set<String> stale) throws SQLException {
         if (stale.isEmpty()) return;
         try (var sql = connection.createStatement()) {
             sql.execute("CREATE TEMP TABLE IF NOT EXISTS stale_documents (id TEXT PRIMARY KEY) WITHOUT ROWID");
@@ -137,9 +157,33 @@ final class DocumentIndex {
                 }
                 add.executeBatch();
             }
-            // FTS5 cannot search the unindexed document ID. Visit the index once for the entire update.
-            sql.executeUpdate("DELETE FROM document_text WHERE id IN (SELECT id FROM stale_documents)");
+            sql.executeUpdate("DELETE FROM document_text WHERE rowid IN (SELECT text_rowid FROM document_rows WHERE id IN (SELECT id FROM stale_documents))");
+            sql.executeUpdate("DELETE FROM document_rows WHERE id IN (SELECT id FROM stale_documents)");
             sql.executeUpdate("DELETE FROM indexed_documents WHERE id IN (SELECT id FROM stale_documents)");
+        }
+    }
+
+    /** Content and fragment locations are unchanged when an entry is renamed. */
+    static void rename(Connection connection, String id, String name) throws SQLException {
+        String previous;
+        try (var query = connection.prepareStatement("SELECT name FROM indexed_documents WHERE id=?")) {
+            query.setString(1, id);
+            try (var row = query.executeQuery()) {
+                if (!row.next() || name.equals(row.getString(1))) return;
+                previous = row.getString(1);
+            }
+        }
+        try (var text = connection.prepareStatement("""
+                UPDATE document_text SET body=? || substr(body,length(?) + 1)
+                WHERE rowid IN (SELECT text_rowid FROM document_rows WHERE id=?) AND unit=-1
+                """); var remember = connection.prepareStatement("UPDATE indexed_documents SET name=? WHERE id=?")) {
+            text.setString(1, name);
+            text.setString(2, previous);
+            text.setString(3, id);
+            text.executeUpdate();
+            remember.setString(1, name);
+            remember.setString(2, id);
+            remember.executeUpdate();
         }
     }
 
@@ -210,14 +254,19 @@ final class DocumentIndex {
                 doc -> new SearchResult(doc.getValue(), List.copyOf(places.getOrDefault(doc.getKey(), List.of())))));
     }
 
-    private static void add(java.sql.PreparedStatement insert, String id, int unit, int block,
+    private static void add(java.sql.PreparedStatement insert, java.sql.PreparedStatement lookup, long rowid,
+                            String id, int unit, int block,
                             String label, String body) throws SQLException {
-        insert.setString(1, id);
-        insert.setInt(2, unit);
-        insert.setInt(3, block);
-        insert.setString(4, label);
-        insert.setString(5, body);
+        insert.setLong(1, rowid);
+        insert.setString(2, id);
+        insert.setInt(3, unit);
+        insert.setInt(4, block);
+        insert.setString(5, label);
+        insert.setString(6, body);
         insert.addBatch();
+        lookup.setLong(1, rowid);
+        lookup.setString(2, id);
+        lookup.addBatch();
     }
 
     private static String singleLine(String text) {

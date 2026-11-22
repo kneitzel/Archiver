@@ -10,11 +10,13 @@ import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.value.ObservableBooleanValue;
 import javafx.geometry.Insets;
 import javafx.geometry.Side;
+import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -46,7 +48,16 @@ final class DocumentDetails extends TabPane {
 
         input.setPromptText("Tag eingeben");
         input.setAccessibleText("Neuen Tag eingeben");
-        var add = new Button("Hinzufügen");
+        input.setPrefColumnCount(12);
+        input.setMinWidth(100);
+        input.setMaxWidth(160);
+        var add = new Button("+");
+        add.setAccessibleText("Tag hinzufügen");
+        add.setTooltip(new Tooltip("Tag hinzufügen"));
+        add.setStyle("-fx-text-fill: #16803c; -fx-font-weight: bold; -fx-font-size: 18px; -fx-padding: 0;");
+        add.setMinSize(28, 28);
+        add.setPrefSize(28, 28);
+        add.setMaxSize(28, 28);
         add.disableProperty().bind(editable.not().or(busy).or(input.textProperty().isEmpty()));
         add.setOnAction(event -> addTag());
         input.setOnAction(event -> {
@@ -56,14 +67,14 @@ final class DocumentDetails extends TabPane {
 
         var scroll = new ScrollPane(tags);
         scroll.setFitToWidth(true);
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scroll.setPrefViewportHeight(34);
+        scroll.setMinHeight(38);
         scroll.setMaxHeight(72);
-        scroll.setVisible(false);
-        scroll.managedProperty().bind(scroll.visibleProperty());
-        tags.getChildren().addListener((javafx.collections.ListChangeListener<javafx.scene.Node>)
-                change -> scroll.setVisible(!tags.getChildren().isEmpty()));
-        var row = new HBox(6, input, add);
-        HBox.setHgrow(input, Priority.ALWAYS);
-        var tagContent = new VBox(5, scroll, row);
+        scroll.setMinWidth(0);
+        var tagContent = new HBox(6, input, add, scroll);
+        tagContent.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(scroll, Priority.ALWAYS);
         tagContent.setPadding(new Insets(6, 10, 4, 10));
         var fileContent = new VBox(4, path, state);
         fileContent.setPadding(new Insets(6, 10, 4, 10));
@@ -83,7 +94,7 @@ final class DocumentDetails extends TabPane {
     void update(Entry current, Collection<String> known, boolean canEdit, ObservableBooleanValue busy) {
         if (current != null) entry = current;
         editable.set(current != null && canEdit);
-        path.setText(entry.path());
+        path.setText(LocalArchive.originalPath(entry));
         String format = entry.allowed() ? "Dateiformat im Ordner erlaubt" : LocalArchive.DISALLOWED_FORMAT;
         state.setText(format + (entry.searchStatus().isBlank() ? "" : " · " + entry.searchStatus()));
         tags.getChildren().setAll(entry.tags().stream().map(tag -> {

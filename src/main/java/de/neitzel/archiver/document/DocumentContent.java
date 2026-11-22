@@ -95,15 +95,19 @@ public final class DocumentContent {
     }
 
     public static Document markup(Path file, String extension) throws IOException {
+        return clean(markupSource(file, extension));
+    }
+
+    private static Document markupSource(Path file, String extension) throws IOException {
         try (var input = Files.newInputStream(file)) {
             var bytes = input.readNBytes(MAX_MARKUP + 1);
             if (bytes.length > MAX_MARKUP) {
                 throw new IOException("Dokument überschreitet die Größe für die Textanzeige.");
             }
             if (extension.equals("md") || extension.equals("markdown")) {
-                return clean(Jsoup.parse(HTML.render(MARKDOWN.parse(new String(bytes, StandardCharsets.UTF_8)))));
+                return Jsoup.parse(HTML.render(MARKDOWN.parse(new String(bytes, StandardCharsets.UTF_8))));
             }
-            return clean(Jsoup.parse(new java.io.ByteArrayInputStream(bytes), null, ""));
+            return Jsoup.parse(new java.io.ByteArrayInputStream(bytes), null, "");
         }
     }
 
@@ -114,8 +118,10 @@ public final class DocumentContent {
                 .filter(element -> element.attr("style").toLowerCase(Locale.ROOT)
                         .matches("(?s).*(?:display\\s*:\\s*none|visibility\\s*:\\s*hidden).*"))
                 .forEach(org.jsoup.nodes.Element::remove);
-        source.select("img[src]").stream().filter(image -> !IMAGE.matcher(image.attr("src")).matches())
-                .forEach(image -> image.removeAttr("src"));
+        for (var image : source.select("img[src]")) {
+            String value = image.attr("src").strip();
+            if (!IMAGE.matcher(value).matches()) image.removeAttr("src");
+        }
         var result = CLEANER.clean(source);
         result.title(source.title());
         return result;
