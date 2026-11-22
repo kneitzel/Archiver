@@ -32,7 +32,10 @@ public final class DocumentContent {
 
     public record Fragment(int unit, int block, String label, String text, String anchor) {}
 
-    public record Indexed(String text, List<Fragment> fragments, String status) {
+    public record Indexed(String text, List<Fragment> fragments, String status, String subject) {
+        public Indexed(String text, List<Fragment> fragments, String status) {
+            this(text, fragments, status, "");
+        }
         static Indexed text(String text) {
             return new Indexed(text, List.of(), text.isBlank() ? "Kein lesbarer Text" : "");
         }
@@ -63,7 +66,7 @@ public final class DocumentContent {
                 case "eml" -> {
                     var message = new MessageReader().searchContent(file);
                     yield new Indexed(message.text(), List.of(),
-                            message.truncated() ? "Nachrichtentext teilweise indiziert" : "");
+                            message.truncated() ? "Nachrichtentext teilweise indiziert" : "", message.subject());
                 }
                 default -> Indexed.unavailable("Kein Volltext für dieses Format");
             };
@@ -76,6 +79,14 @@ public final class DocumentContent {
         }
     }
 
+    public static String mailSubject(Path file) {
+        try {
+            return new MessageReader().subject(file);
+        } catch (IOException | MessagingException | RuntimeException unavailable) {
+            return "";
+        }
+    }
+
     public static boolean supported(String extension) {
         return switch (extension) {
             case "pdf", "epub", "html", "htm", "md", "markdown", "eml" -> true;
@@ -84,15 +95,19 @@ public final class DocumentContent {
     }
 
     public static Document markup(Path file, String extension) throws IOException {
+        return clean(markupSource(file, extension));
+    }
+
+    private static Document markupSource(Path file, String extension) throws IOException {
         try (var input = Files.newInputStream(file)) {
             var bytes = input.readNBytes(MAX_MARKUP + 1);
             if (bytes.length > MAX_MARKUP) {
                 throw new IOException("Dokument überschreitet die Größe für die Textanzeige.");
             }
             if (extension.equals("md") || extension.equals("markdown")) {
-                return clean(Jsoup.parse(HTML.render(MARKDOWN.parse(new String(bytes, StandardCharsets.UTF_8)))));
+                return Jsoup.parse(HTML.render(MARKDOWN.parse(new String(bytes, StandardCharsets.UTF_8))));
             }
-            return clean(Jsoup.parse(new java.io.ByteArrayInputStream(bytes), null, ""));
+            return Jsoup.parse(new java.io.ByteArrayInputStream(bytes), null, "");
         }
     }
 
@@ -103,8 +118,10 @@ public final class DocumentContent {
                 .filter(element -> element.attr("style").toLowerCase(Locale.ROOT)
                         .matches("(?s).*(?:display\\s*:\\s*none|visibility\\s*:\\s*hidden).*"))
                 .forEach(org.jsoup.nodes.Element::remove);
-        source.select("img[src]").stream().filter(image -> !IMAGE.matcher(image.attr("src")).matches())
-                .forEach(image -> image.removeAttr("src"));
+        for (var image : source.select("img[src]")) {
+            String value = image.attr("src").strip();
+            if (!IMAGE.matcher(value).matches()) image.removeAttr("src");
+        }
         var result = CLEANER.clean(source);
         result.title(source.title());
         return result;

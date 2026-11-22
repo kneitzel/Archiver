@@ -26,6 +26,14 @@ final class ArchiveWorkspace {
     private final Map<String, View> standardViews = new LinkedHashMap<>();
 
     ArchiveWorkspace() {
+        this(mailLayout());
+    }
+
+    ArchiveWorkspace(DockLayout layout) {
+        pane.setInitialLayout(layout);
+    }
+
+    private static DockLayout mailLayout() {
         var layout = new DockLayout();
         var navigation = new DockGroupDefinition("navigation");
         navigation.setTabSide(Side.LEFT);
@@ -36,7 +44,7 @@ final class ArchiveWorkspace {
         preview.setPreferredWidth(390);
         preview.setReleaseSpaceWhenEmpty(true);
         layout.setRight(preview);
-        pane.setInitialLayout(layout);
+        return layout;
     }
 
     void attach(Stage stage, Function<Window, MenuBar> menuFactory) {
@@ -109,6 +117,14 @@ final class ArchiveWorkspace {
         if (manager.findDockable(key).isEmpty()) return false;
         manager.activate(key);
         return true;
+    }
+
+    void onActivation(java.util.function.Consumer<Dockable> action) {
+        manager.activeDockableProperty().addListener((property, old, active) -> action.accept(active));
+    }
+
+    void close(Dockable tab) {
+        manager.requestTabClose(tab.getId());
     }
 
     // 20-unit silhouettes sized for the vertical navigation strip.

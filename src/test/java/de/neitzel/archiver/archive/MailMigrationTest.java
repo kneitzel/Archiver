@@ -17,6 +17,97 @@ class MailMigrationTest {
     private static final String EML = "Subject: Importprobe\r\n\r\nGesicherter Inhalt\r\n";
 
     @Test
+    void discoversCopiedDatabaseAndCompletesPreviouslyImportedFolderInPlace() throws Exception {
+        var original = Files.createDirectory(temporary.resolve("EmailArchive"));
+        var oldFile = original.resolve("MailArchive");
+        var old = ArchiveDatabase.open(oldFile, true);
+        var sourceAccount = old.register("Alt", original);
+        old.index(sourceAccount, new MessageReader());
+        var profile = ArchiveDatabase.Profile.imap(new ImapImport.Settings(
+                "imap.example.org", 993, ImapImport.Security.TLS, "tester", List.of("INBOX"), 12));
+        var source = old.configure(sourceAccount.id(), profile);
+        var hash = ImapArchive.sha256(EML.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        try (var connection = old.connect(); var sql = connection.createStatement()) {
+            sql.execute("INSERT INTO observed_file VALUES(" + sourceAccount.id()
+                    + ",'Beleg.eml','" + hash + "',12345,'IMAP')");
+            sql.execute("INSERT INTO remote_file VALUES(" + sourceAccount.id() + ",'" + source.id()
+                    + "','object','INBOX','Beleg.eml','" + hash + "'," + EML.length() + ",'damals',1,12345)");
+        }
+        var root = Files.createDirectory(temporary.resolve("Archiv"));
+        var copy = Files.createDirectory(root.resolve("EmailArchive"));
+        Files.writeString(copy.resolve("Beleg.eml"), EML);
+        Files.writeString(Files.createDirectory(root.resolve("Lose E-Mails")).resolve("Probe.eml"), EML);
+
+        try (var archive = new LocalArchive(root, false)) {
+            archive.refresh();
+            var mail = new MailAccounts(archive);
+            var local = mail.importFolder(copy, "", "Mein Konto").account();
+            var copiedFile = Files.copy(oldFile, copy.resolve("MailArchive"));
+            var scan = archive.refresh();
+            var candidates = mail.detectLegacy(scan);
+            assertEquals(1, candidates.size());
+            var candidate = candidates.getFirst();
+            assertEquals(copiedFile.toRealPath(), candidate.source());
+            assertEquals(copy.toRealPath(), candidate.emlRoot());
+            assertNull(mail.active(local));
+            assertEquals(2, scan.entries().stream().filter(e -> e.extension().equals("eml")).count());
+            var previousEntry = scan.entries().stream().filter(e -> e.name().equals("Beleg.eml")).findFirst().orElseThrow();
+            archive.setTags(previousEntry, List.of("Probe"));
+
+            var imported = mail.importLegacy(candidate);
+            assertEquals(local, imported.account());
+            assertEquals(profile, mail.active(local).profile());
+            assertEquals(MailAccounts.Phase.DISABLED, mail.phase(local));
+            assertEquals(List.of(local), mail.accounts());
+            var updatedEntry = imported.snapshot().entries().stream().filter(e -> e.id().equals(previousEntry.id()))
+                    .findFirst().orElseThrow();
+            assertEquals(List.of("Probe"), updatedEntry.tags());
+            assertEquals(Instant.ofEpochSecond(12345), updatedEntry.firstSeen());
+            try (var connection = new ArchiveDatabase(root.resolve(LocalArchive.DATABASE_NAME)).connect();
+                 var sql = connection.createStatement();
+                 var binding = sql.executeQuery("SELECT owner,present FROM remote_file")) {
+                assertTrue(binding.next());
+                assertEquals(local.id(), binding.getLong(1));
+                assertEquals(-1, binding.getInt(2));
+            }
+            assertTrue(mail.detectLegacy(archive.refresh()).isEmpty());
+            assertEquals(-1, Files.mismatch(oldFile, copiedFile));
+            assertEquals(EML, Files.readString(copy.resolve("Beleg.eml")));
+        }
+    }
+
+    @Test
+    void rediscoversUnfinishedGoImportAndRemovesDerivedIndexAfterRetry() throws Exception {
+        var root = Files.createDirectory(temporary.resolve("Archiv"));
+        var old = Files.createDirectories(root.resolve("Alt/eml")).getParent();
+        Files.writeString(old.resolve("eml/Beleg.eml"), EML);
+        oldConfig(old);
+        var index = old.resolve("database.search.db");
+        createOldIndex(index, false);
+        try (var archive = new LocalArchive(root, false)) {
+            var scan = archive.refresh();
+            var mail = new MailAccounts(archive);
+            var candidate = mail.detectLegacy(scan).getFirst();
+            assertEquals(old.resolve("eml").toRealPath(), candidate.emlRoot());
+            assertTrue(mail.accounts().isEmpty());
+            var rules = Files.createDirectory(root.resolve("Anderer Ordner")).resolve(".config");
+            Files.writeString(rules, "kein JSON");
+
+            assertThrows(IOException.class, () -> mail.importLegacy(candidate));
+            assertTrue(Files.exists(index));
+            var account = mail.accounts().getFirst();
+            Files.delete(rules);
+
+            var reopened = new MailAccounts(archive);
+            assertEquals(List.of(candidate), reopened.detectLegacy(archive.refresh()));
+            assertEquals(account, reopened.importLegacy(candidate).account());
+            assertFalse(Files.exists(index));
+            assertEquals(14, reopened.active(account).profile().days());
+            assertTrue(reopened.detectLegacy(archive.refresh()).isEmpty());
+        }
+    }
+
+    @Test
     void recognizesConfigurationReindexesAndRemovesOnlyTheKnownDerivedIndex() throws Exception {
         var root = Files.createDirectory(temporary.resolve("Archiv"));
         var old = Files.createDirectory(root.resolve("Alt"));

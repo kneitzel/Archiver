@@ -19,7 +19,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 public record FolderRules(boolean mail, String description, Base base, Set<String> add,
-                          Set<String> remove) {
+                          Set<String> remove, String hiddenFiles) {
     static final String FILE_NAME = ".config";
     private static final Gson JSON = new GsonBuilder().setStrictness(Strictness.STRICT)
             .setPrettyPrinting().serializeNulls().create();
@@ -33,6 +33,12 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
         Objects.requireNonNull(base);
         add = normalize(add);
         remove = normalize(remove);
+        Objects.requireNonNull(hiddenFiles);
+        java.util.regex.Pattern.compile(hiddenFiles);
+    }
+
+    public FolderRules(boolean mail, String description, Base base, Set<String> add, Set<String> remove) {
+        this(mail, description, base, add, remove, "");
     }
 
     static FolderRules read(Path folder) throws IOException {
@@ -45,7 +51,7 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
                 default -> throw new IllegalArgumentException("Unbekannter Ordnertyp.");
             }, string(data, "description", ""),
                     Base.valueOf(string(data, "base", "inherit").toUpperCase(Locale.ROOT)),
-                    formats(data, "add"), formats(data, "remove"));
+                    formats(data, "add"), formats(data, "remove"), string(data, "hiddenFiles", ""));
         } catch (RuntimeException e) {
             throw new IOException("Ungültige Ordnerregeln in " + file + ": " + e.getMessage(), e);
         }
@@ -59,6 +65,8 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
         data.addProperty("base", base.name().toLowerCase(Locale.ROOT));
         data.add("add", JSON.toJsonTree(new TreeSet<>(add)));
         data.add("remove", JSON.toJsonTree(new TreeSet<>(remove)));
+        if (hiddenFiles.isEmpty()) data.remove("hiddenFiles");
+        else data.addProperty("hiddenFiles", hiddenFiles);
         writeJson(folder, data);
     }
 

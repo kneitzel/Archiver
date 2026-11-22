@@ -10,7 +10,10 @@ import java.nio.file.*;
 import java.util.ArrayList;
 import java.util.List;
 
-record RecentDatabases(Path file) {
+record UserSettings(Path file) {
+    static final String DEFAULT_HIDDEN_FILES = "\\.DS_Store";
+    record ArchiveLocation(Path path, boolean readOnly) {}
+
     List<Path> paths() throws IOException {
         return paths(read());
     }
@@ -53,9 +56,67 @@ record RecentDatabases(Path file) {
         });
     }
 
+    List<ArchiveLocation> archives() throws IOException {
+        return archives(read());
+    }
+
+    private static List<ArchiveLocation> archives(JsonObject settings) throws IOException {
+        var result = new ArrayList<ArchiveLocation>();
+        if (!settings.has("recentArchives")) {
+            return result;
+        }
+        try {
+            for (var entry : settings.getAsJsonArray("recentArchives")) {
+                var value = entry.getAsJsonObject();
+                var path = Path.of(value.get("path").getAsString());
+                if (path.isAbsolute() && result.stream().noneMatch(location -> location.path().equals(path))) {
+                    result.add(new ArchiveLocation(path, value.get("readOnly").getAsBoolean()));
+                }
+            }
+        } catch (RuntimeException invalid) {
+            throw new IOException("Ungültige Archivliste in der Benutzerkonfiguration.", invalid);
+        }
+        return result;
+    }
+
+    void rememberArchive(Path directory, boolean readOnly) throws IOException {
+        var recent = new ArchiveLocation(directory.toRealPath(), readOnly);
+        update(settings -> {
+            var history = archives(settings);
+            if (!history.isEmpty() && history.getFirst().equals(recent)) {
+                return false;
+            }
+            history.removeIf(location -> location.path().equals(recent.path()));
+            history.addFirst(recent);
+            var entries = new JsonArray();
+            history.stream().limit(10).forEach(location -> {
+                var entry = new JsonObject();
+                entry.addProperty("path", location.path().toString());
+                entry.addProperty("readOnly", location.readOnly());
+                entries.add(entry);
+            });
+            settings.add("recentArchives", entries);
+            return true;
+        });
+    }
+
     java.util.Locale language() throws IOException {
         var value = read().get("language");
         return value == null || !value.isJsonPrimitive() ? null : java.util.Locale.forLanguageTag(value.getAsString());
+    }
+
+    String hiddenFiles() throws IOException {
+        var value = read().get("hiddenFiles");
+        return value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()
+                ? DEFAULT_HIDDEN_FILES : value.getAsString();
+    }
+
+    void rememberHiddenFiles(String expression) throws IOException {
+        java.util.regex.Pattern.compile(expression);
+        update(settings -> {
+            settings.addProperty("hiddenFiles", expression);
+            return true;
+        });
     }
 
     void rememberLanguage(java.util.Locale locale) throws IOException {
@@ -70,7 +131,7 @@ record RecentDatabases(Path file) {
         boolean apply(JsonObject settings) throws IOException;
     }
 
-    private void update(Change change) throws IOException {
+    private synchronized void update(Change change) throws IOException {
         Files.createDirectories(file.getParent());
         try (var channel = FileChannel.open(file.resolveSibling("config.lock"),
                 StandardOpenOption.CREATE, StandardOpenOption.WRITE); var lock = channel.lock()) {

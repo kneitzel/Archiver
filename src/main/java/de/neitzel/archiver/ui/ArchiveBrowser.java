@@ -1,6 +1,7 @@
 package de.neitzel.archiver.ui;
 
 import de.neitzel.archiver.archive.MailAccounts;
+import de.neitzel.archiver.archive.MailAccounts.LegacyCandidate;
 import de.neitzel.archiver.core.FolderRules;
 import de.neitzel.archiver.core.LocalArchive;
 import de.neitzel.archiver.core.LocalArchive.Entry;
@@ -9,16 +10,23 @@ import de.neitzel.archiver.core.LocalArchive.Pending;
 import de.neitzel.archiver.core.LocalArchive.Snapshot;
 import de.neitzel.archiver.core.SearchResult;
 import de.neitzel.archiver.document.DocumentContent;
-import java.awt.Desktop;
+import de.neitzel.fx.docking.DockGroupDefinition;
+import de.neitzel.fx.docking.DockLayout;
+import de.neitzel.fx.docking.Dockable;
+import de.neitzel.fx.docking.DockableId;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -27,16 +35,17 @@ import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
-import javafx.animation.PauseTransition;
 import javafx.application.Application;
-import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.application.Platform;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.concurrent.Task;
 import javafx.event.ActionEvent;
 import javafx.geometry.Insets;
 import javafx.scene.Scene;
+import javafx.scene.image.Image;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ChoiceBox;
@@ -48,9 +57,6 @@ import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.SplitPane;
-import javafx.scene.control.TableColumn;
-import javafx.scene.control.TableRow;
-import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextInputDialog;
@@ -62,136 +68,142 @@ import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.GridPane;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
-import javafx.util.Duration;
+import javafx.stage.Window;
+import javafx.stage.WindowEvent;
 import javafx.util.StringConverter;
 
 public final class ArchiveBrowser extends Application {
-    private static final DateTimeFormatter DATE = DateTimeFormatter
-            .ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault());
+    private static final String DOCUMENTS = "messages";
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
+            .withZone(ZoneId.systemDefault());
+    private record Scan(Snapshot snapshot, MailAccounts mail, List<LegacyCandidate> legacy, String warning) {}
+
+    private record LegacyResult(Snapshot snapshot, List<String> failures) {}
 
     private final TreeView<Folder> folders = new TreeView<>();
-    private final TableView<Entry> files = new TableView<>();
-    private final TextField filter = new TextField();
-    private final TextField tagFilter = new TextField();
-    private final CheckBox wholeArchive = new CheckBox("Gesamtes Archiv");
-    private final PauseTransition queryDelay = new PauseTransition(Duration.millis(220));
-    private Map<String, SearchResult> results = Map.of();
-    private String lookedUp = "";
-    private long searchRevision;
-    private final CheckBox onlyDisallowed = new CheckBox("Nur nicht erlaubte Formate");
+    private final javafx.beans.property.SimpleObjectProperty<Entry> selectedEntry =
+            new javafx.beans.property.SimpleObjectProperty<>();
+    private final Map<Dockable, FolderContents> folderTabs = new java.util.LinkedHashMap<>();
+    private final Set<DocumentDetails> documentDetails = new HashSet<>();
+    private FolderContents activeContents;
+    private long folderTabSequence;
+    private long documentTabSequence;
+    private String hiddenFiles = UserSettings.DEFAULT_HIDDEN_FILES;
+    private Set<String> hiddenEntries = Set.of();
     private final Label status = new Label("Öffne einen Ordner als Archiv.");
     private final SimpleBooleanProperty busy = new SimpleBooleanProperty();
+    private final SimpleBooleanProperty browsingDuringScan = new SimpleBooleanProperty();
     private final SimpleBooleanProperty canWrite = new SimpleBooleanProperty();
+    private final UserSettings settings = MailLanguage.SETTINGS;
+    private ArchiveWorkspace workspace;
+    private Dockable overview;
+    private Dockable trashTab;
+    private TrashPane trashPane;
+    private boolean viewingTrash;
+    private final Button trashButton = new Button();
     private Stage stage;
     private LocalArchive archive;
     private Snapshot snapshot;
     private MailAccounts mailAccounts;
+    private boolean catalogRefreshFailed;
+    private final Set<LegacyCandidate> postponed = new HashSet<>();
 
     @Override
     public void start(Stage window) {
         stage = window;
+        stage.getIcons().add(new Image(ArchiveBrowser.class.getResource("/icon.png").toExternalForm()));
+        try {
+            var expression = settings.hiddenFiles();
+            java.util.regex.Pattern.compile(expression);
+            hiddenFiles = expression;
+        } catch (IOException | IllegalArgumentException failure) {
+            status.setText("Versteckte Dateien konnten nicht geladen werden · " + failure.getMessage());
+        }
         var open = item("Archiv öffnen …", () -> chooseArchive(false));
         open.setAccelerator(new KeyCodeCombination(KeyCode.O, KeyCombination.SHORTCUT_DOWN));
         var openReadOnly = item("Archiv schreibgeschützt öffnen …", () -> chooseArchive(true));
-        var refresh = item("Neu einlesen", () -> run("Archiv wird eingelesen …", archive::refresh, this::show));
+        var recent = new Menu("Zuletzt geöffnet");
+        recent.disableProperty().bind(busy);
+        var refresh = item("Neu einlesen", () -> scanArchive(false));
         refresh.setAccelerator(new KeyCodeCombination(KeyCode.R, KeyCombination.SHORTCUT_DOWN));
         refresh.disableProperty().bind(busy.or(folders.rootProperty().isNull()));
-        var rebuild = item("Volltextindex neu aufbauen", () ->
-                run("Volltextindex wird neu aufgebaut …", archive::rebuildSearchIndex, this::show));
+        var rebuild = item("Volltextindex neu aufbauen", () -> scanArchive(true));
         rebuild.disableProperty().bind(refresh.disableProperty());
         var editRules = item("Ordnerregeln …", this::editRules);
         editRules.disableProperty().bind(busy.or(folders.getSelectionModel().selectedItemProperty().isNull()));
-        var showFile = item("Datei öffnen", () -> showFile(null));
-        showFile.disableProperty().bind(busy.or(files.getSelectionModel().selectedItemProperty().isNull()));
+        var showFile = item("Datei öffnen", () -> showFile(selectedEntry.get(), null));
+        showFile.disableProperty().bind(busy.or(selectedEntry.isNull()));
         var showPlace = item("Zur Fundstelle …", this::showPlace);
         showPlace.disableProperty().bind(showFile.disableProperty());
         var openFile = item("Datei extern öffnen", this::openFile);
-        openFile.disableProperty().bind(busy.or(files.getSelectionModel().selectedItemProperty().isNull()));
+        openFile.disableProperty().bind(busy.or(selectedEntry.isNull()));
         var importFile = writableItem("Datei importieren …", () -> chooseImport(false), false);
         importFile.setAccelerator(new KeyCodeCombination(KeyCode.I, KeyCombination.SHORTCUT_DOWN));
         var singleFile = writableItem("SingleFile-Datei übernehmen …", () -> chooseImport(true), false);
         var naming = writableItem("Namensregeln …", this::editNaming, false);
         var tags = writableItem("Tags bearbeiten …", this::editTags, true);
         var move = writableItem("Verschieben oder umbenennen …", this::move, true);
+        move.disableProperty().bind(busy.or(canWrite.not()).or(javafx.beans.binding.Bindings.createBooleanBinding(
+                () -> selectedEntry.get() == null || snapshot == null || !snapshot.canMove(selectedEntry.get().path()),
+                selectedEntry)));
         var duplicate = writableItem("Kopie ablegen …", () -> showImport(
-                archive.getRoot().resolve(files.getSelectionModel().getSelectedItem().path()), false), true);
+                archive.getRoot().resolve(selectedEntry.get().path()), false), true);
         var pending = writableItem("Frühere Archiveinträge zuordnen …", this::assign, false);
-        var archiveMenu = new Menu("Archiv", null, open, openReadOnly, refresh, rebuild, importFile, singleFile);
+        var archiveMenu = new Menu("Archiv", null, open, openReadOnly, recent, overviewItem(),
+                refresh, rebuild, importFile, singleFile, item("Einstellungen …", this::editPreferences));
+        archiveMenu.setOnShowing(event -> populateRecent(recent));
         var editMenu = new Menu("Bestand", null, editRules, naming, tags, move, duplicate, pending,
                 showFile, showPlace, openFile);
         var manageMail = writableItem("Mailkonten verwalten …", this::manageMail, false);
-        var menu = new MenuBar(archiveMenu, editMenu, new Menu("Mail", null, manageMail));
+        var menu = new MenuBar(archiveMenu, new Menu("Bearbeiten", null, findItem(stage)),
+                editMenu, new Menu("Mail", null, manageMail));
         menu.setUseSystemMenuBar(true);
 
-        folders.setCellFactory(tree -> new TreeCell<>() {
-            @Override
-            protected void updateItem(Folder folder, boolean empty) {
-                super.updateItem(folder, empty);
-                setText(empty || folder == null ? null : folder.name());
-            }
-        });
-        folders.getSelectionModel().selectedItemProperty().addListener((property, before, after) -> filter());
-        files.getColumns().setAll(java.util.List.of(
-                column("Relativer Pfad", Entry::path, 220),
-                column("Tags", entry -> String.join(", ", entry.tags()), 115),
-                column("Volltextstatus", Entry::searchStatus, 178),
-                column("Ersterfassung", entry -> entry.firstSeen() == null ? "" : DATE.format(entry.firstSeen()), 145),
-                column("Ordnerregel", entry -> entry.allowed() ? "" : LocalArchive.DISALLOWED_FORMAT, 150),
-                column("Textausschnitt", entry -> results.containsKey(entry.id()) ? results.get(entry.id()).snippet() : "", 240)));
-        files.setPlaceholder(new Label("Keine Dateien in dieser Auswahl."));
-        files.setRowFactory(table -> {
-            var row = new TableRow<Entry>();
-            row.setOnMouseClicked(event -> {
-                if (!row.isEmpty() && event.getClickCount() == 2 && !busy.get()) {
-                    showFile(null);
-                }
-            });
-            return row;
-        });
-        files.setOnKeyPressed(event -> {
-            if (event.getCode() == KeyCode.ENTER && !busy.get()) {
-                showFile(null);
+        folders.setCellFactory(tree -> folderCell());
+        folders.setOnKeyPressed(event -> {
+            if (event.getCode() == KeyCode.ENTER
+                    && folders.getSelectionModel().getSelectedItem() != null) {
+                openFolder(selectedFolder(), false);
                 event.consume();
             }
         });
 
-        filter.setPromptText("Volltext oder Dateiname");
-        filter.setAccessibleText("Volltextsuche");
-        filter.textProperty().addListener((property, before, after) -> requestSearch());
-        filter.setOnAction(event -> {
-            queryDelay.stop();
-            executeSearch();
-        });
-        queryDelay.setOnFinished(event -> executeSearch());
-        tagFilter.setPromptText("Tags (alle, durch Kommas getrennt)");
-        tagFilter.setAccessibleText("Tag-Filter");
-        tagFilter.textProperty().addListener((property, before, after) -> filter());
-        wholeArchive.selectedProperty().addListener((property, before, after) -> filter());
-        onlyDisallowed.selectedProperty().addListener((property, before, after) -> filter());
-        var places = new Button("Zur Fundstelle …");
-        places.disableProperty().bind(showFile.disableProperty());
-        places.setOnAction(event -> showPlace());
-        var queries = new HBox(10, filter, tagFilter, places);
-        var options = new HBox(12, wholeArchive, onlyDisallowed);
-        HBox.setHgrow(filter, Priority.ALWAYS);
-        HBox.setHgrow(tagFilter, Priority.ALWAYS);
-        var content = new VBox(10, queries, options, files);
-        content.setPadding(new Insets(12));
-        VBox.setVgrow(files, Priority.ALWAYS);
-        var split = new SplitPane(folders, content);
-        split.setDividerPositions(0.18);
-        var layout = new BorderPane(split, menu, null, status, null);
-        BorderPane.setMargin(status, new Insets(5, 12, 9, 12));
+        var dockLayout = new DockLayout();
+        dockLayout.setCenter(new DockGroupDefinition(DOCUMENTS));
+        workspace = new ArchiveWorkspace(dockLayout);
+        var split = new SplitPane(folders, workspace.pane);
+        split.setDividerPositions(0.19);
+        var icon = new javafx.scene.shape.SVGPath();
+        icon.setContent("M4 5H20V7H4Z M8 2H16V4H8Z M6 8H18L17 22H7Z M10 10V19 M14 10V19");
+        icon.setStyle("-fx-fill: -fx-text-base-color;");
+        trashButton.setGraphic(icon);
+        trashButton.setId("trash-button");
+        trashButton.setAccessibleText("Papierkorb öffnen");
+        trashButton.setTooltip(new javafx.scene.control.Tooltip("Papierkorb öffnen"));
+        trashButton.disableProperty().bind(busy.or(folders.rootProperty().isNull()));
+        trashButton.setOnAction(event -> showTrash());
+        var spacer = new javafx.scene.layout.Region();
+        javafx.scene.layout.HBox.setHgrow(spacer, javafx.scene.layout.Priority.ALWAYS);
+        var footer = new javafx.scene.layout.HBox(8, status, spacer, trashButton);
+        footer.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        var layout = new BorderPane(split, menu, null, footer, null);
+        BorderPane.setMargin(footer, new Insets(5, 12, 9, 12));
         stage.setScene(new Scene(layout, 1330, 690));
         stage.setTitle("Archiver");
+        // Showing the stage attaches the split pane's content before docking is initialized.
         stage.show();
-
+        workspace.attach(stage, this::floatingMenu);
+        var contents = createContents();
+        overview = new Dockable(new DockableId("archive-overview"), contents);
+        folderTabs.put(overview, contents);
+        workspace.onActivation(this::activateContents);
+        overview.setTitle("Archiv");
+        overview.setMainWindowOnly(true);
+        workspace.show(overview, DOCUMENTS);
         startArguments();
     }
 
@@ -225,7 +237,116 @@ public final class ArchiveBrowser extends Application {
             openArchive(directory, readOnly, html);
         } else if (html != null) {
             chooseArchive(false, html);
+        } else {
+            restoreArchive(readOnly);
         }
+    }
+
+    private void restoreArchive(boolean readOnly) {
+        try {
+            var recent = settings.archives();
+            if (!recent.isEmpty()) {
+                var last = recent.getFirst();
+                if (Files.isDirectory(last.path())) {
+                    openArchive(last.path(), readOnly || last.readOnly(), null);
+                } else {
+                    status.setText("Das zuletzt geöffnete Archiv ist derzeit nicht verfügbar.");
+                }
+            }
+        } catch (IOException failure) {
+            error("Archivhistorie konnte nicht geladen werden", failure.getMessage());
+        }
+    }
+
+    private void populateRecent(Menu recent) {
+        recent.getItems().clear();
+        try {
+            for (var location : settings.archives()) {
+                var entry = new MenuItem(location.path() + (location.readOnly() ? " (schreibgeschützt)" : ""));
+                entry.setDisable(!Files.isDirectory(location.path()));
+                entry.setOnAction(event -> openArchive(location.path(), location.readOnly(), null));
+                recent.getItems().add(entry);
+            }
+            if (recent.getItems().isEmpty()) {
+                var empty = new MenuItem("Keine zuletzt geöffneten Archive");
+                empty.setDisable(true);
+                recent.getItems().add(empty);
+            }
+        } catch (IOException failure) {
+            var unavailable = new MenuItem("Archivhistorie konnte nicht geladen werden");
+            unavailable.setDisable(true);
+            recent.getItems().add(unavailable);
+        }
+    }
+
+    private void editPreferences() {
+        var dialog = new TextInputDialog(hiddenFiles);
+        dialog.initOwner(stage);
+        dialog.setTitle("Archiver-Einstellungen");
+        dialog.setHeaderText("Versteckte Dateien");
+        dialog.setContentText("RegEx für den vollständigen Dateinamen");
+        var accept = dialog.getDialogPane().lookupButton(ButtonType.OK);
+        accept.addEventFilter(ActionEvent.ACTION, event -> {
+            try {
+                java.util.regex.Pattern.compile(dialog.getEditor().getText());
+            } catch (java.util.regex.PatternSyntaxException failure) {
+                event.consume();
+                error("Ungültiger regulärer Ausdruck", failure.getDescription());
+            }
+        });
+        dialog.showAndWait().ifPresent(expression -> run("Einstellung wird gespeichert …", () -> {
+            settings.rememberHiddenFiles(expression);
+            return expression;
+        }, saved -> {
+            hiddenFiles = saved;
+            refreshContents();
+        }));
+    }
+
+    private MenuItem overviewItem() {
+        return item("Archivübersicht anzeigen", this::showOverview);
+    }
+
+    private void showOverview() {
+        if (!workspace.activate(overview.getId().value())) {
+            workspace.show(overview, DOCUMENTS);
+        }
+    }
+
+    private MenuBar floatingMenu(Window window) {
+        var close = new MenuItem("Fenster schließen");
+        close.setAccelerator(new KeyCodeCombination(KeyCode.W, KeyCombination.SHORTCUT_DOWN));
+        close.setOnAction(event -> window.fireEvent(new WindowEvent(window, WindowEvent.WINDOW_CLOSE_REQUEST)));
+        var menu = new MenuBar(new Menu("Archiv", null, overviewItem(), close),
+                new Menu("Bearbeiten", null, findItem(window)));
+        menu.setUseSystemMenuBar(true);
+        return menu;
+    }
+
+    private MenuItem findItem(Window window) {
+        var find = new MenuItem("Suchen …");
+        find.setAccelerator(new KeyCodeCombination(KeyCode.F, KeyCombination.SHORTCUT_DOWN));
+        find.disableProperty().bind(folders.rootProperty().isNull());
+        find.setOnAction(event -> {
+            if (belongsTo(activeContents, window)) {
+                activeContents.showFind();
+                return;
+            }
+            var visible = folderTabs.entrySet().stream().filter(tab -> belongsTo(tab.getValue(), window)).findFirst();
+            if (visible.isPresent()) {
+                var tab = visible.get();
+                workspace.activate(tab.getKey().getId().value());
+                tab.getValue().showFind();
+            } else if (window == stage) {
+                showOverview();
+                folderTabs.get(overview).showFind();
+            }
+        });
+        return find;
+    }
+
+    private static boolean belongsTo(FolderContents contents, Window window) {
+        return contents != null && contents.getScene() != null && contents.getScene().getWindow() == window;
     }
 
     private void chooseArchive(boolean readOnly) {
@@ -245,11 +366,21 @@ public final class ArchiveBrowser extends Application {
     }
 
     private void openArchive(Path path, boolean readOnly, Path incoming) {
-        record Opened(LocalArchive archive, Snapshot snapshot) {}
-        run("Archiv wird geöffnet …", () -> {
+        record Opened(LocalArchive archive, Snapshot cached, Scan scan, IOException settingsFailure) {}
+        String previousTitle = stage.getTitle();
+        stage.setTitle(archiveTitle(path.toAbsolutePath().normalize(), readOnly));
+        runWithProgress("Gespeicherten Katalog laden …", progress -> {
             var opened = new LocalArchive(path, readOnly);
             try {
-                return new Opened(opened, opened.refresh());
+                var cached = opened.cachedSnapshot();
+                var scanned = cached.isEmpty() ? scan(opened, null, false, progress) : null;
+                IOException settingsFailure = null;
+                try {
+                    settings.rememberArchive(opened.getRoot(), opened.isReadOnly());
+                } catch (IOException failure) {
+                    settingsFailure = failure;
+                }
+                return new Opened(opened, cached.orElse(null), scanned, settingsFailure);
             } catch (Exception failure) {
                 try {
                     opened.close();
@@ -261,16 +392,127 @@ public final class ArchiveBrowser extends Application {
         }, opened -> {
             var previous = archive;
             archive = opened.archive();
+            snapshot = null;
             mailAccounts = null;
+            catalogRefreshFailed = false;
+            postponed.clear();
             if (previous != null) {
                 closeArchive(previous);
             }
             canWrite.set(!archive.isReadOnly());
             folders.setRoot(null);
-            show(opened.snapshot());
-            if (incoming != null) {
-                showImport(incoming, true);
+            folderTabs.keySet().stream().filter(tab -> tab != overview).toList().forEach(workspace::close);
+            showOverview();
+            var initial = opened.cached() == null ? opened.scan().snapshot() : opened.cached();
+            var initialContents = folderTabs.get(overview);
+            initialContents.closeFind();
+            initialContents.open(initial.folders().getFirst());
+            overview.setTitle("Archiv");
+            if (opened.settingsFailure() != null) {
+                error("Archivhistorie konnte nicht gespeichert werden", opened.settingsFailure().getMessage());
             }
+            Runnable finished = () -> {
+                if (incoming != null) {
+                    showImport(incoming, true);
+                }
+            };
+            if (opened.cached() == null) {
+                showScan(opened.scan(), finished);
+            } else {
+                show(opened.cached());
+                scanArchive(false, finished);
+            }
+        }, failure -> {
+            stage.setTitle(previousTitle);
+            reportFailure(failure);
+        });
+    }
+
+    private void scanArchive(boolean rebuild) {
+        scanArchive(rebuild, () -> {});
+    }
+
+    private void scanArchive(boolean rebuild, Runnable finished) {
+        browsingDuringScan.set(true);
+        runWithProgress(rebuild ? "Volltextindex wird neu aufgebaut …" : "Gespeicherten Katalog aktualisieren …",
+                progress -> scan(archive, mailAccounts, rebuild, progress), scanned -> {
+                    browsingDuringScan.set(false);
+                    catalogRefreshFailed = false;
+                    showScan(scanned, finished);
+                }, failure -> {
+                    browsingDuringScan.set(false);
+                    catalogRefreshFailed = true;
+                    status.setText("Gespeicherter Katalog · Aktualisierung fehlgeschlagen");
+                    error("Archiv konnte nicht aktualisiert werden", failure.getMessage());
+                });
+    }
+
+    private static Scan scan(LocalArchive archive, MailAccounts mail, boolean rebuild, Consumer<String> progress)
+            throws IOException, SQLException {
+        var snapshot = archive.refresh(rebuild, progress);
+        if (archive.isReadOnly()) {
+            return new Scan(snapshot, null, List.of(), "");
+        }
+        try {
+            progress.accept("Lokale Mail-Altarchive prüfen …");
+            var service = mail == null ? new MailAccounts(archive) : mail;
+            return new Scan(snapshot, service, service.detectLegacy(snapshot), "");
+        } catch (IOException | SQLException failure) {
+            return new Scan(snapshot, mail, List.of(), java.util.Objects.toString(failure.getMessage(), "Unbekannter Fehler."));
+        }
+    }
+
+    private void showScan(Scan scanned, Runnable finished) {
+        mailAccounts = scanned.mail();
+        show(scanned.snapshot());
+        if (!scanned.warning().isEmpty()) {
+            error("Mail-Altarchive konnten nicht geprüft werden", scanned.warning());
+        }
+        var accepted = new ArrayList<LegacyCandidate>();
+        var root = archive.getRoot();
+        for (var candidate : scanned.legacy()) {
+            if (postponed.contains(candidate)) {
+                continue;
+            }
+            var adopt = new ButtonType("Übernehmen", ButtonBar.ButtonData.OK_DONE);
+            var later = new ButtonType("Später", ButtonBar.ButtonData.CANCEL_CLOSE);
+            String description = "Mailordner: " + root.relativize(candidate.emlRoot())
+                    + "\nKonfiguration: " + root.relativize(candidate.source())
+                    + "\nDer Serverabgleich bleibt deaktiviert.";
+            if (candidate.sourceAccount() == null) {
+                description += "\nNach der Neuindizierung kann Archiver den separaten Altindex entfernen.";
+            }
+            var prompt = new Alert(Alert.AlertType.CONFIRMATION, description, adopt, later);
+            prompt.initOwner(stage);
+            prompt.setTitle("Mail-Altarchiv erkannt");
+            prompt.setHeaderText("Mailkonto „" + candidate.name() + "“ übernehmen?");
+            if (prompt.showAndWait().orElse(later) == adopt) {
+                accepted.add(candidate);
+            } else {
+                postponed.add(candidate);
+            }
+        }
+        if (accepted.isEmpty()) {
+            finished.run();
+            return;
+        }
+        run("Mailkonten werden übernommen …", () -> {
+            var updated = scanned.snapshot();
+            var failures = new ArrayList<String>();
+            for (var candidate : accepted) {
+                try {
+                    updated = scanned.mail().importLegacy(candidate).snapshot();
+                } catch (IOException | SQLException failure) {
+                    failures.add(root.relativize(candidate.emlRoot()) + " · " + failure.getMessage());
+                }
+            }
+            return new LegacyResult(updated, failures);
+        }, result -> {
+            show(result.snapshot());
+            if (!result.failures().isEmpty()) {
+                error("Mailkonto konnte nicht vollständig übernommen werden", String.join("\n", result.failures()));
+            }
+            finished.run();
         });
     }
 
@@ -345,7 +587,7 @@ public final class ArchiveBrowser extends Application {
     }
 
     private void editTags() {
-        var entry = files.getSelectionModel().getSelectedItem();
+        var entry = selectedEntry.get();
         var dialog = new TextInputDialog(String.join(", ", entry.tags()));
         dialog.initOwner(stage);
         dialog.setTitle("Tags bearbeiten");
@@ -355,7 +597,11 @@ public final class ArchiveBrowser extends Application {
     }
 
     private void move() {
-        var entry = files.getSelectionModel().getSelectedItem();
+        var entry = selectedEntry.get();
+        if (entry == null || snapshot == null || !snapshot.canMove(entry.path())) {
+            error("Verschieben nicht möglich", "Diese E-Mail ist noch an den Serverabgleich gebunden.");
+            return;
+        }
         var origin = snapshot.folders().stream().filter(folder -> folder.path().equals(entry.folder()))
                 .findFirst().orElseThrow();
         var folder = ImportDialog.folderPicker(orderedFolders(), origin);
@@ -370,7 +616,10 @@ public final class ArchiveBrowser extends Application {
         if (dialog.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) {
             String target = folder.getValue().path();
             var filename = name.getText();
-            updateEntries(() -> archive.move(entry, target, filename));
+            mutateFiles(() -> {
+                archive.move(entry, target, filename);
+                return archive.cachedSnapshot().orElseThrow(() -> new IOException("Archivkatalog fehlt."));
+            });
         }
     }
 
@@ -406,7 +655,7 @@ public final class ArchiveBrowser extends Application {
                 throw new UnsupportedOperationException();
             }
         });
-        current.setValue(files.getSelectionModel().getSelectedItem());
+        current.setValue(selectedEntry.get());
         var tags = new CheckBox("Tags übernehmen");
         tags.setSelected(true);
         var position = new CheckBox("Leseposition übernehmen");
@@ -455,7 +704,14 @@ public final class ArchiveBrowser extends Application {
         run("Archiv wird aktualisiert …", () -> {
             edit.save();
             return archive.refresh();
-        }, this::show);
+        }, this::showEdited);
+    }
+
+    private void showEdited(Snapshot updated) {
+        show(updated);
+        // Reload after selection, tree and context-menu callbacks have finished.
+        // Resolve the tabs at execution time so closed tabs are not reloaded.
+        Platform.runLater(() -> folderTabs.values().forEach(FolderContents::reload));
     }
 
     private void show(Snapshot updated) {
@@ -479,10 +735,21 @@ public final class ArchiveBrowser extends Application {
         items.values().forEach(item -> item.getChildren().sort(byName));
         folders.setRoot(items.get(""));
         folders.getSelectionModel().select(items.getOrDefault(selected, items.get("")));
-        stage.setTitle("Archiver – " + archive.getRoot()
-                + (archive.isReadOnly() ? " (schreibgeschützt)" : ""));
-        files.refresh();
-        requestSearch();
+        stage.setTitle(archiveTitle(archive.getRoot(), archive.isReadOnly()));
+        refreshContents();
+        folderTabs.forEach((tab, contents) -> updated.folders().stream()
+                .filter(folder -> folder.path().equals(contents.folderPath())).findFirst()
+                .ifPresent(folder -> tab.setTitle(folder.name())));
+    }
+
+    private static String archiveTitle(Path path, boolean readOnly) {
+        String location = path.toString();
+        if (path.getParent() != null) {
+            String parent = path.getParent().toString();
+            String separator = path.getFileSystem().getSeparator();
+            location = path.getFileName() + " (" + parent + (parent.endsWith(separator) ? "" : separator) + ")";
+        }
+        return "Archiver – " + location + (readOnly ? " · Schreibgeschützt" : "");
     }
 
     private static void rememberExpanded(TreeItem<Folder> item, Set<String> paths) {
@@ -496,45 +763,267 @@ public final class ArchiveBrowser extends Application {
         }
     }
 
-    private void filter() {
-        if (snapshot == null) {
+    private void refreshContents() {
+        if (snapshot == null) return;
+        hiddenEntries = HiddenFiles.entries(snapshot, hiddenFiles);
+        folderTabs.values().forEach(contents -> contents.update(archive, snapshot, hiddenEntries));
+        trashButton.setText(snapshot.trashItems().isEmpty() ? "" : Integer.toString(snapshot.trashItems().size()));
+        if (trashPane != null) trashPane.update(snapshot, !archive.isReadOnly());
+        refreshDocumentDetails();
+    }
+
+    private void showTrash() {
+        if (busy.get() || snapshot == null) return;
+        if (trashTab == null) {
+            trashPane = new TrashPane(busy, new TrashPane.Actions() {
+                public void open(Entry entry) { showFile(entry, null); }
+                public void restore(List<LocalArchive.TrashItem> items) { restoreNext(new java.util.ArrayDeque<>(items)); }
+                public void delete(List<LocalArchive.TrashItem> items) { purgeTrash(items); }
+                public void empty() { emptyTrash(); }
+            });
+            trashTab = new Dockable(new DockableId("archive-trash"), trashPane);
+            trashTab.setTitle("Papierkorb");
+            trashTab.setOnClosed(() -> { trashTab = null; trashPane = null; });
+        }
+        trashPane.update(snapshot, !archive.isReadOnly());
+        if (!workspace.activate(trashTab.getId().value())) workspace.show(trashTab, DOCUMENTS);
+    }
+
+    private void restoreNext(java.util.ArrayDeque<LocalArchive.TrashItem> remaining) {
+        if (busy.get() || archive == null || archive.isReadOnly() || remaining.isEmpty()) return;
+        var item = remaining.removeFirst();
+        Path original = Path.of(item.originalPath());
+        String parent = original.getParent() == null ? "" : original.getParent().toString().replace('\\', '/');
+        var choices = orderedFolders();
+        var origin = choices.stream().filter(folder -> folder.path().equals(parent)).findFirst().orElse(choices.getFirst());
+        var folder = ImportDialog.folderPicker(choices, origin);
+        var name = new TextField(original.getFileName().toString());
+        Runnable suggest = () -> {
+            try { name.setText(archive.availableRestoreName(item, folder.getValue().path())); }
+            catch (IOException failure) { name.setText(original.getFileName().toString()); }
+        };
+        suggest.run();
+        folder.valueProperty().addListener((property, old, selected) -> suggest.run());
+        var dialog = new Dialog<ButtonType>();
+        dialog.initOwner(stage);
+        dialog.setTitle("Wiederherstellen");
+        dialog.setHeaderText(item.originalPath());
+        dialog.getDialogPane().setContent(new VBox(8, new Label("Zielordner"), folder, new Label("Name"), name));
+        dialog.getDialogPane().getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
+        if (dialog.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) {
+            String destination = folder.getValue().path(), filename = name.getText();
+            run("Eintrag wird wiederhergestellt …", () -> archive.restoreTrash(item.id(), destination, filename), updated -> {
+                mailAccounts = null;
+                showEdited(updated);
+                restoreNext(remaining);
+            });
+        }
+    }
+
+    private void emptyTrash() {
+        if (busy.get() || archive == null || archive.isReadOnly() || snapshot.trashItems().isEmpty()) return;
+        var confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                "Alle Einträge im Papierkorb werden endgültig gelöscht. Dieser Vorgang kann nicht rückgängig gemacht werden.",
+                ButtonType.OK, ButtonType.CANCEL);
+        confirm.initOwner(stage);
+        confirm.setHeaderText("Papierkorb mit " + snapshot.trashItems().size() + " Einträgen leeren?");
+        if (confirm.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) mutateFiles(archive::emptyTrash);
+    }
+
+    private void purgeTrash(List<LocalArchive.TrashItem> items) {
+        if (busy.get() || archive == null || archive.isReadOnly() || items.isEmpty()) return;
+        var confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                String.join("\n", items.stream().map(LocalArchive.TrashItem::originalPath).toList())
+                        + "\n\nDiese Einträge werden endgültig gelöscht, Ordner samt Inhalt. Dieser Vorgang kann nicht rückgängig gemacht werden.",
+                ButtonType.OK, ButtonType.CANCEL);
+        confirm.initOwner(stage);
+        confirm.setHeaderText(items.size() + " ausgewählte Papierkorbeinträge endgültig löschen?");
+        if (confirm.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK)
+            mutateFiles(() -> archive.purgeTrash(items.stream().map(LocalArchive.TrashItem::id).toList()));
+    }
+
+    private void updateStatus() {
+        if (snapshot == null || busy.get()) return;
+        if (viewingTrash) {
+            status.setText("Papierkorb · " + snapshot.trashItems().size() + " Einträge · " + snapshot.deletedEntries().size() + " Dateien"
+                    + (archive.isReadOnly() ? " · Schreibgeschützt" : ""));
             return;
         }
-        var selected = folders.getSelectionModel().getSelectedItem();
-        String folder = selected == null || wholeArchive.isSelected() ? "" : selected.getValue().path();
-        String query = filter.getText().strip();
-        var tags = ImportDialog.splitTags(tagFilter.getText());
-        if (!query.equals(lookedUp)) {
+        if (activeContents == null) return;
+        if (!activeContents.searchError().isEmpty()) {
+            status.setText(activeContents.searchError());
             return;
         }
-        var visible = snapshot.entries().stream()
-                .filter(entry -> folder.isEmpty() || entry.folder().equals(folder)
-                        || entry.folder().startsWith(folder + "/"))
-                .filter(entry -> !onlyDisallowed.isSelected() || !entry.allowed())
-                .filter(entry -> entry.tags().containsAll(tags))
-                .filter(entry -> query.isEmpty() || results.containsKey(entry.id()))
-                .sorted(Comparator.comparing(Entry::path, String.CASE_INSENSITIVE_ORDER))
-                .toList();
-        var previous = files.getSelectionModel().getSelectedItem();
-        files.getItems().setAll(visible);
-        files.sort();
-        if (previous != null) {
-            visible.stream().filter(entry -> entry.id().equals(previous.id())).findFirst()
-                    .ifPresent(files.getSelectionModel()::select);
+        status.setText(activeContents.resultSummary()
+                + (archive.isReadOnly() ? " · Schreibgeschützt" : "")
+                + (catalogRefreshFailed ? " · Aktualisierung fehlgeschlagen" : "")
+                + (snapshot.newViolations() == 0 ? ""
+                : " · Neu erkannte unzulässige Formate: " + snapshot.newViolations()));
+    }
+
+    private FolderContents createContents() {
+        return new FolderContents(entry -> {
+            if (!busy.get()) showFile(entry, null);
+        }, this::openFolderIn, this::showPlace, this::updateStatus, new FolderContents.RowActions() {
+            @Override public void open(FolderContents owner, FolderContents.Row row, boolean newTab) {
+                if (busy.get()) return;
+                if (row.directory() != null) {
+                    if (newTab) openFolder(row.directory(), true);
+                    else openFolderIn(owner, row.directory());
+                } else showFile(row.entry(), null, newTab);
+            }
+            @Override public void external(FolderContents.Row row) {
+                if (busy.get()) return;
+                if (row.directory() == null) openFile(row.entry());
+                else run("Ordner wird geöffnet …", () -> {
+                    var path = archive.getRoot().resolve(row.archivePath()).toRealPath();
+                    if (!path.startsWith(archive.getRoot())) throw new IOException("Ordner liegt außerhalb des Archivs.");
+                    DocumentViews.openExternally(path);
+                    return null;
+                }, unused -> {});
+            }
+            @Override public void move(List<FolderContents.Row> rows) { moveRows(rows); }
+            @Override public void delete(List<FolderContents.Row> rows) { deleteRows(rows); }
+            @Override public boolean busy() { return busy.get(); }
+        });
+    }
+
+    private void moveRows(List<FolderContents.Row> rows) {
+        if (busy.get() || archive == null || archive.isReadOnly()) return;
+        var selected = rows.stream().map(FolderContents.Row::archivePath).toList();
+        var choices = orderedFolders().stream().filter(folder -> selected.stream()
+                .noneMatch(path -> folder.path().equals(path) || folder.path().startsWith(path + "/"))).toList();
+        if (choices.isEmpty()) return;
+        var target = ImportDialog.folderPicker(choices, choices.getFirst());
+        var dialog = new Dialog<ButtonType>();
+        dialog.initOwner(stage);
+        dialog.setTitle("Verschieben");
+        dialog.setHeaderText(rows.size() + " ausgewählte Einträge verschieben");
+        dialog.getDialogPane().setContent(new VBox(8, new Label("Zielordner im Archiv"), target));
+        dialog.getDialogPane().getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
+        if (dialog.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) {
+            String folder = target.getValue().path();
+            mutateFiles(() -> archive.movePaths(selected, folder),
+                    () -> folderTabs.values().forEach(contents -> contents.relocated(selected, folder)));
         }
-        if (!busy.get()) {
-            status.setText(visible.size() + " Dateien"
-                    + (archive.isReadOnly() ? " · Schreibgeschützt" : "")
-                    + (snapshot.newViolations() == 0 ? ""
-                    : " · Neu erkannte unzulässige Formate: " + snapshot.newViolations()));
+    }
+
+    private void deleteRows(List<FolderContents.Row> rows) {
+        if (busy.get() || archive == null || archive.isReadOnly()) return;
+        if (snapshot == null || rows.stream().anyMatch(row -> LocalArchive.isDeleted(row.entry()) || !snapshot.canMove(row.archivePath()))) return;
+        var confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                "Die ausgewählten Dateien und Ordner samt Inhalt werden in den lokalen Papierkorb verschoben.\n"
+                        + "Sie können dort wiederhergestellt oder endgültig entfernt werden.",
+                ButtonType.OK, ButtonType.CANCEL);
+        confirm.initOwner(stage);
+        confirm.setHeaderText(rows.size() + " ausgewählte Einträge löschen?");
+        if (confirm.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK)
+            mutateFiles(() -> archive.deletePaths(rows.stream().map(FolderContents.Row::archivePath).toList()));
+    }
+
+    private void mutateFiles(Callable<Snapshot> operation) {
+        mutateFiles(operation, () -> {});
+    }
+
+    private void mutateFiles(Callable<Snapshot> operation, Runnable relocated) {
+        run("Archiv und Volltextindex werden aktualisiert …", operation, updated -> {
+            mailAccounts = null;
+            relocated.run();
+            folderTabs.values().forEach(FolderContents::clearSelection);
+            showEdited(updated);
+        });
+    }
+
+    private void activateContents(Dockable tab) {
+        selectedEntry.unbind();
+        viewingTrash = tab != null && tab == trashTab;
+        activeContents = tab == null ? null : folderTabs.get(tab);
+        if (activeContents == null) {
+            selectedEntry.set(null);
+        } else {
+            var selection = activeContents.selection();
+            selectedEntry.bind(javafx.beans.binding.Bindings.createObjectBinding(() -> {
+                var row = selection.get();
+                return row == null ? null : row.entry();
+            }, selection));
         }
+        updateStatus();
+    }
+
+    private TreeCell<Folder> folderCell() {
+        return new TreeCell<>() {
+            private final MenuItem open = folderItem("Öffnen", false);
+            private final MenuItem tab = folderItem("In neuem Tab öffnen", true);
+            private final MenuItem config = item("Ordnerkonfiguration …", () -> editRules(getItem()));
+            private final javafx.scene.control.ContextMenu actions = new javafx.scene.control.ContextMenu(open, tab, config);
+
+            {
+                setOnMouseClicked(event -> {
+                    if (!isEmpty() && event.getButton() == javafx.scene.input.MouseButton.PRIMARY
+                            && event.getClickCount() == 2) {
+                        openFolder(getItem(), false);
+                    }
+                });
+            }
+
+            private MenuItem folderItem(String label, boolean newTab) {
+                var action = new MenuItem(label);
+                action.disableProperty().bind(busy.and(browsingDuringScan.not()));
+                action.setOnAction(event -> openFolder(getItem(), newTab));
+                return action;
+            }
+
+            @Override protected void updateItem(Folder folder, boolean empty) {
+                super.updateItem(folder, empty);
+                setText(empty || folder == null ? null : folder.name());
+                setContextMenu(empty || folder == null ? null : actions);
+            }
+        };
+    }
+
+    private void openFolder(Folder folder, boolean newTab) {
+        if (folder == null || snapshot == null || busy.get() && !browsingDuringScan.get()) return;
+        if (newTab) {
+            var contents = createContents();
+            var tab = new Dockable(new DockableId("folder-" + ++folderTabSequence), contents);
+            tab.setTitle(folder.name());
+            tab.setOnClosed(() -> {
+                folderTabs.remove(tab);
+                contents.close();
+            });
+            folderTabs.put(tab, contents);
+            contents.open(folder);
+            contents.update(archive, snapshot, hiddenEntries);
+            workspace.show(tab, DOCUMENTS);
+        } else {
+            if (activeContents == null) showOverview();
+            var target = activeContents == null ? folderTabs.get(overview) : activeContents;
+            openFolderIn(target, folder);
+        }
+    }
+
+    private void openFolderIn(FolderContents target, Folder folder) {
+        if (busy.get() && !browsingDuringScan.get()) return;
+        target.open(folder);
+        folderTabs.forEach((tab, contents) -> {
+            if (contents == target) tab.setTitle(folder.name());
+        });
+        var item = folders.getRoot();
+        if (item == null) return;
+        for (var name : folder.path().isEmpty() ? List.<String>of() : List.of(folder.path().split("/"))) {
+            var child = item.getChildren().stream().filter(node -> node.getValue().name().equals(name)).findFirst();
+            if (child.isEmpty()) return;
+            item.setExpanded(true);
+            item = child.get();
+        }
+        folders.getSelectionModel().select(item);
     }
 
     private void manageMail() {
         run("Mailkonten werden geladen …", () -> mailAccounts == null ? new MailAccounts(archive) : mailAccounts,
                 accounts -> {
                     mailAccounts = accounts;
-                    var dialog = new MailDialog(stage, accounts, selectedFolder().path());
+                    var dialog = new MailDialog(stage, accounts);
                     dialog.show();
                     if (dialog.changed()) {
                         run("Archiv wird eingelesen …", archive::refresh, this::show);
@@ -542,58 +1031,16 @@ public final class ArchiveBrowser extends Application {
                 });
     }
 
-    private void requestSearch() {
-        searchRevision++;
-        String query = filter.getText().strip();
-        if (query.isEmpty()) {
-            queryDelay.stop();
-            lookedUp = "";
-            results = Map.of();
-            filter();
-        } else {
-            lookedUp = "";
-            queryDelay.playFromStart();
-        }
-    }
-
-    private void executeSearch() {
-        if (archive == null || filter.getText().isBlank()) {
-            return;
-        }
-        String query = filter.getText().strip();
-        LocalArchive source = archive;
-        long revision = ++searchRevision;
-        var task = new Task<Map<String, SearchResult>>() {
-            @Override protected Map<String, SearchResult> call() throws Exception {
-                return source.search(query);
-            }
-        };
-        task.setOnSucceeded(event -> {
-            if (archive == source && revision == searchRevision) {
-                results = task.getValue();
-                lookedUp = query;
-                filter();
-                files.refresh();
-            }
-        });
-        task.setOnFailed(event -> {
-            if (archive == source && revision == searchRevision) {
-                status.setText("Volltextsuche fehlgeschlagen: " + task.getException().getMessage());
-            }
-        });
-        Thread.ofVirtual().name("archiver-search").start(task);
-    }
-
     private void showPlace() {
-        var entry = files.getSelectionModel().getSelectedItem();
+        var entry = selectedEntry.get();
         if (entry == null) {
             return;
         }
-        var result = filter.getText().strip().equals(lookedUp) ? results.get(entry.id()) : null;
+        var result = activeContents.result(entry);
         if (result == null || result.places().isEmpty()) {
-            showFile(null);
+            showFile(entry, null);
         } else if (result.places().size() == 1) {
-            showFile(result.places().getFirst());
+            showFile(entry, result.places().getFirst());
         } else {
             var choices = new ChoiceDialog<SearchResult.Place>(result.places().getFirst(), result.places());
             choices.initOwner(stage);
@@ -601,26 +1048,76 @@ public final class ArchiveBrowser extends Application {
             choices.setHeaderText(entry.name());
             choices.setContentText("Fundstelle");
             choices.getDialogPane().setMinWidth(600);
-            choices.showAndWait().ifPresent(this::showFile);
+            choices.showAndWait().ifPresent(place -> showFile(entry, place));
         }
     }
 
-    private void showFile(SearchResult.Place place) {
-        var entry = files.getSelectionModel().getSelectedItem();
-        if (entry == null) {
+    private void showFile(Entry entry, SearchResult.Place place) {
+        showFile(entry, place, false);
+    }
+
+    private void showFile(Entry entry, SearchResult.Place place, boolean newTab) {
+        if (entry == null || busy.get()) {
             return;
         }
         if (!DocumentContent.supported(entry.extension())) {
-            openFile();
+            openFile(entry);
             return;
         }
         LocalArchive source = archive;
-        run("Dokument wird geöffnet …", () -> DocumentWindow.prepare(source, entry, place), document ->
-                DocumentWindow.show(stage, document));
+        String key = "document:" + source.getRoot() + ":" + entry.id();
+        if (!newTab && place == null && workspace.activate(key)) return;
+        String tabKey = newTab || place != null ? key + ":" + ++documentTabSequence : key;
+        run("Dokument wird geöffnet …", () -> DocumentViews.prepare(source, entry, place), prepared -> {
+            var details = details(source, entry);
+            var view = prepared.view(details);
+            var tab = new Dockable(new DockableId(tabKey), view.content());
+            tab.setTitle(prepared.title());
+            tab.setOnClosed(() -> { documentDetails.remove(details); view.close().run(); });
+            workspace.show(tab, DOCUMENTS);
+        });
+    }
+
+    private DocumentDetails details(LocalArchive source, Entry entry) {
+        var details = new DocumentDetails(source, entry, busy, this::changeTag);
+        documentDetails.add(details);
+        refreshDocumentDetails();
+        return details;
+    }
+
+    private void refreshDocumentDetails() {
+        if (documentDetails.isEmpty() || snapshot == null) return;
+        var known = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        var entries = new HashMap<String, Entry>();
+        java.util.stream.Stream.concat(snapshot.entries().stream(), snapshot.deletedEntries().stream()).forEach(entry -> {
+            known.addAll(entry.tags());
+            entries.put(entry.id(), entry);
+        });
+        for (var details : documentDetails) {
+            var current = details.archive() == archive ? entries.get(details.entry().id()) : null;
+            details.update(current, known, !archive.isReadOnly() && !LocalArchive.isDeleted(current), busy);
+        }
+    }
+
+    private void changeTag(DocumentDetails editor, String tag, boolean add) {
+        var source = editor.archive();
+        String id = editor.entry().id();
+        if (busy.get() || source != archive || archive.isReadOnly()) return;
+        snapshot.entries().stream().filter(entry -> entry.id().equals(id)).findFirst().ifPresent(entry ->
+                run("Tags werden gespeichert …", () -> source.changeTag(entry, tag, add), updated -> {
+                    var entries = snapshot.entries().stream().map(current -> current.id().equals(id)
+                            ? current.withTags(updated) : current).toList();
+                    snapshot = new Snapshot(snapshot.folders(), entries, snapshot.newViolations(), snapshot.pending(),
+                            snapshot.serverBoundPaths(), snapshot.deletedEntries(), snapshot.trashItems());
+                    refreshContents();
+                    if (add && documentDetails.contains(editor)) editor.clearInput();
+                }));
     }
 
     @Override public void stop() {
-        queryDelay.stop();
+        activateContents(null);
+        var primary = folderTabs.get(overview);
+        if (primary != null) primary.close();
         if (archive != null) {
             closeArchive(archive);
         }
@@ -637,7 +1134,10 @@ public final class ArchiveBrowser extends Application {
     }
 
     private void editRules() {
-        var folder = folders.getSelectionModel().getSelectedItem().getValue();
+        editRules(selectedFolder());
+    }
+
+    private void editRules(Folder folder) {
         var dialog = new Dialog<FolderRules>();
         dialog.initOwner(stage);
         dialog.setTitle("Ordnerregeln");
@@ -676,7 +1176,11 @@ public final class ArchiveBrowser extends Application {
         form.addRow(1, new Label("Ausgangsliste"), base);
         form.addRow(2, new Label("Formate hinzufügen"), add);
         form.addRow(3, new Label("Formate entfernen"), remove);
-        form.add(mail, 1, 4);
+        var hidden = new TextField(rules.hiddenFiles());
+        hidden.setPromptText("z. B. \\.DS_Store|desktop\\.ini");
+        form.addRow(4, new Label("Versteckte Dateien (RegEx)"), hidden);
+        form.add(new Label("Gilt zusätzlich zu den Regeln der Anwendung und der Elternordner."), 1, 5);
+        form.add(mail, 1, 6);
         form.setDisable(archive.isReadOnly());
         var pane = dialog.getDialogPane();
         pane.setContent(form);
@@ -688,7 +1192,7 @@ public final class ArchiveBrowser extends Application {
 
         pane.getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
         Supplier<FolderRules> edited = () -> new FolderRules(mail.isSelected(), description.getText(),
-                base.getValue(), formats(add.getText()), formats(remove.getText()));
+                base.getValue(), formats(add.getText()), formats(remove.getText()), hidden.getText());
         var result = new javafx.beans.property.SimpleObjectProperty<FolderRules>();
         pane.lookupButton(ButtonType.OK).addEventFilter(ActionEvent.ACTION, event -> {
             try {
@@ -720,39 +1224,56 @@ public final class ArchiveBrowser extends Application {
     }
 
     private void openFile() {
-        var selected = files.getSelectionModel().getSelectedItem();
+        openFile(selectedEntry.get());
+    }
+
+    private void openFile(Entry selected) {
         if (selected == null) {
             return;
         }
         run("Datei wird geöffnet …", () -> {
             var path = archive.documentPath(selected);
-            if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
-                throw new IOException("Auf diesem System ist kein externes Öffnen verfügbar.");
-            }
-            Desktop.getDesktop().open(path.toFile());
+            DocumentViews.openExternally(path);
             return null;
         }, unused -> {});
     }
 
     private <T> void run(String message, Callable<T> operation, Consumer<T> finished) {
+        runWithProgress(message, unused -> operation.call(), finished, this::reportFailure);
+    }
+
+    @FunctionalInterface
+    private interface ProgressOperation<T> {
+        T call(Consumer<String> progress) throws Exception;
+    }
+
+    private <T> void runWithProgress(String message, ProgressOperation<T> operation, Consumer<T> finished,
+                                    Consumer<Throwable> failed) {
         busy.set(true);
         status.setText(message);
         var task = new Task<T>() {
             @Override protected T call() throws Exception {
-                return operation.call();
+                return operation.call(this::updateMessage);
             }
         };
+        task.messageProperty().addListener((property, old, next) -> {
+            if (task.isRunning() && !next.isEmpty()) status.setText(next);
+        });
         task.setOnSucceeded(event -> {
             busy.set(false);
             finished.accept(task.getValue());
-            filter();
+            updateStatus();
         });
         task.setOnFailed(event -> {
             busy.set(false);
-            filter();
-            error("Aktion fehlgeschlagen", task.getException().getMessage());
+            failed.accept(task.getException());
         });
         Thread.ofVirtual().name("archiver-io").start(task);
+    }
+
+    private void reportFailure(Throwable failure) {
+        updateStatus();
+        error("Aktion fehlgeschlagen", failure.getMessage());
     }
 
     private void error(String title, String message) {
@@ -773,18 +1294,10 @@ public final class ArchiveBrowser extends Application {
         var item = item(label, action);
         var disabled = busy.or(canWrite.not());
         if (needsEntry) {
-            disabled = disabled.or(files.getSelectionModel().selectedItemProperty().isNull());
+            disabled = disabled.or(selectedEntry.isNull());
         }
         item.disableProperty().bind(disabled);
         return item;
-    }
-
-    private static TableColumn<Entry, String> column(String title, java.util.function.Function<Entry, String> value,
-                                                     double width) {
-        var column = new TableColumn<Entry, String>(title);
-        column.setCellValueFactory(cell -> new ReadOnlyStringWrapper(value.apply(cell.getValue())));
-        column.setPrefWidth(width);
-        return column;
     }
 
     private static Set<String> formats(String text) {

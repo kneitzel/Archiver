@@ -7,7 +7,7 @@ import de.neitzel.core.config.ApplicationDirectories;
 import java.io.IOException;
 
 final class MailLanguage {
-    static final RecentDatabases SETTINGS = new RecentDatabases(
+    static final UserSettings SETTINGS = new UserSettings(
             ApplicationDirectories.configurationDirectory("Archiver").resolve("config.json"));
     static final Localizer LANGUAGES = new Localizer(initial(), Locale.GERMAN,
             new Localizer.Catalog(ArchiverApp.class, "Archiver", "de.neitzel.archiver"), LanguageMenu.CATALOG);

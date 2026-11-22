@@ -20,7 +20,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 import lombok.Getter;
@@ -42,17 +44,44 @@ public final class LocalArchive implements AutoCloseable {
 
     public record Entry(String path, String folder, String name, String extension,
                         Instant firstSeen, boolean allowed, String id, List<String> tags,
-                        String position, String positionToResolve, String digest, String searchStatus) {
-        Entry searchStatus(String status) {
+                        String position, String positionToResolve, String digest, String searchStatus, String subject) {
+        Entry indexed(DocumentIndex.Info info) {
             return new Entry(path, folder, name, extension, firstSeen, allowed, id, tags, position,
-                    positionToResolve, digest, status);
+                    positionToResolve, digest, info.status(), info.subject() == null ? "" : info.subject());
+        }
+
+        public Entry withTags(List<String> updated) {
+            return new Entry(path, folder, name, extension, firstSeen, allowed, id, List.copyOf(updated), position,
+                    positionToResolve, digest, searchStatus, subject);
         }
     }
 
     public record Pending(String id, String formerPath, Instant firstSeen, List<String> tags, String position) {}
 
+    public record TrashItem(String id, String originalPath, String storagePath, Instant deletedAt,
+                            boolean directory, String state, String error) {}
+
+    public static boolean isDeleted(Entry entry) { return entry != null && entry.path().startsWith(TrashStore.DIRECTORY + "/"); }
+    public static String originalPath(Entry entry) { return entry.folder().isEmpty() ? entry.name() : entry.folder() + "/" + entry.name(); }
+
     public record Snapshot(List<Folder> folders, List<Entry> entries, long newViolations,
-                           List<Pending> pending) {}
+                           List<Pending> pending, Set<String> serverBoundPaths,
+                           List<Entry> deletedEntries, List<TrashItem> trashItems) {
+        public Snapshot {
+            serverBoundPaths = Set.copyOf(serverBoundPaths);
+            deletedEntries = List.copyOf(deletedEntries);
+            trashItems = List.copyOf(trashItems);
+        }
+        public Snapshot(List<Folder> folders, List<Entry> entries, long newViolations, List<Pending> pending, Set<String> serverBoundPaths) {
+            this(folders, entries, newViolations, pending, serverBoundPaths, List.of(), List.of());
+        }
+        public Snapshot(List<Folder> folders, List<Entry> entries, long newViolations, List<Pending> pending) {
+            this(folders, entries, newViolations, pending, Set.of());
+        }
+        public boolean canMove(String path) {
+            return serverBoundPaths.stream().noneMatch(bound -> bound.equals(path) || bound.startsWith(path + "/"));
+        }
+    }
 
     public record RuleImpact(long files, int folders) {}
 
@@ -86,18 +115,22 @@ public final class LocalArchive implements AutoCloseable {
         }
         this.readOnly = readOnly || !Files.isWritable(this.root)
                 || (Files.exists(database) && !Files.isWritable(database));
+        try { TrashStore.recoverOnOpen(this); }
+        catch (SQLException failure) { throw new IOException("Papierkorb konnte nicht geöffnet werden.", failure); }
     }
 
     public synchronized Snapshot refresh() throws IOException, SQLException {
-        return refresh(false);
+        return refresh(false, unused -> {});
     }
 
     public synchronized Snapshot rebuildSearchIndex() throws IOException, SQLException {
-        return refresh(true);
+        return refresh(true, unused -> {});
     }
 
-    private Snapshot refresh(boolean rebuild) throws IOException, SQLException {
+    public synchronized Snapshot refresh(boolean rebuild, Consumer<String> progress) throws IOException, SQLException {
+        TrashStore.recover(this);
         if (readOnly) {
+            progress.accept("Lokalen Katalog öffnen …");
             var before = lastReadOnlyEntries;
             if (before == null) {
                 before = Map.of();
@@ -107,8 +140,9 @@ public final class LocalArchive implements AutoCloseable {
                     }
                 }
             }
-            var inventory = inventory();
-            var observed = observations(inventory);
+            var inventory = inventory(progress);
+            var observed = observations(inventory, progress);
+            progress.accept("Archiveinträge abgleichen …");
             var result = DocumentIdentity.reconcile(before, observed, null);
             if (readOnlyIndex == null) {
                 readOnlyIndex = DriverManager.getConnection("jdbc:sqlite::memory:");
@@ -120,7 +154,7 @@ public final class LocalArchive implements AutoCloseable {
                 if (rebuild) {
                     DocumentIndex.clear(readOnlyIndex);
                 }
-                snapshot = index(readOnlyIndex, inventory, observed, result);
+                snapshot = index(readOnlyIndex, inventory, observed, result, progress);
                 readOnlyIndex.commit();
             } catch (SQLException | RuntimeException failure) {
                 readOnlyIndex.rollback();
@@ -132,31 +166,103 @@ public final class LocalArchive implements AutoCloseable {
             return snapshot;
         }
         // Check a new archive's rules before creating any files there.
-        var initial = Files.notExists(database, LinkOption.NOFOLLOW_LINKS) ? inventory() : null;
+        var initial = Files.notExists(database, LinkOption.NOFOLLOW_LINKS) ? inventory(progress) : null;
+        progress.accept("Lokalen Katalog öffnen …");
         try (var connection = ArchiveCatalog.open(database, false)) {
             connection.setAutoCommit(false);
             var before = ArchiveCatalog.entries(connection);
-            var inventory = initial == null ? inventory() : initial;
-            var observed = observations(inventory);
+            var inventory = initial == null ? inventory(progress) : initial;
+            var observed = observations(inventory, progress);
+            progress.accept("Archiveinträge und Metadaten abgleichen …");
             var result = DocumentIdentity.reconcile(before, observed, DocumentIdentity.now());
             mergeLocalReadingPositions(inventory, observed, result);
             ArchiveCatalog.mailFirstSeen(connection, result.rows());
             ArchiveCatalog.reconcile(connection, before, result.rows());
             if (rebuild) {
+                progress.accept("Volltextindex zurücksetzen …");
                 DocumentIndex.clear(connection);
             }
-            var snapshot = index(connection, inventory, observed, result);
+            var snapshot = index(connection, inventory, observed, result, progress);
+            progress.accept("Katalog und Ordneransicht speichern …");
+            ArchiveCatalog.cacheFolders(connection, snapshot.folders());
             connection.commit();
             return snapshot;
         }
     }
 
+    public synchronized Optional<Snapshot> cachedSnapshot() throws SQLException {
+        if (Files.notExists(database, LinkOption.NOFOLLOW_LINKS)) return Optional.empty();
+        try (var connection = ArchiveCatalog.open(database, true)) {
+            connection.setAutoCommit(false);
+            return Optional.of(cachedSnapshot(connection));
+        }
+    }
+
+    Snapshot cachedSnapshot(Connection connection) throws SQLException {
+        var saved = ArchiveCatalog.folders(connection);
+        var infos = DocumentIndex.cachedInfo(connection);
+        var entries = new ArrayList<Entry>();
+        var pending = new ArrayList<Pending>();
+        var inferred = new LinkedHashMap<String, Folder>();
+        if (saved.isEmpty()) addInferredFolder(inferred, "");
+        for (var row : ArchiveCatalog.entries(connection).values()) {
+            if (row.retired()) {
+                pending.add(new Pending(row.id(), row.path(), row.firstSeen(), row.tags(), pendingPosition(row)));
+                continue;
+            }
+            int slash = row.path().lastIndexOf('/');
+            String folder = slash < 0 ? "" : row.path().substring(0, slash);
+            String name = row.path().substring(slash + 1);
+            if (saved.isEmpty()) addInferredFolder(inferred, folder);
+            var entry = new Entry(row.path(), folder, name, FolderRules.extension(name),
+                    row.firstSeen(), row.allowed(), row.id(), row.tags(), row.position(), row.positionToResolve(),
+                    row.digest(), "", "");
+            var info = infos.get(row.id());
+            entries.add(info == null ? entry : entry.indexed(info));
+        }
+        List<Folder> folders;
+        if (saved.isEmpty()) {
+            folders = List.copyOf(inferred.values());
+        } else {
+            saved.replaceAll(folder -> folder.parent() == null
+                    ? new Folder(folder.path(), null, rootName(), folder.rules()) : folder);
+            folders = List.copyOf(saved);
+        }
+        return new Snapshot(folders, List.copyOf(entries), 0, List.copyOf(pending),
+                ArchiveFiles.serverBoundPaths(connection), TrashStore.files(connection), TrashStore.items(connection));
+    }
+
+    private void addInferredFolder(Map<String, Folder> folders, String path) {
+        if (folders.containsKey(path)) return;
+        int slash = path.lastIndexOf('/');
+        String parent = path.isEmpty() ? null : slash < 0 ? "" : path.substring(0, slash);
+        if (parent != null) addInferredFolder(folders, parent);
+        String name = path.isEmpty() ? rootName() : path.substring(slash + 1);
+        folders.put(path, new Folder(path, parent, name,
+                new FolderRules(false, "", FolderRules.Base.INHERIT, Set.of(), Set.of())));
+    }
+
+    private String rootName() {
+        return Objects.toString(root.getFileName(), root.toString());
+    }
+
     public synchronized Map<String, SearchResult> search(String query) throws SQLException {
+        return search(query, false);
+    }
+
+    public synchronized Map<String, SearchResult> search(String query, boolean includeDeleted) throws SQLException {
         if (readOnly) {
-            return readOnlyIndex == null ? Map.of() : DocumentIndex.search(readOnlyIndex, query);
+            if (readOnlyIndex == null) return Map.of();
+            var found = new HashMap<>(DocumentIndex.search(readOnlyIndex, query));
+            if (Files.exists(database)) try (var db = ArchiveCatalog.open(database, true)) {
+                TrashStore.filterSearch(db, found, includeDeleted);
+            }
+            return Map.copyOf(found);
         }
         try (var connection = ArchiveCatalog.open(database, true)) {
-            return DocumentIndex.search(connection, query);
+            var found = new HashMap<>(DocumentIndex.search(connection, query));
+            TrashStore.filterSearch(connection, found, includeDeleted);
+            return Map.copyOf(found);
         }
     }
 
@@ -208,7 +314,7 @@ public final class LocalArchive implements AutoCloseable {
         var destination = mailDirectory(path);
         var current = FolderRules.read(destination.directory());
         if (!current.mail()) {
-            new FolderRules(true, current.description(), current.base(), current.add(), current.remove())
+            new FolderRules(true, current.description(), current.base(), current.add(), current.remove(), current.hiddenFiles())
                     .write(destination.directory());
         }
     }
@@ -343,47 +449,42 @@ public final class LocalArchive implements AutoCloseable {
 
     public synchronized void move(Entry entry, String folder, String name) throws IOException, SQLException {
         writable();
+        TrashStore.recover(this);
         requireSameExtension(entry.name(), name);
-        try (var connection = ArchiveCatalog.open(database, false)) {
-            connection.setAutoCommit(false);
-            var before = ArchiveCatalog.entries(connection);
-            var row = requireActive(before, entry);
-            var source = root.resolve(row.path());
-            var destination = Placement.destination(root, folder, false);
-            var target = Placement.file(root, destination.directory(), name);
-            if (target.equals(source)) {
-                return;
-            }
-            requireAllowed(destination, FolderRules.extension(name));
-            checkFree(target);
-            var after = new LinkedHashMap<>(before);
-            var previousDestination = activeAt(before, key(target));
-            if (previousDestination != null) {
-                after.put(previousDestination.id(), previousDestination.retiredCopy());
-            }
-            after.put(row.id(), row.observedAt(key(target), row.digest(), true));
-            ArchiveCatalog.reconcile(connection, before, after);
-            requireAllowed(Placement.destination(root, folder, false), FolderRules.extension(name));
-            // Publish without replacement before removing the original path.
-            publish(source, target);
-            try {
-                Files.delete(source);
-            } catch (IOException e) {
-                revertNewFile(target, row.digest(), e);
-                throw e;
-            }
-            try {
-                connection.commit();
-            } catch (SQLException e) {
-                try {
-                    publish(target, source);
-                    Files.delete(target);
-                } catch (IOException failure) {
-                    e.addSuppressed(failure);
-                }
-                throw e;
-            }
-        }
+        ArchiveFiles.move(this, List.of(entry.path()), folder, Map.of(entry.path(), name), entry);
+    }
+
+    /** Moves complete selections and updates identities and full-text data in the same transaction. */
+    public synchronized Snapshot movePaths(List<String> paths, String folder) throws IOException, SQLException {
+        writable();
+        TrashStore.recover(this);
+        return ArchiveFiles.move(this, paths, folder, Map.of(), null);
+    }
+
+    /** Moves local files/folders to the recoverable archive trash. */
+    public synchronized Snapshot deletePaths(List<String> paths) throws IOException, SQLException {
+        writable();
+        return ArchiveFiles.delete(this, paths);
+    }
+
+    public synchronized Snapshot restoreTrash(String id, String folder, String name) throws IOException, SQLException {
+        writable();
+        return TrashStore.restore(this, id, folder, name);
+    }
+
+    public synchronized Snapshot emptyTrash() throws IOException, SQLException {
+        writable();
+        return TrashStore.empty(this);
+    }
+
+    public synchronized Snapshot purgeTrash(List<String> ids) throws IOException, SQLException {
+        writable();
+        return TrashStore.purge(this, ids);
+    }
+
+    public synchronized String availableRestoreName(TrashItem item, String folder) throws IOException {
+        var destination = Placement.destination(root, folder, false);
+        return Placement.availableName(destination.directory(), Path.of(item.originalPath()).getFileName().toString());
     }
 
     public synchronized void setTags(Entry entry, List<String> tags) throws IOException, SQLException {
@@ -393,12 +494,26 @@ public final class LocalArchive implements AutoCloseable {
         });
     }
 
+    public synchronized List<String> changeTag(Entry entry, String tag, boolean add) throws IOException, SQLException {
+        String label = tag.strip();
+        var updated = new ArrayList<String>();
+        edit(rows -> {
+            var row = requireActive(rows, entry);
+            updated.addAll(row.tags());
+            if (add && updated.stream().noneMatch(label::equalsIgnoreCase)) updated.add(label);
+            if (!add) updated.remove(label);
+            rows.put(row.id(), row.metadata(DocumentIdentity.tags(updated), row.position(), row.positionToResolve()));
+        });
+        return DocumentIdentity.tags(updated);
+    }
+
     synchronized ReadingProgress.State readingState(Entry entry) throws SQLException {
         if (readOnly) {
             return new ReadingProgress.State(entry.position(), entry.positionToResolve());
         }
         try (var connection = ArchiveCatalog.open(database, true)) {
             var row = ArchiveCatalog.find(connection, entry.id());
+            if (row == null) row = TrashStore.find(connection, entry.id());
             return row == null || row.retired() ? new ReadingProgress.State(entry.position(), entry.positionToResolve())
                     : new ReadingProgress.State(row.position(), row.positionToResolve());
         }
@@ -409,11 +524,14 @@ public final class LocalArchive implements AutoCloseable {
         try (var connection = ArchiveCatalog.open(database, false)) {
             connection.setAutoCommit(false);
             var row = ArchiveCatalog.find(connection, entry.id());
+            boolean deleted = row == null;
+            if (deleted) row = TrashStore.find(connection, entry.id());
             if (row == null || !Objects.equals(row.digest(), entry.digest())) {
                 throw staleEntry();
             }
             if (ReadingProgress.newer(ReadingProgress.decode(position), ReadingProgress.decode(row.position()))) {
-                ArchiveCatalog.writePosition(connection, entry.id(), position);
+                if (deleted) TrashStore.writePosition(connection, row, position);
+                else ArchiveCatalog.writePosition(connection, entry.id(), position);
             }
             connection.commit();
         }
@@ -478,7 +596,7 @@ public final class LocalArchive implements AutoCloseable {
         }
     }
 
-    private ArchiveCatalog.Row requireActive(Map<String, ArchiveCatalog.Row> rows, Entry entry) throws IOException {
+    ArchiveCatalog.Row requireActive(Map<String, ArchiveCatalog.Row> rows, Entry entry) throws IOException {
         var row = rows.get(entry.id());
         if (row == null || row.retired() || !row.path().equals(entry.path())) {
             throw staleEntry();
@@ -586,6 +704,10 @@ public final class LocalArchive implements AutoCloseable {
     }
 
     private Inventory inventory() throws IOException {
+        return inventory(unused -> {});
+    }
+
+    private Inventory inventory(Consumer<String> progress) throws IOException {
         var folders = new ArrayList<Folder>();
         var entries = new ArrayList<Observed>();
         var rules = new HashMap<String, FolderRules.Effective>();
@@ -593,6 +715,9 @@ public final class LocalArchive implements AutoCloseable {
             @Override
             public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes)
                     throws IOException {
+                if (TrashStore.internal(root, directory)) return FileVisitResult.SKIP_SUBTREE;
+                if (!directory.equals(root) && directory.getFileName().toString().startsWith(".archiver-delete-"))
+                    return FileVisitResult.SKIP_SUBTREE;
                 var local = FolderRules.read(directory);
                 boolean isRoot = directory.equals(root);
                 var name = directory.getFileName();
@@ -600,6 +725,7 @@ public final class LocalArchive implements AutoCloseable {
                         name == null ? directory.toString() : name.toString(), local);
                 folders.add(folder);
                 rules.put(folder.path(), local.applyTo(parentRules(rules, folder)));
+                reportInventory(progress, folders, entries);
                 return FileVisitResult.CONTINUE;
             }
 
@@ -613,20 +739,30 @@ public final class LocalArchive implements AutoCloseable {
                     var extension = FolderRules.extension(name);
                     entries.add(new Observed(key(file), folder, name, extension,
                             rules.get(folder).allows(extension)));
+                    if (entries.size() % 200 == 0) reportInventory(progress, folders, entries);
                 }
                 return FileVisitResult.CONTINUE;
             }
         });
+        reportInventory(progress, folders, entries);
         return new Inventory(folders, entries);
+    }
+
+    private static void reportInventory(Consumer<String> progress, List<Folder> folders, List<Observed> entries) {
+        progress.accept("Verzeichnisse einlesen · " + folders.size() + " Ordner · " + entries.size() + " Dateien");
     }
 
     static boolean isCatalogFile(String name) {
         return DATABASE_FILES.contains(name.toLowerCase(java.util.Locale.ROOT));
     }
 
-    private List<DocumentIdentity.Observation> observations(Inventory inventory) throws IOException {
+    private List<DocumentIdentity.Observation> observations(Inventory inventory, Consumer<String> progress)
+            throws IOException {
         var observations = new ArrayList<DocumentIdentity.Observation>(inventory.entries().size());
         for (var file : inventory.entries()) {
+            if (observations.size() % 50 == 0) {
+                progress.accept("Dateiinhalte prüfen · " + observations.size() + " / " + inventory.entries().size() + " Dateien");
+            }
             var path = root.resolve(file.path());
             var first = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
             if (!first.isRegularFile() || !path.equals(path.toRealPath())) {
@@ -653,12 +789,21 @@ public final class LocalArchive implements AutoCloseable {
     }
 
     private Snapshot index(Connection connection, Inventory inventory,
-                           List<DocumentIdentity.Observation> observed, DocumentIdentity.Result result)
+                           List<DocumentIdentity.Observation> observed, DocumentIdentity.Result result,
+                           Consumer<String> progress)
             throws SQLException {
         var snapshot = snapshot(inventory, observed, result);
-        var statuses = DocumentIndex.refresh(connection, root, snapshot.entries());
-        var entries = snapshot.entries().stream().map(entry -> entry.searchStatus(statuses.get(entry.id()))).toList();
-        return new Snapshot(snapshot.folders(), entries, snapshot.newViolations(), snapshot.pending());
+        List<Entry> deleted;
+        List<TrashItem> trash;
+        if (readOnly && Files.exists(database)) try (var db = ArchiveCatalog.open(database, true)) {
+            deleted = TrashStore.files(db); trash = TrashStore.items(db);
+        } else { deleted = TrashStore.files(connection); trash = TrashStore.items(connection); }
+        var indexed = new ArrayList<>(snapshot.entries());
+        indexed.addAll(deleted);
+        var statuses = DocumentIndex.refresh(connection, root, indexed, progress);
+        var entries = snapshot.entries().stream().map(entry -> entry.indexed(statuses.get(entry.id()))).toList();
+        return new Snapshot(snapshot.folders(), entries, snapshot.newViolations(), snapshot.pending(),
+                ArchiveFiles.serverBoundPaths(connection), deleted.stream().map(entry -> entry.indexed(statuses.get(entry.id()))).toList(), trash);
     }
 
     private static Snapshot snapshot(Inventory inventory, List<DocumentIdentity.Observation> observed,
@@ -678,7 +823,7 @@ public final class LocalArchive implements AutoCloseable {
             var row = active.get(file.path());
             entries.add(new Entry(file.path(), file.folder(), file.name(), file.extension(),
                     row.firstSeen(), file.allowed(), row.id(), row.tags(), row.position(), row.positionToResolve(),
-                    observed.get(i).digest(), ""));
+                    observed.get(i).digest(), "", ""));
         }
         return new Snapshot(List.copyOf(inventory.folders()), List.copyOf(entries), result.violations(),
                 List.copyOf(pending));
