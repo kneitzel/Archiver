@@ -1,10 +1,12 @@
 package de.neitzel.archiver.ui;
 
 import de.neitzel.archiver.core.LocalArchive.Entry;
+import de.neitzel.fx.view.Command;
 import java.util.function.Consumer;
+import javafx.beans.property.SimpleBooleanProperty;
+import javafx.beans.property.SimpleStringProperty;
 import javafx.concurrent.Task;
 import javafx.scene.Node;
-import javafx.scene.control.Label;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
@@ -17,7 +19,9 @@ final class PicturePane extends BorderPane implements AutoCloseable {
     private final ArchiveImages.Gallery gallery;
     private final Consumer<Entry> selected;
     private final ImageView image = new ImageView();
-    private final Label position = new Label();
+    private final SimpleStringProperty position = new SimpleStringProperty();
+    private final SimpleBooleanProperty canNavigate;
+    private final DocumentFxml navigation;
     private int requested;
     private Task<Image> loading;
 
@@ -29,29 +33,25 @@ final class PicturePane extends BorderPane implements AutoCloseable {
         setId("archive-picture");
         setFocusTraversable(true);
 
-        var previous = ArchiveIcons.PREVIOUS.button("Vorheriges Bild");
-        previous.setId("previous-image");
-        previous.setOnAction(event -> move(-1));
-        var next = ArchiveIcons.NEXT.button("Nächstes Bild");
-        next.setId("next-image");
-        next.setOnAction(event -> move(1));
-        previous.setDisable(gallery.pictures().size() < 2);
-        next.setDisable(gallery.pictures().size() < 2);
+        canNavigate = new SimpleBooleanProperty(gallery.pictures().size() > 1);
+        var previous = new Command(canNavigate, () -> move(-1));
+        var next = new Command(canNavigate, () -> move(1));
+        navigation = DocumentFxml.load("ReaderNavigation.fxml", new ReaderToolbar.Navigation(previous, next,
+                "Vorheriges Bild", "Nächstes Bild", position));
 
         var controls = DocumentViews.controls(details, () -> getScene().getWindow());
-        position.setId("image-position");
-        controls.getChildren().addAll(previous, next, position);
+        controls.getChildren().add(navigation.view().getRoot());
         setTop(controls);
         setCenter(ArchiveImages.canvas(image));
         setBottom(details);
         image.setImage(initial);
-        position.setText(caption(requested));
+        position.set(caption(requested));
 
         addEventFilter(KeyEvent.KEY_PRESSED, event -> {
             if (event.isAltDown() || event.isControlDown() || event.isMetaDown() || event.isShiftDown()
                     || isTextInput(event.getTarget())) return;
-            if (event.getCode() == KeyCode.LEFT && !previous.isDisabled()) move(-1);
-            else if (event.getCode() == KeyCode.RIGHT && !next.isDisabled()) move(1);
+            if (event.getCode() == KeyCode.LEFT) previous.execute();
+            else if (event.getCode() == KeyCode.RIGHT) next.execute();
             else return;
             event.consume();
         });
@@ -69,7 +69,7 @@ final class PicturePane extends BorderPane implements AutoCloseable {
         requested = Math.floorMod(requested + direction, gallery.pictures().size());
         var entry = gallery.pictures().get(requested);
         String caption = caption(requested);
-        position.setText(caption + " · Lädt …");
+        position.set(caption + " · Lädt …");
         var task = new Task<Image>() {
             @Override protected Image call() throws Exception {
                 return ArchiveImages.load(details.archive().documentPath(entry));
@@ -81,12 +81,12 @@ final class PicturePane extends BorderPane implements AutoCloseable {
             loading = null;
             image.setImage(task.getValue());
             selected.accept(entry);
-            position.setText(caption);
+            position.set(caption);
         });
         task.setOnFailed(event -> {
             if (loading != task) return;
             loading = null;
-            position.setText(caption + " · Bild nicht lesbar");
+            position.set(caption + " · Bild nicht lesbar");
         });
         Thread.ofVirtual().name("archiver-picture").start(task);
     }
@@ -96,6 +96,9 @@ final class PicturePane extends BorderPane implements AutoCloseable {
     }
 
     @Override public void close() {
+        canNavigate.set(false);
+        navigation.close();
+        details.close();
         if (loading != null) {
             loading.cancel();
             loading = null;

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import de.neitzel.fx.view.BindingList?>
+<?import de.neitzel.fx.view.CommandBinding?>
+<?import de.neitzel.fx.view.DirectBinding?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<VBox xmlns:fx="http://javafx.com/fxml/1" fx:controller="de.neitzel.archiver.ui.MailControls" spacing="12">
+    <padding><Insets top="16" right="16" bottom="16" left="16"/></padding>
+    <fx:define>
+        <BindingList>
+            <DirectBinding control="accounts" property="disable" path="busy" direction="view"/>
+            <DirectBinding control="details" property="text" path="details" direction="view"/>
+            <DirectBinding control="status" property="text" path="status" direction="view"/>
+            <CommandBinding control="configure" path="configure"/>
+            <CommandBinding control="activate" path="activate"/>
+            <CommandBinding control="fetch" path="fetch"/>
+            <CommandBinding control="verify" path="verify"/>
+            <CommandBinding control="release" path="release"/>
+            <CommandBinding control="revoke" path="revoke"/>
+            <CommandBinding control="expire" path="expire"/>
+            <CommandBinding control="close" path="close"/>
+        </BindingList>
+    </fx:define>
+    <ListView fx:id="accounts" VBox.vgrow="ALWAYS">
+        <placeholder><Label text="Keine Mailkonten übernommen."/></placeholder>
+    </ListView>
+    <Label fx:id="details" wrapText="true"/>
+    <HBox spacing="8">
+        <Button fx:id="configure"/>
+        <Button fx:id="activate" text="Mailabgleich aktivieren"/>
+    </HBox>
+    <HBox spacing="8">
+        <Button fx:id="fetch" text="Abrufen ohne Löschen …"/>
+        <Button fx:id="verify" text="Prüflauf ohne Löschen …"/>
+    </HBox>
+    <HBox spacing="8">
+        <Button fx:id="release" text="Serverlöschungen freigeben …"/>
+        <Button fx:id="revoke" text="Freigabe widerrufen"/>
+        <Button fx:id="expire" text="Löschlauf starten …"/>
+    </HBox>
+    <Label fx:id="status" wrapText="true"/>
+    <Button fx:id="close"/>
+</VBox>

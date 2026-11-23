@@ -84,7 +84,10 @@ final class DocumentViews {
         view.setTop(controls(details, owner));
         view.setCenter(pane);
         view.setBottom(details);
-        return new View(view, () -> pane.clear(""));
+        return new View(view, () -> {
+            pane.close();
+            details.close();
+        });
     }
 
     private static Pdf pdf(Path path, ReadingProgress progress, SearchResult.Place place)
@@ -172,7 +175,10 @@ final class DocumentViews {
         view.setCenter(document.content());
         view.setTop(controls);
         view.setBottom(new javafx.scene.layout.VBox(status, details));
-        return new View(view, document.close());
+        return new View(view, () -> {
+            document.close().run();
+            details.close();
+        });
     }
 
     static HBox controls(DocumentDetails details, Supplier<Window> owner) {

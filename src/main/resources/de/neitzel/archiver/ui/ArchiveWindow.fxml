@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import de.neitzel.fx.docking.DockPane?>
+<?import de.neitzel.fx.view.BindingList?>
+<?import de.neitzel.fx.view.CommandBinding?>
+<?import de.neitzel.fx.view.DirectBinding?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<BorderPane xmlns:fx="http://javafx.com/fxml/1" fx:controller="de.neitzel.archiver.ui.ArchiveWindowController">
+    <fx:define>
+        <BindingList>
+            <DirectBinding control="status" property="text" path="status" direction="view"/>
+            <DirectBinding control="recent" property="disable" path="busy" direction="view"/>
+            <CommandBinding control="open" path="open"/>
+            <CommandBinding control="openReadOnly" path="openReadOnly"/>
+            <CommandBinding control="closeArchive" path="closeArchive"/>
+            <CommandBinding control="overview" path="overview"/>
+            <CommandBinding control="refresh" path="refresh"/>
+            <CommandBinding control="rebuild" path="rebuild"/>
+            <CommandBinding control="importFile" path="importFile"/>
+            <CommandBinding control="singleFile" path="singleFile"/>
+            <CommandBinding control="preferences" path="preferences"/>
+            <CommandBinding control="find" path="find"/>
+            <CommandBinding control="rules" path="rules"/>
+            <CommandBinding control="naming" path="naming"/>
+            <CommandBinding control="tags" path="tags"/>
+            <CommandBinding control="move" path="move"/>
+            <CommandBinding control="duplicate" path="duplicate"/>
+            <CommandBinding control="pending" path="pending"/>
+            <CommandBinding control="showFile" path="showFile"/>
+            <CommandBinding control="showPlace" path="showPlace"/>
+            <CommandBinding control="openFile" path="openFile"/>
+            <CommandBinding control="slideshow" path="slideshow"/>
+            <CommandBinding control="manageMail" path="manageMail"/>
+            <CommandBinding control="trash" path="trash"/>
+        </BindingList>
+    </fx:define>
+    <top>
+        <MenuBar useSystemMenuBar="true"><menus>
+            <Menu text="Archiv" onShowing="#populateRecent">
+                <items>
+                    <MenuItem fx:id="open" text="Archiv öffnen …" accelerator="Shortcut+O"/>
+                    <MenuItem fx:id="openReadOnly" text="Archiv schreibgeschützt öffnen …"/>
+                    <Menu fx:id="recent" text="Zuletzt geöffnet"/>
+                    <MenuItem fx:id="closeArchive" text="Archiv schließen"/>
+                    <MenuItem fx:id="overview" text="Archivübersicht anzeigen"/>
+                    <MenuItem fx:id="refresh" text="Neu einlesen" accelerator="Shortcut+R"/>
+                    <MenuItem fx:id="rebuild" text="Volltextindex neu aufbauen"/>
+                    <MenuItem fx:id="importFile" text="Datei importieren …" accelerator="Shortcut+I"/>
+                    <MenuItem fx:id="singleFile" text="SingleFile-Datei übernehmen …"/>
+                    <MenuItem fx:id="preferences" text="Einstellungen …"/>
+                </items>
+            </Menu>
+            <Menu text="Bearbeiten">
+                <items>
+                    <MenuItem fx:id="find" text="Suchen …" accelerator="Shortcut+F"/>
+                </items>
+            </Menu>
+            <Menu text="Bestand">
+                <items>
+                    <MenuItem fx:id="rules" text="Ordnerregeln …"/>
+                    <MenuItem fx:id="naming" text="Namensregeln …"/>
+                    <MenuItem fx:id="tags" text="Tags bearbeiten …"/>
+                    <MenuItem fx:id="move" text="Verschieben oder umbenennen …"/>
+                    <MenuItem fx:id="duplicate" text="Kopie ablegen …"/>
+                    <MenuItem fx:id="pending" text="Frühere Archiveinträge zuordnen …"/>
+                    <MenuItem fx:id="showFile" text="Datei öffnen"/>
+                    <MenuItem fx:id="showPlace" text="Zur Fundstelle …"/>
+                    <MenuItem fx:id="openFile" text="Datei extern öffnen"/>
+                    <MenuItem fx:id="slideshow" text="Diashow starten"/>
+                </items>
+            </Menu>
+            <Menu text="Mail">
+                <items>
+                    <MenuItem fx:id="manageMail" text="Mailkonten verwalten …"/>
+                </items>
+            </Menu>
+        </menus></MenuBar>
+    </top>
+    <center>
+        <SplitPane dividerPositions="0.19">
+            <TreeView fx:id="folders"/>
+            <DockPane fx:id="dockPane"/>
+        </SplitPane>
+    </center>
+    <bottom>
+        <HBox spacing="8" alignment="CENTER_LEFT">
+            <BorderPane.margin><Insets top="5" right="12" bottom="9" left="12"/></BorderPane.margin>
+            <Label fx:id="status"/>
+            <Region HBox.hgrow="ALWAYS"/>
+            <Button fx:id="trash" id="trash-button" contentDisplay="LEFT"/>
+        </HBox>
+    </bottom>
+</BorderPane>

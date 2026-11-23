@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import de.neitzel.fx.view.BindingList?>
+<?import de.neitzel.fx.view.CommandBinding?>
+<?import de.neitzel.fx.view.DirectBinding?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.layout.HBox?>
+
+<HBox xmlns:fx="http://javafx.com/fxml/1" fx:controller="de.neitzel.archiver.ui.ReaderToolbar" spacing="10">
+    <fx:define>
+        <BindingList>
+            <CommandBinding control="previous" path="previous"/>
+            <CommandBinding control="next" path="next"/>
+            <DirectBinding control="position" property="text" path="position" direction="view"/>
+        </BindingList>
+    </fx:define>
+    <Button fx:id="previous" id="previous-image"/>
+    <Button fx:id="next" id="next-image"/>
+    <Label fx:id="position" id="image-position"/>
+</HBox>

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import de.neitzel.fx.control.ToolBarPane?>
+<?import de.neitzel.fx.view.BindingList?>
+<?import de.neitzel.fx.view.CommandBinding?>
+<?import de.neitzel.fx.view.DataGrid?>
+<?import de.neitzel.fx.view.DataGridColumn?>
+<?import de.neitzel.fx.view.DirectBinding?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.CheckBox?>
+<?import javafx.scene.control.ChoiceBox?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.Separator?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.control.ToolBar?>
+<?import javafx.scene.layout.VBox?>
+
+<VBox xmlns:fx="http://javafx.com/fxml/1" fx:controller="de.neitzel.archiver.ui.FolderTab" spacing="10">
+    <padding><Insets top="12" right="12" bottom="12" left="12"/></padding>
+    <fx:define>
+        <BindingList>
+            <DirectBinding control="search" property="text" path="searchText" direction="both"/>
+            <DirectBinding control="tags" property="text" path="tags" direction="both"/>
+            <DirectBinding control="entire" property="selected" path="entireArchive" direction="both"/>
+            <DirectBinding control="includeDeleted" property="selected" path="includeDeleted" direction="both"/>
+            <DirectBinding control="onlyDisallowed" property="selected" path="onlyDisallowed" direction="both"/>
+            <DirectBinding control="view" property="value" path="view" direction="both"/>
+            <DirectBinding control="view" property="disable" path="viewDisabled" direction="view"/>
+            <DirectBinding control="grouping" property="value" path="grouping" direction="both"/>
+            <DirectBinding control="find" property="visible" path="findVisible" direction="view"/>
+            <DirectBinding control="find" property="managed" path="findVisible" direction="view"/>
+            <CommandBinding control="places" path="places"/>
+        </BindingList>
+    </fx:define>
+    <ToolBar id="view-toolbar">
+        <Label text="Ansicht"/>
+        <ChoiceBox fx:id="view" id="folder-view" accessibleText="Ansicht"/>
+        <ChoiceBox fx:id="grouping" accessibleText="Gruppierung der aktuellen Seite"/>
+        <CheckBox fx:id="onlyDisallowed" text="Nur unzulässige Formate"/>
+        <Separator/>
+        <ComboBox fx:id="profiles" id="folder-view-profile" editable="true" disable="true" prefWidth="178"
+                  promptText="Anzeigeprofil" accessibleText="Anzeigeprofil auswählen oder einen Namen eingeben"/>
+        <Button fx:id="saveProfile" id="save-folder-view-profile" disable="true"/>
+        <Button fx:id="clearLayout" id="clear-folder-view-layout" disable="true"/>
+    </ToolBar>
+    <ToolBarPane fx:id="find" id="search-toolbar" dismissible="true" dismissText="Suchleiste schließen"
+                 onDismiss="#closeFind">
+        <TextField fx:id="search" promptText="Volltext oder Dateiname" prefColumnCount="19"
+                   accessibleText="Volltextsuche" onAction="#searchNow"/>
+        <TextField fx:id="tags" promptText="Tags, durch Kommas getrennt" prefColumnCount="14"
+                   accessibleText="Tag-Filter"/>
+        <CheckBox fx:id="entire" text="Gesamtes Archiv"/>
+        <CheckBox fx:id="includeDeleted" text="Gelöschte Dateien einbeziehen"/>
+        <Button fx:id="places"/>
+    </ToolBarPane>
+    <DataGrid fx:id="grid" setupId="archive-folder" selectionMode="MULTIPLE" groupingEnabled="true" VBox.vgrow="ALWAYS">
+        <DataGridColumn id="path" header="Name / Pfad" width="230"/>
+        <DataGridColumn id="folder" header="Ordner" width="145"/>
+        <DataGridColumn id="type" header="Dateityp" width="100"/>
+        <DataGridColumn id="tags" header="Tags" width="130"/>
+        <DataGridColumn id="snippet" header="Betreff / Textausschnitt" width="245"/>
+        <DataGridColumn id="seen" header="Ersterfassung" width="145"/>
+        <DataGridColumn id="rule" header="Formatregel" width="120"/>
+        <DataGridColumn id="status" header="Volltextstatus" width="150"/>
+    </DataGrid>
+</VBox>

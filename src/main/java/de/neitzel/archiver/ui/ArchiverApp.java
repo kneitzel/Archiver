@@ -1017,6 +1017,11 @@ public final class ArchiverApp extends Application {
             pane.clear(TEXTS.text("message.pick"));
         }
 
+        private void close() {
+            clear();
+            pane.close();
+        }
+
         private void load(ArchiveIndex target, ArchiveFolder archive, ArchiveIndex.Hit hit) {
             clear();
             if (hit == null) {
@@ -1069,7 +1074,7 @@ public final class ArchiverApp extends Application {
         var view = new MessageView();
         var tab = new Dockable(new DockableId(id), view.pane);
         tab.setTitle(hit.subject());
-        tab.setOnClosed(() -> { openMessages.remove(view); view.clear(); });
+        tab.setOnClosed(() -> { openMessages.remove(view); view.close(); });
         workspace.show(tab, "messages");
         openMessages.add(view);
         view.load(target, archive, hit);
@@ -1230,7 +1235,8 @@ public final class ArchiverApp extends Application {
         if (archiveJob != null) {
             archiveJob.cancel();
         }
-        preview.clear();
+        preview.close();
+        openMessages.forEach(MessageView::close);
         if (grid != null) {
             grid.close();
         }
