@@ -5,12 +5,14 @@ Archiver ist eine eigenständige JavaFX-Anwendung für verzeichnisbasierte Archi
 ## Archiv öffnen
 
 1. Über **Archiv → Archiv öffnen …** einen vorhandenen Ordner auswählen. Ein leerer Ordner kann als neues Archiv dienen. Beim ersten beschreibbaren Öffnen legt Archiver `archiver.sqlite` an. Der Katalog speichert den Dateibestand und die Ersterfassung mit Pfaden relativ zur Archivwurzel.
-   Bei bestehenden Archiven zeigt Archiver zuerst den gespeicherten Katalog mit dem Ordnerbaum. Danach liest es die Ordnerregeln und Dateien ein, gleicht den Bestand ab, aktualisiert den Volltextindex und prüft auf lokale Mail-Altarchive. Die Statusleiste zeigt die laufende Phase und die Zähler für Ordner und Dateien. Der Serverabruf wird über die Mailkonten separat gestartet.
+   Archiver zeigt zuerst die direkten Unterordner und Dateien der Archivwurzel. Beim Aufklappen oder Öffnen hat der jeweilige Ordner Vorrang vor dem laufenden Dateiscan. Sichtbare Dateien lassen sich bereits öffnen. Bis zum ersten vollständigen Scan stehen die direkte Ordneransicht und eine Vorschau ohne gespeicherte Leseposition zur Verfügung. Danach sind auch die rekursive Ansicht und Volltextsuche verfügbar. Die Statusleiste zeigt die laufende Phase und die Zähler für Ordner und Dateien. Der Serverabruf wird über die Mailkonten separat gestartet.
 2. Links einen Ordner doppelklicken oder im Kontextmenü **Öffnen** wählen. **In neuem Tab öffnen** behält die bisherige Liste mit ihren Filtern. Die lokale Symbolleiste schaltet zwischen **Ordner anzeigen** (direkte Unterordner und Dateien) und **Dateien rekursiv anzeigen** um. Die NeitzelLib DataGrid gruppiert die aktuelle Seite, zum Beispiel nach Ordner oder Dateityp. **Neu einlesen** erfasst Änderungen von außerhalb der App. **Volltextindex neu aufbauen** erstellt die abgeleiteten Suchdaten aus den Dateien erneut.
 3. Über **Bestand → Ordnerregeln …** die lokale Beschreibung, die Dateiliste und den Mail-Typ bearbeiten. Vor dem Speichern zeigt Archiver, wie viele Dateien und Ordner neu betroffen sind. Betroffene Dateien bleiben am vorhandenen Pfad und in der Liste.
 4. **Archiv → Archiv schreibgeschützt öffnen …** liest den Bestand und den vorhandenen Katalog ohne Schreibzugriff. Ein Ordner ohne Katalog lässt sich auf diesem Weg ebenfalls ansehen.
 
 Unter **Archiv → Zuletzt geöffnet** stehen die letzten zehn erfolgreich geöffneten Archive. Beim Start ohne Archivargument öffnet Archiver den jüngsten Eintrag im gespeicherten Öffnungsmodus, sofern der Ordner verfügbar ist. Unter macOS liegen die Benutzereinstellungen in `~/Library/Application Support/Archiver/config.json`.
+
+Ist im aktuellen Fenster bereits ein Archiv geöffnet, öffnet Archiver das nächste Archiv in einem eigenen Fenster. **Archiv → Archiv schließen** beendet die Sitzung des aktuellen Fensters. Sind weitere Archivfenster offen, schließt sich das aktuelle Fenster. Das letzte Archivfenster bleibt leer geöffnet.
 
 In der Dateiliste wählt ein Klick eine Zeile aus. Strg-Klick (macOS: Cmd-Klick) ergänzt oder entfernt einzelne Zeilen; Umschalt-Klick wählt einen zusammenhängenden Bereich. Strg/Cmd-A markiert die sichtbaren Zeilen der aktuellen Seite, Escape hebt die Auswahl auf. Die Statusleiste zeigt die Anzahl ausgewählter Einträge. Aktionen für eine einzelne Datei sind nur bei genau einem ausgewählten, sichtbaren Eintrag aktiv.
 
@@ -49,7 +51,15 @@ Beim Altarchiv mit separatem Suchindex indiziert Archiver den Bestand neu. Erst 
 3. Bei positiver Aufbewahrungsfrist kannst du **Serverlöschungen freigeben** wählen. Falls noch ein Prüflauf fehlt, führt die Schaltfläche zuerst durch einen Prüflauf ohne Löschen. Anschließend bestätigst du die Freigabe separat. Sie gilt für Konto, Verbindung und geöffneten Archivstandort. Beim erneut geöffneten Archiv beginnt der Ablauf mit deaktiviertem Abgleich.
 4. **Löschlauf starten** löst den getrennten Lauf aus. Vor der Löschung werden Serveridentität, Alter und vollständige Bytegleichheit mit der lokalen EML geprüft. Die lokale EML bleibt erhalten. Du kannst die Freigabe auch widerrufen.
 
+## Ordneransicht und Anzeigeprofile
+
+Archiver speichert Spaltenauswahl, Reihenfolge, Breiten, Sortierung, Gruppierung und Zeilen pro Seite automatisch für den aktuellen Ordner. Such- und Spaltenfilter bleiben tabbezogen. Die Einstellungen liegen in der Benutzerkonfiguration und lassen sich auch in schreibgeschützt geöffneten Archiven ändern.
+
+Im Feld **Anzeigeprofil** kannst du ein Profil auswählen oder einen neuen Namen eingeben. Das Diskettensymbol speichert die aktuelle Ansicht unter diesem Namen. Unterordner ohne eigene Profilauswahl erben das nächstgelegene Profil. Lokale Anpassungen haben Vorrang. Der Rücksetzknopf entfernt sie und zeigt wieder die aktuelle Version des gewählten oder geerbten Profils. Ohne Profil dient die Standardansicht als Ausgangspunkt.
+
 ## Suchen, anzeigen und weiterlesen
+
+JPG/JPEG, PNG, GIF und BMP lassen sich in einem Dokument-Tab anzeigen. **Vorheriges Bild** und **Nächstes Bild** sowie die Pfeiltasten links und rechts wechseln im selben Tab zwischen den sichtbaren Bildern des Ordners. **Diashow starten** im Kontextmenü eines Ordners oder Bilds zeigt dieselben Bilder in Dateinamensreihenfolge. Bei einem Bild beginnt die Diashow mit der Auswahl. Im Diashow-Tab stehen **Zurück**, **Pause** und **Weiter** zur Verfügung.
 
 - **Bearbeiten → Suchen …** öffnet die Suchleiste im Inhalts-Tab, auch im abgedockten Fenster. Der Kurzbefehl ist **⌘F** beziehungsweise **Strg+F**. Ein Suchbegriff oder Tag-Filter schaltet auf die rekursive Dateiansicht um. **Gesamtes Archiv** erweitert den Suchbereich. **×** oder **Esc** schließt die Leiste, leert die Filter und stellt die vorige Ansicht wieder her. Die Volltextsuche berücksichtigt Wortanfänge in Dateinamen und lesbaren Inhalten. Alle Suchwörter und alle durch Kommas getrennten Tags müssen passen.
 - Unterstützte Dokumente (PDF, EPUB, HTML, Markdown und EML) öffnen aus Dateiliste, Suche und Papierkorb als Tabs im Hauptfenster. Normales **Öffnen** aktiviert einen bereits geöffneten Tab desselben Dokuments; **Öffnen in neuem Tab** erzeugt eine zusätzliche Ansicht. Ziehe einen Tab aus dem Hauptfenster, um ihn in einem eigenen Fenster zu lesen. Du kannst ihn in die Hauptanwendung zurückziehen. Über **Archiv → Archivübersicht anzeigen** erreichst du die Dateiliste.
@@ -109,7 +119,7 @@ Archiver liest eine UTF-8-JSON-Datei namens `.config` direkt im jeweiligen Ordne
 
 ## Bauen und starten
 
-Mit einem vollständigen JDK 25 auf dem Zielbetriebssystem bauen. Das Projekt nutzt `de.neitzel.lib:fx:1.0.2-SNAPSHOT` mit `AutoCompleteTextField` und `TagChip`. Den passenden NeitzelLib-Stand mit `./mvnw -pl fx -am install` in dasselbe lokale Maven-Repository bauen, das Archiver verwendet. Unter Windows ist der Maven-Wrapper als `mvnw.cmd` verfügbar.
+Mit einem vollständigen JDK 25 auf dem Zielbetriebssystem bauen. Das Projekt nutzt `de.neitzel.lib:fx:1.0.3-SNAPSHOT` mit der Spaltenauswahl der DataGrid. Den passenden NeitzelLib-Stand mit `./mvnw -pl fx -am install` in dasselbe lokale Maven-Repository bauen, das Archiver verwendet. Unter Windows ist der Maven-Wrapper als `mvnw.cmd` verfügbar.
 
 ```sh
 ./mvnw verify

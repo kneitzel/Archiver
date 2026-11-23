@@ -1,0 +1,138 @@
+package de.neitzel.archiver.ui;
+
+import com.sun.javafx.application.ParametersImpl;
+import de.neitzel.fx.view.DataGrid;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
+import javafx.application.Platform;
+import javafx.scene.control.Menu;
+import javafx.scene.control.MenuBar;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.TreeView;
+import javafx.stage.Stage;
+import javafx.stage.Window;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ArchiveWindowsTest {
+    @TempDir Path directory;
+
+    @BeforeAll
+    static void toolkit() throws Exception {
+        FolderContentsSelectionTest.toolkit();
+        fx(() -> Platform.setImplicitExit(false));
+    }
+
+    @Test
+    void opensFromHistoryInTheEmptyWindowThenUsesAnotherWindowUntilTheLastArchiveCloses() throws Exception {
+        var first = Files.createDirectory(directory.resolve("Erstes Archiv")).toRealPath();
+        var second = Files.createDirectory(directory.resolve("Zweites Archiv")).toRealPath();
+        Files.writeString(first.resolve("Erster.md"), "Erster Inhalt");
+        Files.writeString(second.resolve("Zweiter.md"), "Zweiter Inhalt");
+        var settings = new UserSettings(directory.resolve("settings.json"));
+        var stages = new Stage[2];
+        var browsers = new ArchiveBrowser[1];
+        fx(() -> {
+            browsers[0] = new ArchiveBrowser();
+            try {
+                var field = ArchiveBrowser.class.getDeclaredField("settings");
+                field.setAccessible(true);
+                field.set(browsers[0], settings);
+            } catch (ReflectiveOperationException failure) {
+                throw new AssertionError(failure);
+            }
+            ParametersImpl.registerParameters(browsers[0], new ParametersImpl(List.of()));
+            stages[0] = new Stage();
+            browsers[0].start(stages[0]);
+        });
+        try {
+            fx(() -> assertTrue(item(stages[0], "Archiv schließen").isDisable()));
+            settings.rememberArchive(first, false);
+            settings.rememberArchive(second, true);
+            fx(() -> openRecent(stages[0], first));
+            await(() -> isReady(stages[0], "Erstes Archiv"));
+            fx(() -> openRecent(stages[0], second));
+            await(() -> {
+                stages[1] = Window.getWindows().stream().filter(Stage.class::isInstance)
+                        .map(Stage.class::cast).filter(stage -> stage != stages[0] && isReady(stage, "Zweites Archiv"))
+                        .findFirst().orElse(null);
+                return stages[1] != null;
+            });
+            fx(() -> {
+                assertTrue(isReady(stages[0], "Erstes Archiv"));
+                assertTrue(stages[1].getTitle().contains("Schreibgeschützt"));
+                item(stages[0], "Archiv schließen").fire();
+            });
+            await(() -> !stages[0].isShowing() && isReady(stages[1], "Zweites Archiv"));
+            await(() -> {
+                if (!(stages[1].getScene().lookup(".data-grid") instanceof DataGrid<?, ?> grid)) return false;
+                var state = grid.stateProperty().get();
+                return state != null && state.result() != null && !state.result().rows().isEmpty();
+            });
+            fx(() -> {
+                var grid = (DataGrid<?, ?>) stages[1].getScene().lookup(".data-grid");
+                var row = (FolderContents.Row) grid.stateProperty().get().result().rows().getFirst().model();
+                ((FolderContents) grid.getParent()).contextMenu(row).getItems().getFirst().fire();
+            });
+            await(() -> stages[1].getScene().lookup("#document-details") != null);
+            fx(() -> item(stages[1], "Archiv schließen").fire());
+            await(() -> stages[1].isShowing() && stages[1].getTitle().equals("Archiver")
+                    && item(stages[1], "Archiv schließen").isDisable());
+            fx(() -> {
+                assertNull(((TreeView<?>) stages[1].getScene().lookup(".tree-view")).getRoot());
+                assertNull(stages[1].getScene().lookup("#document-details"));
+                openRecent(stages[1], first);
+            });
+            await(() -> isReady(stages[1], "Erstes Archiv"));
+        } finally {
+            fx(() -> {
+                browsers[0].stop();
+                Arrays.stream(stages).filter(java.util.Objects::nonNull).forEach(Stage::hide);
+            });
+        }
+    }
+
+    private static void openRecent(Stage stage, Path path) {
+        var archive = ((MenuBar) stage.getScene().lookup(".menu-bar")).getMenus().getFirst();
+        archive.getOnShowing().handle(new javafx.event.Event(Menu.ON_SHOWING));
+        var history = (Menu) item(stage, "Zuletzt geöffnet");
+        history.getItems().stream().filter(entry -> entry.getText().startsWith(path.toString()))
+                .findFirst().orElseThrow().fire();
+    }
+
+    private static boolean isReady(Stage stage, String name) {
+        return stage.isShowing() && stage.getTitle().startsWith("Archiver – " + name)
+                && stage.getScene().lookup(".menu-bar") != null && !item(stage, "Archiv schließen").isDisable();
+    }
+
+    private static MenuItem item(Stage stage, String name) {
+        return ((MenuBar) stage.getScene().lookup(".menu-bar")).getMenus().getFirst().getItems().stream()
+                .filter(item -> item.getText().equals(name)).findFirst().orElseThrow();
+    }
+
+    private static void await(BooleanSupplier condition) throws Exception {
+        var matched = new AtomicBoolean();
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < until) {
+            fx(() -> matched.set(condition.getAsBoolean()));
+            if (matched.get()) return;
+            Thread.sleep(15);
+        }
+        fail("Archivfenster hat den erwarteten Zustand nicht erreicht.");
+    }
+
+    private static void fx(Runnable action) throws Exception {
+        var task = new FutureTask<Void>(action, null);
+        Platform.runLater(task);
+        task.get(10, TimeUnit.SECONDS);
+    }
+}

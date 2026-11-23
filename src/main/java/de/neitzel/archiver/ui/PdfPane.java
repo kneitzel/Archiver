@@ -27,8 +27,8 @@ final class PdfPane extends BorderPane {
     private final Label status;
     private final ImageView image = new ImageView();
     private final ScrollPane scroll = new ScrollPane(image);
-    private final Button previous = new Button("Vorige Seite");
-    private final Button next = new Button("Nächste Seite");
+    private final Button previous = ArchiveIcons.PREVIOUS.button("Vorige Seite");
+    private final Button next = ArchiveIcons.NEXT.button("Nächste Seite");
     private final TextField pageNumber = new TextField();
     private int page = -1;
     private double x;
