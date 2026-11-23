@@ -5,6 +5,7 @@ import de.neitzel.archiver.core.LocalArchive;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -45,10 +46,11 @@ class ImportDialogTest {
                 """);
         Files.writeString(receipts.resolve("Beleg.md"), "vorhanden");
         var source = Files.writeString(workspace.resolve("Rechnung.md"), "neu");
+        var jobs = new ArrayBlockingQueue<Runnable>(2);
         try (var archive = new LocalArchive(root, false)) {
             var folders = archive.refresh().folders();
             var dialog = fx(() -> {
-                var view = new ImportDialog(null, archive, source, false, folders, folders.getFirst());
+                var view = new ImportDialog(null, archive, source, false, folders, folders.getFirst(), jobs::add);
                 view.show();
                 return view;
             });
@@ -80,12 +82,15 @@ class ImportDialogTest {
                     var button = submit(dialog);
                     button.fire();
                     button.fire();
+                    button.fireEvent(new javafx.event.ActionEvent());
+                    assertEquals(1, jobs.size());
                     assertTrue(button.isDisabled());
                     assertTrue(dialog.getDialogPane().lookupButton(ButtonType.CANCEL).isDisabled());
                     dialog.close();
                     assertTrue(dialog.isShowing());
                     return null;
                 });
+                jobs.remove().run();
                 await(() -> !dialog.isShowing());
                 assertTrue(fx(dialog::getResult));
                 assertEquals("neu", Files.readString(receipts.resolve("Beleg (2).md")));

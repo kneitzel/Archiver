@@ -3,11 +3,15 @@ package de.neitzel.archiver.ui;
 import de.neitzel.archiver.core.LocalArchive;
 import de.neitzel.archiver.core.LocalArchive.Folder;
 import de.neitzel.fx.i18n.Localizer;
+import de.neitzel.fx.view.AsyncCommand;
 import de.neitzel.fx.view.ViewLoader;
 import de.neitzel.fx.view.ViewModelContext;
 import de.neitzel.injection.ApplicationContext;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.Executor;
+import javafx.beans.binding.Bindings;
+import javafx.beans.value.ChangeListener;
 import javafx.concurrent.Task;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
@@ -21,14 +25,17 @@ import javafx.util.StringConverter;
 final class ImportDialog extends Dialog<Boolean> {
     private static final ApplicationContext CONTROLLERS = controllers();
 
-    private final LocalArchive archive;
-    private final Path source;
     private final ImportForm.DraftViewModel draft;
+    private ImportForm.PendingImport pending;
 
     ImportDialog(Window owner, LocalArchive archive, Path source, boolean singleFile,
                  List<Folder> availableFolders, Folder initial) {
-        this.archive = archive;
-        this.source = source;
+        this(owner, archive, source, singleFile, availableFolders, initial,
+                job -> Thread.ofVirtual().name("archiver-import").start(job));
+    }
+
+    ImportDialog(Window owner, LocalArchive archive, Path source, boolean singleFile,
+                 List<Folder> availableFolders, Folder initial, Executor worker) {
         initOwner(owner);
         setTitle(singleFile ? "SingleFile ablegen" : "Datei ablegen");
         setHeaderText(source.getFileName().toString());
@@ -45,11 +52,26 @@ final class ImportDialog extends Dialog<Boolean> {
             setResultConverter(button -> button == file);
             var submit = pane.lookupButton(file);
             var cancel = pane.lookupButton(ButtonType.CANCEL);
-            submit.disableProperty().bind(draft.submitDisabledProperty());
+            var importFile = new AsyncCommand<Void>(draft.submitDisabledProperty().not(), worker,
+                    () -> createImportTask(archive, source));
+            ChangeListener<AsyncCommand.State<Void>> completion = (sourceState, previous, state) -> {
+                if (state.phase() == AsyncCommand.Phase.SUCCEEDED) {
+                    pending = null;
+                    draft.finishImport();
+                    setResult(true);
+                    close();
+                } else if (state.phase() == AsyncCommand.Phase.FAILED) {
+                    var request = pending;
+                    pending = null;
+                    draft.failImport(request, state.error());
+                }
+            };
+            importFile.stateProperty().addListener(completion);
+            submit.disableProperty().bind(Bindings.not(importFile.getCommand().getCanExecute()));
             cancel.disableProperty().bind(draft.busyProperty());
             EventHandler<ActionEvent> submitHandler = event -> {
                 event.consume();
-                store();
+                importFile.getCommand().execute();
             };
             submit.addEventFilter(ActionEvent.ACTION, submitHandler);
             setOnCloseRequest(event -> {
@@ -58,6 +80,8 @@ final class ImportDialog extends Dialog<Boolean> {
                 }
             });
             setOnHidden(event -> {
+                importFile.stateProperty().removeListener(completion);
+                importFile.close();
                 submit.removeEventFilter(ActionEvent.ACTION, submitHandler);
                 submit.disableProperty().unbind();
                 cancel.disableProperty().unbind();
@@ -81,24 +105,18 @@ final class ImportDialog extends Dialog<Boolean> {
         return context;
     }
 
-    private void store() {
+    private Task<Void> createImportTask(LocalArchive archive, Path source) {
         var request = draft.beginImport();
         if (request == null) {
-            return;
+            throw new IllegalStateException("Das Ablageziel ist nicht mehr verfügbar.");
         }
-        var task = new Task<Void>() {
+        pending = request;
+        return new Task<>() {
             @Override protected Void call() throws Exception {
                 archive.importFile(source, request.folder(), request.name(), request.tags());
                 return null;
             }
         };
-        task.setOnSucceeded(event -> {
-            draft.finishImport();
-            setResult(true);
-            close();
-        });
-        task.setOnFailed(event -> draft.failImport(request, task.getException()));
-        Thread.ofVirtual().name("archiver-import").start(task);
     }
 
     static ComboBox<Folder> folderPicker(List<Folder> values, Folder selected) {
