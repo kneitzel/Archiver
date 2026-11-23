@@ -17,10 +17,13 @@ import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.DialogPane;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TextField;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -64,6 +67,18 @@ class MailControlsTest {
                 assertActions(root, true, false, true, true, false);
                 phase.set(Phase.RELEASED);
                 assertActions(root, true, false, true, false, true);
+                var confirmation = new FutureTask<Void>(() -> {
+                    var pane = Window.getWindows().stream().filter(window -> window != stage && window.isShowing())
+                            .map(Window::getScene).filter(java.util.Objects::nonNull)
+                            .map(javafx.scene.Scene::getRoot).filter(DialogPane.class::isInstance)
+                            .map(DialogPane.class::cast).findFirst().orElseThrow();
+                    ((Button) pane.lookupButton(ButtonType.CANCEL)).fire();
+                    return null;
+                });
+                Platform.runLater(confirmation);
+                ((Button) root.lookup("#expire")).fire();
+                confirmation.get(4, TimeUnit.SECONDS);
+                assertFalse(dialog.changed());
                 busy.set(true);
                 assertActions(root, false, false, false, false, false);
                 busy.set(false);
