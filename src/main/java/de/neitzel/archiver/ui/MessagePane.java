@@ -2,14 +2,12 @@ package de.neitzel.archiver.ui;
 
 import de.neitzel.fx.i18n.Messages;
 import de.neitzel.archiver.archive.MessageReader;
-import javafx.geometry.Insets;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.scene.web.WebView;
@@ -19,7 +17,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.function.Consumer;
 
-final class MessagePane extends BorderPane {
+final class MessagePane extends BorderPane implements AutoCloseable {
     private static final Messages TEXTS = MailLanguage.LANGUAGES.forClass(MessagePane.class);
 
     static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
@@ -41,6 +39,7 @@ final class MessagePane extends BorderPane {
     private final Tab htmlTab = new Tab("HTML", browser);
     private final Tab plainTab = new Tab("", plain);
     private final Tab attachmentsTab;
+    private final DocumentFxml attachmentToolbar;
 
     MessagePane(Consumer<MessageReader.Attachment> saveAttachment,
                 Consumer<MessageReader.Attachment> openAttachment) {
@@ -69,25 +68,10 @@ final class MessagePane extends BorderPane {
         attachments.setPlaceholder(new Label(TEXTS.text("message.noAttachments")));
         attachments.setAccessibleText(TEXTS.text("message.attachments"));
         attachments.setId("attachments");
-        var save = ArchiveIcons.SAVE.button(TEXTS.text("attachment.save"));
-        save.accessibleTextProperty().bind(TEXTS.observable("attachment.save"));
-        save.getTooltip().textProperty().bind(save.accessibleTextProperty());
-        save.setId("save-attachment");
-        save.disableProperty().bind(attachments.getSelectionModel().selectedItemProperty().isNull());
-        save.setOnAction(event -> saveAttachment.accept(attachments.getSelectionModel().getSelectedItem()));
-        var open = ArchiveIcons.VIEW.button(TEXTS.text("attachment.open"));
-        open.setId("open-attachment");
-        open.accessibleTextProperty().bind(TEXTS.observable("attachment.open"));
-        open.getTooltip().textProperty().bind(javafx.beans.binding.Bindings.concat(
-                open.accessibleTextProperty(), " · ", TEXTS.observable("attachment.formats")));
-        open.disableProperty().bind(javafx.beans.binding.Bindings.createBooleanBinding(() -> {
-            var attachment = attachments.getSelectionModel().getSelectedItem();
-            return attachment == null || attachment.viewerExtension().isEmpty();
-        }, attachments.getSelectionModel().selectedItemProperty()));
-        open.setOnAction(event -> openAttachment.accept(attachments.getSelectionModel().getSelectedItem()));
-        var actions = new HBox(7, open, save);
-        actions.setPadding(new Insets(8));
-        attachmentsTab = new Tab(TEXTS.text("message.attachments"), new BorderPane(attachments, null, null, actions, null));
+        attachmentToolbar = DocumentFxml.load("AttachmentToolbar.fxml", new AttachmentToolbar.Actions(
+                attachments.getSelectionModel().selectedItemProperty(), openAttachment, saveAttachment));
+        attachmentsTab = new Tab(TEXTS.text("message.attachments"), new BorderPane(
+                attachments, null, null, attachmentToolbar.view().getRoot(), null));
         modes.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         modes.setAccessibleText(TEXTS.text("message.contents"));
         VBox.setVgrow(modes, Priority.ALWAYS);
@@ -140,6 +124,12 @@ final class MessagePane extends BorderPane {
         modes.getSelectionModel().selectFirst();
         setTop(header);
         setCenter(body);
+    }
+
+    @Override
+    public void close() {
+        clear("");
+        attachmentToolbar.close();
     }
 
     private static void headerValue(Label field, String name, String value) {
