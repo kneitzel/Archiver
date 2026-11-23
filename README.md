@@ -119,7 +119,7 @@ Archiver liest eine UTF-8-JSON-Datei namens `.config` direkt im jeweiligen Ordne
 
 ## Bauen und starten
 
-Mit einem vollständigen JDK 25 auf dem Zielbetriebssystem bauen. Das Projekt nutzt `de.neitzel.lib:fx:1.0.3-SNAPSHOT` mit der Spaltenauswahl der DataGrid. Den passenden NeitzelLib-Stand mit `./mvnw -pl fx -am install` in dasselbe lokale Maven-Repository bauen, das Archiver verwendet. Unter Windows ist der Maven-Wrapper als `mvnw.cmd` verfügbar.
+Mit einem vollständigen JDK 25 auf dem Zielbetriebssystem bauen. Das Projekt bezieht `de.neitzel.lib:fx:1.0.3` mit der Spaltenauswahl der DataGrid aus der Gitea-Maven-Registry. Unter Windows ist der Maven-Wrapper als `mvnw.cmd` verfügbar.
 
 ```sh
 ./mvnw verify
