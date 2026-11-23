@@ -76,7 +76,12 @@ class ArchiveBrowserRefreshTest {
             while (!ready.get() && System.nanoTime() < deadline) {
                 fx(() -> {
                     var menu = (MenuBar) window.get().getScene().lookup(".menu-bar");
-                    ready.set(menu.getMenus().stream().flatMap(m -> m.getItems().stream())
+                    var state = tableRef.get().stateProperty().get();
+                    boolean committed = state.phase() == de.neitzel.grid.GridCoordinator.Phase.READY
+                            && state.result() != null && !state.result().rows().isEmpty()
+                            && state.result().rows().stream().noneMatch(row ->
+                                    row.model().entry() != null && row.model().entry().provisional());
+                    ready.set(committed && menu.getMenus().stream().flatMap(m -> m.getItems().stream())
                             .filter(item -> item.getText().equals("Neu einlesen")).findFirst().map(item -> !item.isDisable()).orElse(false));
                 });
                 if (!ready.get()) Thread.sleep(10);
