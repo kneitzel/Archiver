@@ -13,6 +13,8 @@
         <jpackage.skip>false</jpackage.skip>
         <!-- macOS requires a positive first component in the bundle version. -->
         <jpackage.app.version>1.0</jpackage.app.version>
+        <neitzellib.version>1.0.6-SNAPSHOT</neitzellib.version>
+        <test.jvm.args>--enable-native-access=ALL-UNNAMED -Dglass.platform=Headless -Dprism.order=sw</test.jvm.args>
         <lombok.version>1.18.48</lombok.version>
     </properties>
     <repositories>
@@ -36,7 +38,13 @@
         <dependency>
             <groupId>de.neitzel.lib</groupId>
             <artifactId>fx</artifactId>
-            <version>1.0.5</version>
+            <version>${neitzellib.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>de.neitzel.lib</groupId>
+            <artifactId>fx-test</artifactId>
+            <version>${neitzellib.version}</version>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.eclipse.angus</groupId>
@@ -108,7 +116,23 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.6</version>
                 <configuration>
-                    <argLine>--enable-native-access=ALL-UNNAMED</argLine>
+                    <argLine>${test.jvm.args}</argLine>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <version>3.5.6</version>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                    </execution>
+                </executions>
+                <configuration>
+                    <argLine>${test.jvm.args}</argLine>
                 </configuration>
             </plugin>
             <plugin>

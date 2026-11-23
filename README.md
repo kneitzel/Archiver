@@ -119,12 +119,14 @@ Archiver liest eine UTF-8-JSON-Datei namens `.config` direkt im jeweiligen Ordne
 
 ## Bauen und starten
 
-Mit einem vollständigen JDK 25 auf dem Zielbetriebssystem bauen. Das Projekt bezieht `de.neitzel.lib:fx:1.0.5` mit der Spaltenauswahl der DataGrid aus der Gitea-Maven-Registry. Unter Windows ist der Maven-Wrapper als `mvnw.cmd` verfügbar.
+Mit einem vollständigen JDK 25 auf dem Zielbetriebssystem bauen. Für diesen Entwicklungsstand zuerst im NeitzelLib-Checkout mit Version `1.0.6-SNAPSHOT` den Helfer und seine Abhängigkeiten mit `./mvnw -pl fx-test -am -Dtest=FxFixtureTest -Dsurefire.failIfNoSpecifiedTests=false install` lokal bauen. Dieser gezielte Lauf funktioniert auch ohne Desktop. Dadurch stehen die Laufzeitbibliothek und der JUnit-Testhelfer lokal zur Verfügung. Unter Windows ist der Maven-Wrapper als `mvnw.cmd` verfügbar.
 
 ```sh
 ./mvnw verify
 ./mvnw javafx:run
 ```
+
+Beim Aufruf von `verify` führt Maven Failsafe die Importdialog-Tests mit Glass Headless aus. Die Ergebnisse stehen in `target/failsafe-reports`. Auch die UI-Tests der vorhergehenden Surefire-Phase laufen headless.
 
 Der Build erzeugt ein startfähiges Desktop-Image unter `target/app`. Auf macOS heißt es `Archiver.app`. Der Starter akzeptiert optional den Pfad eines Archivverzeichnisses, zusammen mit `--read-only` für schreibgeschütztes Öffnen. `-Djpackage.skip=true` überspringt das Paketieren.
 
