@@ -1,132 +1,172 @@
 package de.neitzel.archiver.ui;
 
+import de.neitzel.archiver.core.LocalArchive;
 import de.neitzel.archiver.core.LocalArchive.Folder;
-import de.neitzel.fx.view.ViewLoader;
+import de.neitzel.archiver.core.LocalArchive.ImportPreview;
+import de.neitzel.fx.view.HasViewModel;
+import de.neitzel.fx.view.ViewModel;
 import de.neitzel.fx.view.ViewModelClass;
-import de.neitzel.injection.ApplicationContext;
 import jakarta.inject.Singleton;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
+import javafx.beans.binding.Bindings;
+import javafx.beans.binding.BooleanBinding;
+import javafx.beans.binding.StringBinding;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.ReadOnlyBooleanProperty;
+import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.property.StringProperty;
 import javafx.fxml.FXML;
-import javafx.geometry.Insets;
-import javafx.scene.Parent;
-import javafx.scene.control.Button;
-import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
-import javafx.scene.control.Label;
-import javafx.scene.control.TextField;
-import javafx.scene.layout.GridPane;
-import javafx.scene.layout.Priority;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 
-/** Lays out the dialog controls and connects them to one import draft. */
+/** Connects the FXML controls to one import draft. */
 @Singleton
-@ViewModelClass(ImportForm.ViewProperties.class)
-public final class ImportForm {
-    @FXML private GridPane form;
+@ViewModelClass(ImportForm.DraftViewModel.class)
+public final class ImportForm implements HasViewModel {
     @FXML private ComboBox<Folder> folders;
-    @FXML private CheckBox suggestion;
-    @FXML private Label target;
-    @FXML private TextField name;
-    @FXML private Button useFreeName;
-    @FXML private TextField tags;
-    @FXML private Label status;
+    private DraftViewModel draft;
 
-    static Parent load(Draft draft, List<Folder> availableFolders) {
-        var context = new ApplicationContext(ImportForm.class);
-        var view = ViewLoader.load(ImportForm.class.getResource("ImportForm.fxml"), draft, context);
-        var controller = context.getComponent(ImportForm.class);
-        controller.configure(availableFolders, draft);
-        return view.getRoot();
+    @Override
+    public void setViewModel(ViewModel viewModel) {
+        draft = (DraftViewModel) viewModel;
+        ImportDialog.configureFolderPicker(folders, draft.model.folders());
     }
 
-    static Parent build(Draft draft, List<Folder> availableFolders) {
-        var controller = new ImportForm();
-        controller.form = new GridPane();
-        controller.folders = new ComboBox<>();
-        controller.suggestion = new CheckBox("Unterordnervorschlag aus Namensregeln anwenden");
-        controller.target = new Label();
-        controller.name = new TextField();
-        controller.useFreeName = new Button("Freien Namen übernehmen");
-        controller.tags = new TextField();
-        controller.status = new Label();
-        controller.form.setPadding(new Insets(8));
-        controller.form.setHgap(12);
-        controller.form.setVgap(9);
-        controller.form.addRow(0, new Label("Ordner"), controller.folders);
-        controller.form.add(controller.suggestion, 1, 1);
-        controller.form.addRow(2, new Label("Endgültiges Ziel"), controller.target);
-        controller.form.addRow(3, new Label("Dateiname"), controller.name);
-        controller.form.add(controller.useFreeName, 1, 4);
-        controller.form.addRow(5, new Label("Tags"), controller.tags);
-        controller.form.add(controller.status, 1, 6);
-        GridPane.setHgrow(controller.folders, Priority.ALWAYS);
-        controller.form.setMinWidth(560);
-        controller.tags.setPromptText("Tags, durch Kommas getrennt");
-        controller.status.setWrapText(true);
-        controller.status.setMaxWidth(455);
-        controller.configure(availableFolders, draft);
-        controller.folders.valueProperty().bindBidirectional(draft.folderProperty());
-        controller.suggestion.selectedProperty().bindBidirectional(draft.suggestionProperty());
-        controller.name.textProperty().bindBidirectional(draft.nameProperty());
-        controller.tags.textProperty().bindBidirectional(draft.tagsProperty());
-        controller.target.textProperty().bind(draft.targetProperty());
-        controller.status.textProperty().bind(draft.statusProperty());
-        controller.useFreeName.visibleProperty().bind(draft.freeNameVisibleProperty());
-        controller.useFreeName.managedProperty().bind(draft.freeNameVisibleProperty());
-        controller.form.disableProperty().bind(draft.busyProperty());
-        return controller.form;
+    @FXML
+    private void acceptFreeName() {
+        draft.acceptFreeName();
     }
 
-    private void configure(List<Folder> availableFolders, Draft draft) {
-        ImportDialog.configureFolderPicker(folders, availableFolders);
-        useFreeName.setOnAction(event -> {
-            if (draft.freeName != null) {
-                draft.nameProperty().set(draft.freeName);
-            }
-        });
-    }
+    record Draft(LocalArchive archive, Path source, List<Folder> folders, Folder initial) {}
 
-    @Getter
     @Accessors(fluent = true)
-    static final class Draft {
-        private final ObjectProperty<Folder> folderProperty = new SimpleObjectProperty<>();
-        private final BooleanProperty suggestionProperty = new SimpleBooleanProperty(true);
-        private final StringProperty nameProperty = new SimpleStringProperty("");
-        private final StringProperty tagsProperty = new SimpleStringProperty("");
-        private final StringProperty targetProperty = new SimpleStringProperty("");
-        private final StringProperty statusProperty = new SimpleStringProperty("");
-        private final BooleanProperty freeNameVisibleProperty = new SimpleBooleanProperty();
-        private final BooleanProperty busyProperty = new SimpleBooleanProperty();
-        private String freeName;
+    public static final class DraftViewModel extends ViewModel {
+        private final Draft model;
+        @Getter private final ObjectProperty<Folder> folderProperty = new SimpleObjectProperty<>();
+        @Getter private final BooleanProperty suggestionProperty = new SimpleBooleanProperty(true);
+        @Getter private final StringProperty nameProperty = new SimpleStringProperty("");
+        @Getter private final StringProperty tagsProperty = new SimpleStringProperty("");
+        private final ReadOnlyBooleanWrapper busy = new ReadOnlyBooleanWrapper();
+        private final ObjectProperty<ImportPreview> preview = new SimpleObjectProperty<>();
+        private final StringProperty manualName = new SimpleStringProperty();
+        private final StringProperty feedback = new SimpleStringProperty("");
+        private boolean updatingName;
 
-        void offerFreeName(String value) {
-            freeName = value;
-            freeNameVisibleProperty.set(value != null);
+        @Getter private final StringBinding targetProperty = Bindings.createStringBinding(() -> {
+            var value = preview.get();
+            return value == null ? "" : ImportDialog.display(value.folder());
+        }, preview);
+        @Getter private final BooleanBinding freeNameVisibleProperty = Bindings.createBooleanBinding(
+                () -> manualName.get() != null && occupied(preview.get()), manualName, preview);
+        @Getter private final BooleanBinding submitDisabledProperty = Bindings.createBooleanBinding(() -> {
+            var value = preview.get();
+            return busy.get() || value == null || !value.allowed() || value.freeName() == null
+                    || freeNameVisibleProperty.get();
+        }, busy, preview, freeNameVisibleProperty);
+        @Getter private final StringBinding statusProperty = Bindings.createStringBinding(this::status, busy, preview, feedback);
+
+        DraftViewModel(Draft model) {
+            super(model);
+            this.model = model;
+            folderProperty.set(model.initial());
+            nameProperty.addListener((property, before, after) -> {
+                if (!updatingName) {
+                    manualName.set(after);
+                    updatePreview("");
+                }
+            });
+            folderProperty.addListener((property, before, after) -> updatePreview(""));
+            suggestionProperty.addListener((property, before, after) -> updatePreview(""));
+            updatePreview("");
+        }
+
+        public ReadOnlyBooleanProperty busyProperty() {
+            return busy.getReadOnlyProperty();
+        }
+
+        PendingImport beginImport() {
+            if (submitDisabledProperty.get()) {
+                return null;
+            }
+            var request = new PendingImport(preview.get().folder(), nameProperty.get(),
+                    ImportDialog.splitTags(tagsProperty.get()));
+            busy.set(true);
+            return request;
+        }
+
+        void finishImport() {
+            busy.set(false);
+        }
+
+        void failImport(PendingImport request, Throwable failure) {
+            manualName.set(request.name());
+            updatePreview(message(failure));
+            finishImport();
+        }
+
+        private void acceptFreeName() {
+            if (freeNameVisibleProperty.get()) {
+                nameProperty.set(preview.get().freeName());
+            }
+        }
+
+        private void updatePreview(String message) {
+            var folder = folderProperty.get();
+            ImportPreview next = null;
+            if (folder != null) {
+                try {
+                    next = model.archive().previewImport(model.source(), folder.path(),
+                            suggestionProperty.get(), manualName.get());
+                } catch (IOException | RuntimeException failure) {
+                    message = joinMessages(message, message(failure));
+                }
+            }
+            if (next != null && manualName.get() == null) {
+                updatingName = true;
+                try {
+                    nameProperty.set(next.freeName() == null ? next.name() : next.freeName());
+                } finally {
+                    updatingName = false;
+                }
+            }
+            preview.set(next);
+            feedback.set(message);
+        }
+
+        private String status() {
+            if (busy.get()) {
+                return "Datei wird abgelegt …";
+            }
+            var value = preview.get();
+            String text = value == null ? "" : value.message();
+            if (occupied(value)) {
+                text = joinMessages(text, "Dateiname belegt. Vorschlag: " + value.freeName());
+            }
+            return joinMessages(feedback.get(), text);
+        }
+
+        private static boolean occupied(ImportPreview value) {
+            return value != null && value.freeName() != null && !value.name().equals(value.freeName());
+        }
+
+        private static String message(Throwable failure) {
+            return Objects.toString(failure.getMessage(), failure.toString());
+        }
+
+        private static String joinMessages(String first, String second) {
+            if (first.isBlank()) return second;
+            if (second.isBlank()) return first;
+            return first + "\n" + second;
         }
     }
 
-    /** Supplies the draft's typed properties through the 1.0.3 replacement ViewModel contract. */
-    public static final class ViewProperties {
-        private final Draft draft;
-
-        ViewProperties(Draft draft) {
-            this.draft = draft;
-        }
-
-        public ObjectProperty<Folder> folderProperty() { return draft.folderProperty(); }
-        public BooleanProperty suggestionProperty() { return draft.suggestionProperty(); }
-        public StringProperty nameProperty() { return draft.nameProperty(); }
-        public StringProperty tagsProperty() { return draft.tagsProperty(); }
-        public StringProperty targetProperty() { return draft.targetProperty(); }
-        public StringProperty statusProperty() { return draft.statusProperty(); }
-        public BooleanProperty freeNameVisibleProperty() { return draft.freeNameVisibleProperty(); }
-        public BooleanProperty busyProperty() { return draft.busyProperty(); }
-    }
+    record PendingImport(String folder, String name, List<String> tags) {}
 }

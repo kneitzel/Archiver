@@ -34,7 +34,8 @@
     <Label fx:id="target" GridPane.columnIndex="1" GridPane.rowIndex="2"/>
     <Label text="Dateiname" GridPane.rowIndex="3"/>
     <TextField fx:id="name" GridPane.columnIndex="1" GridPane.rowIndex="3"/>
-    <Button fx:id="useFreeName" text="Freien Namen übernehmen" GridPane.columnIndex="1" GridPane.rowIndex="4"/>
+    <Button fx:id="useFreeName" text="Freien Namen übernehmen" onAction="#acceptFreeName"
+            GridPane.columnIndex="1" GridPane.rowIndex="4"/>
     <Label text="Tags" GridPane.rowIndex="5"/>
     <TextField fx:id="tags" promptText="Tags, durch Kommas getrennt" GridPane.columnIndex="1" GridPane.rowIndex="5"/>
     <Label fx:id="status" wrapText="true" maxWidth="455" GridPane.columnIndex="1" GridPane.rowIndex="6"/>

@@ -18,9 +18,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.stage.Stage;
 import javafx.stage.Window;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -28,7 +26,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ImportDialogTest {
     @TempDir Path workspace;
-    private String previousPilot;
 
     @BeforeAll
     static void toolkit() throws Exception {
@@ -37,20 +34,6 @@ class ImportDialogTest {
             Platform.setImplicitExit(false);
             return null;
         });
-    }
-
-    @BeforeEach
-    void activatePilot() {
-        previousPilot = System.setProperty(ImportDialog.FXML_PILOT, "true");
-    }
-
-    @AfterEach
-    void restorePilotSetting() {
-        if (previousPilot == null) {
-            System.clearProperty(ImportDialog.FXML_PILOT);
-        } else {
-            System.setProperty(ImportDialog.FXML_PILOT, previousPilot);
-        }
     }
 
     @Test
@@ -163,6 +146,58 @@ class ImportDialogTest {
                 });
                 assertEquals("erste Datei nach Fehler", Files.readString(root.resolve("Manuell.md")));
                 assertFalse(Files.exists(root.resolve("Zweite.md")));
+            } finally {
+                fx(() -> {
+                    dialog.close();
+                    return null;
+                });
+            }
+        }
+    }
+
+    @Test
+    void refreshesAvailabilityAfterExternalCollisionAndDetachesAfterCancel() throws Exception {
+        var root = Files.createDirectory(workspace.resolve("Archiv"));
+        var source = Files.writeString(workspace.resolve("Quelle.md"), "Import");
+        try (var archive = new LocalArchive(root, false)) {
+            var folders = archive.refresh().folders();
+            var dialog = fx(() -> {
+                var view = new ImportDialog(null, archive, source, false, folders, folders.getFirst());
+                view.show();
+                ((TextField) view.getDialogPane().lookup("#name")).setText("Manuell.md");
+                assertFalse(submit(view).isDisabled());
+                return view;
+            });
+            try {
+                Files.writeString(root.resolve("Manuell.md"), "zwischenzeitlich geschrieben");
+                fx(() -> {
+                    submit(dialog).fire();
+                    return null;
+                });
+                await(() -> dialog.getDialogPane().lookup("#useFreeName").isVisible());
+                fx(() -> {
+                    var pane = dialog.getDialogPane();
+                    var name = (TextField) pane.lookup("#name");
+                    var free = (Button) pane.lookup("#useFreeName");
+                    assertEquals("Manuell.md", name.getText());
+                    assertTrue(free.isManaged());
+                    assertTrue(submit(dialog).isDisabled());
+
+                    var draftField = ImportDialog.class.getDeclaredField("draft");
+                    draftField.setAccessible(true);
+                    var draft = (ImportForm.DraftViewModel) draftField.get(dialog);
+                    ((Button) pane.lookupButton(ButtonType.CANCEL)).fire();
+                    assertNull(pane.getContent());
+                    assertNull(free.getOnAction());
+                    name.setText("Nach Schließen.md");
+                    assertEquals("Manuell.md", draft.nameProperty().get());
+                    draft.nameProperty().set("Entwurf nach Schließen.md");
+                    assertEquals("Nach Schließen.md", name.getText());
+                    assertTrue(free.isVisible());
+                    return null;
+                });
+                assertEquals("zwischenzeitlich geschrieben", Files.readString(root.resolve("Manuell.md")));
+                assertFalse(Files.exists(root.resolve("Manuell (2).md")));
             } finally {
                 fx(() -> {
                     dialog.close();

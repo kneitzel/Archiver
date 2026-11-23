@@ -2,16 +2,15 @@ package de.neitzel.archiver.ui;
 
 import de.neitzel.archiver.core.LocalArchive;
 import de.neitzel.archiver.core.LocalArchive.Folder;
-import de.neitzel.archiver.core.LocalArchive.ImportPreview;
+import de.neitzel.fx.i18n.Localizer;
+import de.neitzel.fx.view.ViewLoader;
+import de.neitzel.fx.view.ViewModelContext;
+import de.neitzel.injection.ApplicationContext;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Objects;
-import javafx.beans.InvalidationListener;
-import javafx.beans.property.BooleanProperty;
-import javafx.beans.property.SimpleBooleanProperty;
-import javafx.beans.value.ChangeListener;
 import javafx.concurrent.Task;
 import javafx.event.ActionEvent;
+import javafx.event.EventHandler;
 import javafx.scene.control.ButtonBar.ButtonData;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
@@ -20,15 +19,11 @@ import javafx.stage.Window;
 import javafx.util.StringConverter;
 
 final class ImportDialog extends Dialog<Boolean> {
-    static final String FXML_PILOT = "archiver.fxmlImportPilot";
+    private static final ApplicationContext CONTROLLERS = controllers();
 
     private final LocalArchive archive;
     private final Path source;
-    private final ImportForm.Draft draft = new ImportForm.Draft();
-    private final BooleanProperty ready = new SimpleBooleanProperty();
-    private ImportPreview preview;
-    private String manualName;
-    private boolean updating;
+    private final ImportForm.DraftViewModel draft;
 
     ImportDialog(Window owner, LocalArchive archive, Path source, boolean singleFile,
                  List<Folder> availableFolders, Folder initial) {
@@ -38,115 +33,71 @@ final class ImportDialog extends Dialog<Boolean> {
         setTitle(singleFile ? "SingleFile ablegen" : "Datei ablegen");
         setHeaderText(source.getFileName().toString());
 
-        var pane = getDialogPane();
-        boolean pilot = Boolean.getBoolean(FXML_PILOT);
-        pane.setContent(pilot
-                ? ImportForm.load(draft, availableFolders)
-                : ImportForm.build(draft, availableFolders));
-        draft.folderProperty().set(initial);
-
-        var file = new ButtonType("Ablegen", ButtonData.OK_DONE);
-        pane.getButtonTypes().setAll(file, ButtonType.CANCEL);
-        setResultConverter(button -> button == file);
-        var submit = pane.lookupButton(file);
-        submit.disableProperty().bind(ready.not().or(draft.busyProperty()));
-        submit.addEventFilter(ActionEvent.ACTION, event -> {
-            event.consume();
-            store();
-        });
-        pane.lookupButton(ButtonType.CANCEL).disableProperty().bind(draft.busyProperty());
-        setOnCloseRequest(event -> {
-            if (draft.busyProperty().get()) {
+        var models = new ViewModelContext();
+        try {
+            var view = ViewLoader.load(ImportForm.class.getResource("ImportForm.fxml"),
+                    new ImportForm.Draft(archive, source, availableFolders, initial), CONTROLLERS, models);
+            draft = (ImportForm.DraftViewModel) view.getViewModel();
+            var pane = getDialogPane();
+            pane.setContent(view.getRoot());
+            var file = new ButtonType("Ablegen", ButtonData.OK_DONE);
+            pane.getButtonTypes().setAll(file, ButtonType.CANCEL);
+            setResultConverter(button -> button == file);
+            var submit = pane.lookupButton(file);
+            var cancel = pane.lookupButton(ButtonType.CANCEL);
+            submit.disableProperty().bind(draft.submitDisabledProperty());
+            cancel.disableProperty().bind(draft.busyProperty());
+            EventHandler<ActionEvent> submitHandler = event -> {
                 event.consume();
+                store();
+            };
+            submit.addEventFilter(ActionEvent.ACTION, submitHandler);
+            setOnCloseRequest(event -> {
+                if (draft.busyProperty().get()) {
+                    event.consume();
+                }
+            });
+            setOnHidden(event -> {
+                submit.removeEventFilter(ActionEvent.ACTION, submitHandler);
+                submit.disableProperty().unbind();
+                cancel.disableProperty().unbind();
+                try (models; view) {
+                    pane.setContent(null);
+                }
+            });
+        } catch (RuntimeException | Error failure) {
+            try {
+                models.close();
+            } catch (RuntimeException | Error cleanupFailure) {
+                if (failure != cleanupFailure) failure.addSuppressed(cleanupFailure);
             }
-        });
-
-        ChangeListener<String> nameChanged = (property, before, after) -> {
-            if (!updating) {
-                manualName = after;
-                updatePreview();
-            }
-        };
-        InvalidationListener placementChanged = property -> updatePreview();
-        draft.nameProperty().addListener(nameChanged);
-        draft.folderProperty().addListener(placementChanged);
-        draft.suggestionProperty().addListener(placementChanged);
-        setOnHidden(event -> {
-            draft.nameProperty().removeListener(nameChanged);
-            draft.folderProperty().removeListener(placementChanged);
-            draft.suggestionProperty().removeListener(placementChanged);
-            if (pilot) {
-                // 1.0.3 retains the draft and its bindings. Detach the form from the dialog.
-                pane.setContent(null);
-            }
-        });
-        updatePreview();
+            throw failure;
+        }
     }
 
-    private void updatePreview() {
-        preview = null;
-        ready.set(false);
-        draft.statusProperty().set("");
-        draft.targetProperty().set("");
-        draft.offerFreeName(null);
-        var folder = draft.folderProperty().get();
-        if (folder == null) {
-            return;
-        }
-        try {
-            preview = archive.previewImport(source, folder.path(), draft.suggestionProperty().get(), manualName);
-            draft.targetProperty().set(display(preview.folder()));
-            if (manualName == null) {
-                updating = true;
-                try {
-                    draft.nameProperty().set(preview.freeName() == null ? preview.name() : preview.freeName());
-                } finally {
-                    updating = false;
-                }
-            }
-            boolean occupied = preview.freeName() != null && !preview.name().equals(preview.freeName());
-            String message = preview.message();
-            if (occupied) {
-                message += (message.isEmpty() ? "" : "\n") + "Dateiname belegt. Vorschlag: " + preview.freeName();
-            }
-            draft.statusProperty().set(message);
-            boolean needsFreeName = occupied && manualName != null;
-            draft.offerFreeName(needsFreeName ? preview.freeName() : null);
-            ready.set(preview.allowed() && preview.freeName() != null && !needsFreeName);
-        } catch (Exception failure) {
-            draft.statusProperty().set(Objects.toString(failure.getMessage(), failure.toString()));
-        }
+    private static ApplicationContext controllers() {
+        var context = new ApplicationContext(ImportForm.class);
+        context.addSingleton(Localizer.class, MailLanguage.LANGUAGES);
+        return context;
     }
 
     private void store() {
-        if (draft.busyProperty().get() || !ready.get() || preview == null) {
+        var request = draft.beginImport();
+        if (request == null) {
             return;
         }
-        var folder = preview.folder();
-        var fileName = draft.nameProperty().get();
-        var selectedTags = splitTags(draft.tagsProperty().get());
-        draft.busyProperty().set(true);
-        draft.statusProperty().set("Datei wird abgelegt …");
         var task = new Task<Void>() {
             @Override protected Void call() throws Exception {
-                archive.importFile(source, folder, fileName, selectedTags);
+                archive.importFile(source, request.folder(), request.name(), request.tags());
                 return null;
             }
         };
         task.setOnSucceeded(event -> {
-            draft.busyProperty().set(false);
+            draft.finishImport();
             setResult(true);
             close();
         });
-        task.setOnFailed(event -> {
-            draft.busyProperty().set(false);
-            manualName = fileName;
-            updatePreview();
-            var failure = task.getException();
-            var message = Objects.toString(failure.getMessage(), failure.toString());
-            var currentStatus = draft.statusProperty().get();
-            draft.statusProperty().set(message + (currentStatus.isBlank() ? "" : "\n" + currentStatus));
-        });
+        task.setOnFailed(event -> draft.failImport(request, task.getException()));
         Thread.ofVirtual().name("archiver-import").start(task);
     }
 
@@ -174,7 +125,7 @@ final class ImportDialog extends Dialog<Boolean> {
         return java.util.Arrays.stream(text.split(",")).map(String::strip).filter(tag -> !tag.isEmpty()).toList();
     }
 
-    private static String display(String path) {
+    static String display(String path) {
         return path.isEmpty() ? "Archivwurzel" : path;
     }
 }
