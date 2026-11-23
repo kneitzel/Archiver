@@ -20,7 +20,7 @@ import java.util.function.Function;
 final class ArchiveWorkspace {
     private static final Messages TEXTS = MailLanguage.LANGUAGES.forClass(ArchiveWorkspace.class);
 
-    final DockPane pane = new DockPane();
+    final DockPane pane;
     private record View(String name, Runnable show) {}
     private DockingManager manager;
     private final Map<String, View> standardViews = new LinkedHashMap<>();
@@ -30,6 +30,11 @@ final class ArchiveWorkspace {
     }
 
     ArchiveWorkspace(DockLayout layout) {
+        this(new DockPane(), layout);
+    }
+
+    ArchiveWorkspace(DockPane pane, DockLayout layout) {
+        this.pane = pane;
         pane.setInitialLayout(layout);
     }
 

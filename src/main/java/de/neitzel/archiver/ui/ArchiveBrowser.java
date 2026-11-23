@@ -34,12 +34,24 @@ import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import de.neitzel.fx.view.Command;
+import de.neitzel.fx.view.CommandBindings;
+import de.neitzel.fx.view.LoadedView;
+import de.neitzel.fx.view.ViewLoader;
+import de.neitzel.fx.view.ViewModel;
+import de.neitzel.fx.view.ViewModelContext;
+import de.neitzel.injection.ApplicationContext;
+import javafx.beans.binding.Bindings;
+import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.SimpleObjectProperty;
+import javafx.beans.property.SimpleStringProperty;
+import javafx.beans.property.StringProperty;
+import lombok.Getter;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.concurrent.Task;
 import javafx.event.ActionEvent;
-import javafx.geometry.Insets;
 import javafx.scene.Scene;
 import javafx.scene.image.Image;
 import javafx.scene.control.Alert;
@@ -55,7 +67,6 @@ import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuItem;
-import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextInputDialog;
@@ -65,7 +76,6 @@ import javafx.scene.control.TreeView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
-import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
@@ -83,7 +93,12 @@ public final class ArchiveBrowser extends Application {
 
     private record LegacyResult(Snapshot snapshot, List<String> failures) {}
 
-    private final TreeView<Folder> folders = new TreeView<>();
+    private TreeView<Folder> folders;
+    private final SimpleBooleanProperty archiveVisible = new SimpleBooleanProperty();
+    private final SimpleBooleanProperty folderSelected = new SimpleBooleanProperty();
+    private final SimpleBooleanProperty canCloseArchive = new SimpleBooleanProperty(true);
+    private final ViewModelContext windowModels = new ViewModelContext();
+    private LoadedView windowView;
     private final javafx.beans.property.SimpleObjectProperty<Entry> selectedEntry =
             new javafx.beans.property.SimpleObjectProperty<>();
     private final Map<Dockable, FolderContents> folderTabs = new java.util.LinkedHashMap<>();
@@ -94,7 +109,7 @@ public final class ArchiveBrowser extends Application {
     private long documentTabSequence;
     private String hiddenFiles = UserSettings.DEFAULT_HIDDEN_FILES;
     private Set<String> hiddenEntries = Set.of();
-    private final Label status = new Label("Öffne einen Ordner als Archiv.");
+    private final StringProperty status = new SimpleStringProperty("Öffne einen Ordner als Archiv.");
     private final SimpleBooleanProperty busy = new SimpleBooleanProperty();
     private final SimpleBooleanProperty browsingDuringScan = new SimpleBooleanProperty();
     private final SimpleBooleanProperty initialScan = new SimpleBooleanProperty();
@@ -112,10 +127,10 @@ public final class ArchiveBrowser extends Application {
     private Dockable trashTab;
     private TrashPane trashPane;
     private boolean viewingTrash;
-    private final Button trashButton = new Button();
+    private Button trashButton;
     private Stage stage;
     private LocalArchive archive;
-    private Snapshot snapshot;
+    private final ObjectProperty<Snapshot> catalogSnapshot = new SimpleObjectProperty<>();
     private MailAccounts mailAccounts;
     private boolean catalogRefreshFailed;
     private final Set<LegacyCandidate> postponed = new HashSet<>();
@@ -149,81 +164,51 @@ public final class ArchiveBrowser extends Application {
             java.util.regex.Pattern.compile(expression);
             hiddenFiles = expression;
         } catch (IOException | IllegalArgumentException failure) {
-            status.setText("Versteckte Dateien konnten nicht geladen werden · " + failure.getMessage());
+            status.set("Versteckte Dateien konnten nicht geladen werden · " + failure.getMessage());
         }
-        var open = item("Archiv öffnen …", () -> chooseArchive(false));
-        open.setAccelerator(new KeyCodeCombination(KeyCode.O, KeyCombination.SHORTCUT_DOWN));
-        var openReadOnly = item("Archiv schreibgeschützt öffnen …", () -> chooseArchive(true));
-        var recent = new Menu("Zuletzt geöffnet");
-        recent.disableProperty().bind(busy);
-        var refresh = item("Neu einlesen", () -> scanArchive(false));
-        refresh.setAccelerator(new KeyCodeCombination(KeyCode.R, KeyCombination.SHORTCUT_DOWN));
-        refresh.disableProperty().bind(busy.or(folders.rootProperty().isNull()));
-        var rebuild = item("Volltextindex neu aufbauen", () -> scanArchive(true));
-        rebuild.disableProperty().bind(refresh.disableProperty());
-        var editRules = item("Ordnerregeln …", this::editRules);
-        editRules.disableProperty().bind(busy.or(folders.getSelectionModel().selectedItemProperty().isNull()));
-        var showFile = item("Datei öffnen", () -> showFile(selectedEntry.get(), null));
-        showFile.disableProperty().bind(busy.and(browsingDuringScan.not()).or(selectedEntry.isNull()));
-        var showPlace = item("Zur Fundstelle …", this::showPlace);
-        showPlace.disableProperty().bind(showFile.disableProperty());
-        var openFile = item("Datei extern öffnen", this::openFile);
-        openFile.disableProperty().bind(showFile.disableProperty());
-        var slideshow = item("Diashow starten", () -> showSlideshow(
-                activeContents == null ? selectedFolder().path() : activeContents.folderPath(), null));
-        slideshow.disableProperty().bind(busy.and(browsingDuringScan.not()).or(folders.rootProperty().isNull()));
-        var importFile = writableItem("Datei importieren …", () -> chooseImport(false), false);
-        importFile.setAccelerator(new KeyCodeCombination(KeyCode.I, KeyCombination.SHORTCUT_DOWN));
-        var singleFile = writableItem("SingleFile-Datei übernehmen …", () -> chooseImport(true), false);
-        var naming = writableItem("Namensregeln …", this::editNaming, false);
-        var tags = writableItem("Tags bearbeiten …", this::editTags, true);
-        var move = writableItem("Verschieben oder umbenennen …", this::move, true);
-        move.disableProperty().bind(busy.or(canWrite.not()).or(javafx.beans.binding.Bindings.createBooleanBinding(
-                () -> selectedEntry.get() == null || snapshot == null || !snapshot.canMove(selectedEntry.get().path()),
-                selectedEntry)));
-        var duplicate = writableItem("Kopie ablegen …", () -> showImport(
-                archive.getRoot().resolve(selectedEntry.get().path()), false), true);
-        var pending = writableItem("Frühere Archiveinträge zuordnen …", this::assign, false);
-        var archiveMenu = new Menu("Archiv", null, open, openReadOnly, recent, closeArchiveItem(), overviewItem(),
-                refresh, rebuild, importFile, singleFile, item("Einstellungen …", this::editPreferences));
-        archiveMenu.setOnShowing(event -> populateRecent(recent));
-        var editMenu = new Menu("Bestand", null, editRules, naming, tags, move, duplicate, pending,
-                showFile, showPlace, openFile, slideshow);
-        var manageMail = writableItem("Mailkonten verwalten …", this::manageMail, false);
-        var menu = new MenuBar(archiveMenu, new Menu("Bearbeiten", null, findItem(stage)),
-                editMenu, new Menu("Mail", null, manageMail));
-        menu.setUseSystemMenuBar(true);
-
-        folders.setCellFactory(tree -> folderCell());
-        folders.setOnKeyPressed(event -> {
-            if (event.getCode() == KeyCode.ENTER
-                    && folders.getSelectionModel().getSelectedItem() != null) {
-                openFolder(selectedFolder(), false);
-                event.consume();
-            }
-        });
-
-        var dockLayout = new DockLayout();
-        dockLayout.setCenter(new DockGroupDefinition(DOCUMENTS));
-        workspace = new ArchiveWorkspace(dockLayout);
-        var split = new SplitPane(folders, workspace.pane);
-        split.setDividerPositions(0.19);
-        ArchiveIcons.TRASH.install(trashButton, "Papierkorb öffnen");
-        trashButton.setContentDisplay(javafx.scene.control.ContentDisplay.LEFT);
-        trashButton.setId("trash-button");
-        trashButton.disableProperty().bind(busy.or(folders.rootProperty().isNull()));
-        trashButton.setOnAction(event -> showTrash());
-        var spacer = new javafx.scene.layout.Region();
-        javafx.scene.layout.HBox.setHgrow(spacer, javafx.scene.layout.Priority.ALWAYS);
-        var footer = new javafx.scene.layout.HBox(8, status, spacer, trashButton);
-        footer.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        var layout = new BorderPane(split, menu, null, footer, null);
-        BorderPane.setMargin(footer, new Insets(5, 12, 9, 12));
-        stage.setScene(new Scene(layout, 1330, 690));
+        var context = new ApplicationContext(ArchiveWindowController.class);
+        try {
+            windowView = ViewLoader.load(ArchiveBrowser.class.getResource("ArchiveWindow.fxml"), this,
+                    context, windowModels);
+        } catch (RuntimeException failure) {
+            windows.remove(this);
+            windowModels.close();
+            throw failure;
+        }
+        stage.setScene(new Scene(windowView.getRoot(), 1330, 690));
         stage.setTitle("Archiver");
         // Showing the stage attaches the split pane's content before docking is initialized.
         stage.show();
         initializeWorkspace();
+    }
+
+    void configureWindow(TreeView<Folder> folders, Button trashButton, de.neitzel.fx.docking.DockPane dockPane) {
+        this.folders = folders;
+        this.trashButton = trashButton;
+        archiveVisible.bind(folders.rootProperty().isNotNull());
+        folderSelected.bind(folders.getSelectionModel().selectedItemProperty().isNotNull());
+        folders.setCellFactory(tree -> folderCell());
+        folders.setOnKeyPressed(event -> {
+            if (event.getCode() == KeyCode.ENTER && folders.getSelectionModel().getSelectedItem() != null) {
+                openFolder(selectedFolder(), false);
+                event.consume();
+            }
+        });
+        var dockLayout = new DockLayout();
+        dockLayout.setCenter(new DockGroupDefinition(DOCUMENTS));
+        workspace = new ArchiveWorkspace(dockPane, dockLayout);
+        ArchiveIcons.TRASH.install(trashButton, "Papierkorb öffnen");
+    }
+
+    void releaseWindowControls() {
+        archiveVisible.unbind();
+        folderSelected.unbind();
+        folders.setCellFactory(null);
+        folders.setOnKeyPressed(null);
+    }
+
+    private void startFolderSlideshow() {
+        showSlideshow(activeContents == null ? selectedFolder().path() : activeContents.folderPath(), null);
     }
 
     private void initializeWorkspace() {
@@ -280,7 +265,7 @@ public final class ArchiveBrowser extends Application {
                 if (Files.isDirectory(last.path())) {
                     openArchive(last.path(), readOnly || last.readOnly(), null);
                 } else {
-                    status.setText("Das zuletzt geöffnete Archiv ist derzeit nicht verfügbar.");
+                    status.set("Das zuletzt geöffnete Archiv ist derzeit nicht verfügbar.");
                 }
             }
         } catch (IOException failure) {
@@ -288,7 +273,7 @@ public final class ArchiveBrowser extends Application {
         }
     }
 
-    private void populateRecent(Menu recent) {
+    void populateRecent(Menu recent) {
         recent.getItems().clear();
         try {
             for (var location : settings.archives()) {
@@ -356,23 +341,26 @@ public final class ArchiveBrowser extends Application {
     private MenuItem findItem(Window window) {
         var find = new MenuItem("Suchen …");
         find.setAccelerator(new KeyCodeCombination(KeyCode.F, KeyCombination.SHORTCUT_DOWN));
-        find.disableProperty().bind(folders.rootProperty().isNull().or(initialScan));
-        find.setOnAction(event -> {
-            if (belongsTo(activeContents, window)) {
-                activeContents.showFind();
-                return;
-            }
-            var visible = folderTabs.entrySet().stream().filter(tab -> belongsTo(tab.getValue(), window)).findFirst();
-            if (visible.isPresent()) {
-                var tab = visible.get();
-                workspace.activate(tab.getKey().getId().value());
-                tab.getValue().showFind();
-            } else if (window == stage) {
-                showOverview();
-                folderTabs.get(overview).showFind();
-            }
-        });
+        var command = new Command(archiveVisible.and(initialScan.not()), () -> findIn(window));
+        var registration = CommandBindings.bind(find, command);
+        window.addEventHandler(WindowEvent.WINDOW_HIDDEN, event -> registration.close());
         return find;
+    }
+
+    private void findIn(Window window) {
+        if (belongsTo(activeContents, window)) {
+            activeContents.showFind();
+            return;
+        }
+        var visible = folderTabs.entrySet().stream().filter(tab -> belongsTo(tab.getValue(), window)).findFirst();
+        if (visible.isPresent()) {
+            var tab = visible.get();
+            workspace.activate(tab.getKey().getId().value());
+            tab.getValue().showFind();
+        } else if (window == stage) {
+            showOverview();
+            folderTabs.get(overview).showFind();
+        }
     }
 
     private static boolean belongsTo(FolderContents contents, Window window) {
@@ -430,7 +418,7 @@ public final class ArchiveBrowser extends Application {
             }
         }, opened -> {
             archive = opened.archive();
-            snapshot = null;
+            catalogSnapshot.set(null);
             mailAccounts = null;
             catalogRefreshFailed = false;
             postponed.clear();
@@ -480,7 +468,7 @@ public final class ArchiveBrowser extends Application {
                 error("Archiv konnte nicht geschlossen werden", failure.getMessage());
             } else if (result instanceof de.neitzel.fx.docking.CloseResult.Closed) {
                 releaseArchive();
-                status.setText("Öffne einen Ordner als Archiv.");
+                status.set("Öffne einen Ordner als Archiv.");
                 stage.setTitle("Archiver");
                 initializeWorkspace();
             }
@@ -507,7 +495,7 @@ public final class ArchiveBrowser extends Application {
                 }, failure -> {
                     browsingDuringScan.set(false);
                     catalogRefreshFailed = true;
-                    status.setText("Aktualisierung fehlgeschlagen");
+                    status.set("Aktualisierung fehlgeschlagen");
                     error("Archiv konnte nicht aktualisiert werden", failure.getMessage());
                 });
     }
@@ -611,13 +599,17 @@ public final class ArchiveBrowser extends Application {
         }
     }
 
+    private void duplicateSelected() {
+        showImport(archive.getRoot().resolve(selectedEntry.get().path()), false);
+    }
+
     private Folder selectedFolder() {
         var selected = folders.getSelectionModel().getSelectedItem();
-        return selected == null ? snapshot.folders().getFirst() : selected.getValue();
+        return selected == null ? snapshot().folders().getFirst() : selected.getValue();
     }
 
     private java.util.List<Folder> orderedFolders() {
-        return snapshot.folders().stream()
+        return snapshot().folders().stream()
                 .sorted(Comparator.comparing(Folder::path, String.CASE_INSENSITIVE_ORDER)).toList();
     }
 
@@ -664,11 +656,11 @@ public final class ArchiveBrowser extends Application {
 
     private void move() {
         var entry = selectedEntry.get();
-        if (entry == null || snapshot == null || !snapshot.canMove(entry.path())) {
+        if (entry == null || snapshot() == null || !snapshot().canMove(entry.path())) {
             error("Verschieben nicht möglich", "Diese E-Mail ist noch an den Serverabgleich gebunden.");
             return;
         }
-        var origin = snapshot.folders().stream().filter(folder -> folder.path().equals(entry.folder()))
+        var origin = snapshot().folders().stream().filter(folder -> folder.path().equals(entry.folder()))
                 .findFirst().orElseThrow();
         var folder = ImportDialog.folderPicker(orderedFolders(), origin);
         var name = new TextField(entry.name());
@@ -690,14 +682,14 @@ public final class ArchiveBrowser extends Application {
     }
 
     private void assign() {
-        if (snapshot.pending().isEmpty()) {
+        if (snapshot().pending().isEmpty()) {
             var notice = new Alert(Alert.AlertType.INFORMATION, "Es gibt keine früheren Archiveinträge.", ButtonType.OK);
             notice.initOwner(stage);
             notice.showAndWait();
             return;
         }
         var previous = new ComboBox<Pending>();
-        previous.getItems().setAll(snapshot.pending().stream()
+        previous.getItems().setAll(snapshot().pending().stream()
                 .sorted(Comparator.comparing(Pending::formerPath)).toList());
         previous.setConverter(new StringConverter<>() {
             @Override public String toString(Pending entry) {
@@ -712,7 +704,7 @@ public final class ArchiveBrowser extends Application {
         });
         previous.getSelectionModel().selectFirst();
         var current = new ComboBox<Entry>();
-        current.getItems().setAll(snapshot.entries().stream().sorted(Comparator.comparing(Entry::path)).toList());
+        current.getItems().setAll(snapshot().entries().stream().sorted(Comparator.comparing(Entry::path)).toList());
         current.setConverter(new StringConverter<>() {
             @Override public String toString(Entry entry) {
                 return entry == null ? "" : entry.path();
@@ -785,7 +777,7 @@ public final class ArchiveBrowser extends Application {
         String selected = selection == null || selection.getValue() == null ? "" : selection.getValue().path();
         var expanded = new java.util.HashSet<String>();
         rememberExpanded(folders.getRoot(), expanded);
-        snapshot = updated;
+        catalogSnapshot.set(updated);
 
         var items = new HashMap<String, TreeItem<Folder>>();
         for (var folder : updated.folders()) {
@@ -839,19 +831,19 @@ public final class ArchiveBrowser extends Application {
     }
 
     private void refreshContents() {
-        if (snapshot == null) return;
-        hiddenEntries = HiddenFiles.entries(snapshot, hiddenFiles);
+        if (snapshot() == null) return;
+        hiddenEntries = HiddenFiles.entries(snapshot(), hiddenFiles);
         folderTabs.values().forEach(contents -> {
             contents.setPartial(initialScan.get());
-            contents.update(archive, snapshot, hiddenEntries);
+            contents.update(archive, snapshot(), hiddenEntries);
         });
-        trashButton.setText(snapshot.trashItems().isEmpty() ? "" : Integer.toString(snapshot.trashItems().size()));
-        if (trashPane != null) trashPane.update(snapshot, !archive.isReadOnly());
+        trashButton.setText(snapshot().trashItems().isEmpty() ? "" : Integer.toString(snapshot().trashItems().size()));
+        if (trashPane != null) trashPane.update(snapshot(), !archive.isReadOnly());
         refreshDocumentDetails();
     }
 
     private void showTrash() {
-        if (busy.get() || snapshot == null) return;
+        if (busy.get() || snapshot() == null) return;
         if (trashTab == null) {
             trashPane = new TrashPane(busy, new TrashPane.Actions() {
                 public void open(Entry entry) { showFile(entry, null); }
@@ -863,7 +855,7 @@ public final class ArchiveBrowser extends Application {
             trashTab.setTitle("Papierkorb");
             trashTab.setOnClosed(() -> { trashTab = null; trashPane = null; });
         }
-        trashPane.update(snapshot, !archive.isReadOnly());
+        trashPane.update(snapshot(), !archive.isReadOnly());
         if (!workspace.activate(trashTab.getId().value())) workspace.show(trashTab, DOCUMENTS);
     }
 
@@ -899,12 +891,12 @@ public final class ArchiveBrowser extends Application {
     }
 
     private void emptyTrash() {
-        if (busy.get() || archive == null || archive.isReadOnly() || snapshot.trashItems().isEmpty()) return;
+        if (busy.get() || archive == null || archive.isReadOnly() || snapshot().trashItems().isEmpty()) return;
         var confirm = new Alert(Alert.AlertType.CONFIRMATION,
                 "Alle Einträge im Papierkorb werden endgültig gelöscht. Dieser Vorgang kann nicht rückgängig gemacht werden.",
                 ButtonType.OK, ButtonType.CANCEL);
         confirm.initOwner(stage);
-        confirm.setHeaderText("Papierkorb mit " + snapshot.trashItems().size() + " Einträgen leeren?");
+        confirm.setHeaderText("Papierkorb mit " + snapshot().trashItems().size() + " Einträgen leeren?");
         if (confirm.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) mutateFiles(archive::emptyTrash);
     }
 
@@ -921,22 +913,22 @@ public final class ArchiveBrowser extends Application {
     }
 
     private void updateStatus() {
-        if (snapshot == null || busy.get()) return;
+        if (snapshot() == null || busy.get()) return;
         if (viewingTrash) {
-            status.setText("Papierkorb · " + snapshot.trashItems().size() + " Einträge · " + snapshot.deletedEntries().size() + " Dateien"
+            status.set("Papierkorb · " + snapshot().trashItems().size() + " Einträge · " + snapshot().deletedEntries().size() + " Dateien"
                     + (archive.isReadOnly() ? " · Schreibgeschützt" : ""));
             return;
         }
         if (activeContents == null) return;
         if (!activeContents.searchError().isEmpty()) {
-            status.setText(activeContents.searchError());
+            status.set(activeContents.searchError());
             return;
         }
-        status.setText(activeContents.resultSummary()
+        status.set(activeContents.resultSummary()
                 + (archive.isReadOnly() ? " · Schreibgeschützt" : "")
                 + (catalogRefreshFailed ? " · Aktualisierung fehlgeschlagen" : "")
-                + (snapshot.newViolations() == 0 ? ""
-                : " · Neu erkannte unzulässige Formate: " + snapshot.newViolations()));
+                + (snapshot().newViolations() == 0 ? ""
+                : " · Neu erkannte unzulässige Formate: " + snapshot().newViolations()));
     }
 
     private FolderContents createContents() {
@@ -994,7 +986,7 @@ public final class ArchiveBrowser extends Application {
 
     private void deleteRows(List<FolderContents.Row> rows) {
         if (busy.get() || archive == null || archive.isReadOnly()) return;
-        if (snapshot == null || rows.stream().anyMatch(row -> LocalArchive.isDeleted(row.entry()) || !snapshot.canMove(row.archivePath()))) return;
+        if (snapshot() == null || rows.stream().anyMatch(row -> LocalArchive.isDeleted(row.entry()) || !snapshot().canMove(row.archivePath()))) return;
         var confirm = new Alert(Alert.AlertType.CONFIRMATION,
                 "Die ausgewählten Dateien und Ordner samt Inhalt werden in den lokalen Papierkorb verschoben.\n"
                         + "Sie können dort wiederhergestellt oder endgültig entfernt werden.",
@@ -1074,7 +1066,7 @@ public final class ArchiveBrowser extends Application {
     }
 
     private void openFolder(Folder folder, boolean newTab) {
-        if (folder == null || snapshot == null || busy.get() && !browsingDuringScan.get()) return;
+        if (folder == null || snapshot() == null || busy.get() && !browsingDuringScan.get()) return;
         requestFolder(folder);
         if (newTab) {
             var contents = createContents();
@@ -1087,7 +1079,7 @@ public final class ArchiveBrowser extends Application {
             folderTabs.put(tab, contents);
             contents.open(folder);
             contents.setPartial(initialScan.get());
-            contents.update(archive, snapshot, hiddenEntries);
+            contents.update(archive, snapshot(), hiddenEntries);
             workspace.show(tab, DOCUMENTS);
         } else {
             if (activeContents == null) showOverview();
@@ -1222,7 +1214,7 @@ public final class ArchiveBrowser extends Application {
         String requestKey = newTab ? tabKey : "opening-picture:" + entry.path();
         if (!openingDocuments.add(requestKey)) return;
         var source = archive;
-        var catalog = snapshot;
+        var catalog = snapshot();
         String hiddenExpression = hiddenFiles;
         record Picture(ArchiveImages.Gallery gallery, javafx.scene.image.Image image) {}
         prioritize(() -> {
@@ -1256,9 +1248,9 @@ public final class ArchiveBrowser extends Application {
     }
 
     private void showSlideshow(String folder, String startPath) {
-        if (archive == null || snapshot == null || busy.get() && !browsingDuringScan.get()) return;
+        if (archive == null || snapshot() == null || busy.get() && !browsingDuringScan.get()) return;
         var source = archive;
-        var catalog = snapshot;
+        var catalog = snapshot();
         String hiddenExpression = hiddenFiles;
         prioritize(() -> ArchiveImages.gallery(source, folder, catalog, hiddenExpression), slides -> {
             if (slides.pictures().isEmpty()) {
@@ -1284,10 +1276,10 @@ public final class ArchiveBrowser extends Application {
     }
 
     private void refreshDocumentDetails() {
-        if (documentDetails.isEmpty() || snapshot == null) return;
+        if (documentDetails.isEmpty() || snapshot() == null) return;
         var known = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
         var entries = new HashMap<String, Entry>();
-        java.util.stream.Stream.concat(snapshot.entries().stream(), snapshot.deletedEntries().stream()).forEach(entry -> {
+        java.util.stream.Stream.concat(snapshot().entries().stream(), snapshot().deletedEntries().stream()).forEach(entry -> {
             known.addAll(entry.tags());
             entries.put(entry.id(), entry);
         });
@@ -1302,12 +1294,12 @@ public final class ArchiveBrowser extends Application {
         var source = editor.archive();
         String id = editor.entry().id();
         if (busy.get() || source != archive || archive.isReadOnly()) return;
-        snapshot.entries().stream().filter(entry -> entry.id().equals(id)).findFirst().ifPresent(entry ->
+        snapshot().entries().stream().filter(entry -> entry.id().equals(id)).findFirst().ifPresent(entry ->
                 run("Tags werden gespeichert …", () -> source.changeTag(entry, tag, add), updated -> {
-                    var entries = snapshot.entries().stream().map(current -> current.id().equals(id)
+                    var entries = snapshot().entries().stream().map(current -> current.id().equals(id)
                             ? current.withTags(updated) : current).toList();
-                    snapshot = new Snapshot(snapshot.folders(), entries, snapshot.newViolations(), snapshot.pending(),
-                            snapshot.serverBoundPaths(), snapshot.deletedEntries(), snapshot.trashItems());
+                    catalogSnapshot.set(new Snapshot(snapshot().folders(), entries, snapshot().newViolations(), snapshot().pending(),
+                            snapshot().serverBoundPaths(), snapshot().deletedEntries(), snapshot().trashItems()));
                     refreshContents();
                     if (add && documentDetails.contains(editor) && editor.entry().id().equals(id)) editor.clearInput();
                 }));
@@ -1320,7 +1312,12 @@ public final class ArchiveBrowser extends Application {
     private void disposeWindow() {
         if (!windows.remove(this)) return;
         workspace.closeSession();
-        releaseArchive();
+        try {
+            releaseArchive();
+        } finally {
+            windowModels.close();
+            windowView = null;
+        }
     }
 
     private void releaseArchive() {
@@ -1337,7 +1334,7 @@ public final class ArchiveBrowser extends Application {
         browsingDuringScan.set(false);
         var previous = archive;
         archive = null;
-        snapshot = null;
+        catalogSnapshot.set(null);
         mailAccounts = null;
         postponed.clear();
         hiddenEntries = Set.of();
@@ -1471,6 +1468,7 @@ public final class ArchiveBrowser extends Application {
         var priority = scanPriority;
         priority.beginRead();
         foregroundReads++;
+        canCloseArchive.set(false);
         var task = new Task<T>() {
             @Override protected T call() throws Exception {
                 try {
@@ -1482,10 +1480,12 @@ public final class ArchiveBrowser extends Application {
         };
         task.setOnSucceeded(event -> {
             foregroundReads--;
+            canCloseArchive.set(foregroundReads == 0);
             if (priority == scanPriority) finished.accept(task.getValue());
         });
         task.setOnFailed(event -> {
             foregroundReads--;
+            canCloseArchive.set(foregroundReads == 0);
             if (priority == scanPriority) failed.accept(task.getException());
         });
         Thread.ofVirtual().name("archiver-read").start(task);
@@ -1499,14 +1499,14 @@ public final class ArchiveBrowser extends Application {
     private <T> void runWithProgress(String message, ProgressOperation<T> operation, Consumer<T> finished,
                                     Consumer<Throwable> failed) {
         busy.set(true);
-        status.setText(message);
+        status.set(message);
         var task = new Task<T>() {
             @Override protected T call() throws Exception {
                 return operation.call(this::updateMessage);
             }
         };
         task.messageProperty().addListener((property, old, next) -> {
-            if (task.isRunning() && !next.isEmpty()) status.setText(next);
+            if (task.isRunning() && !next.isEmpty()) status.set(next);
         });
         task.setOnSucceeded(event -> {
             busy.set(false);
@@ -1541,14 +1541,88 @@ public final class ArchiveBrowser extends Application {
         return item;
     }
 
-    private MenuItem writableItem(String label, Runnable action, boolean needsEntry) {
-        var item = item(label, action);
-        var disabled = busy.or(canWrite.not());
-        if (needsEntry) {
-            disabled = disabled.or(selectedEntry.isNull());
+    private Snapshot snapshot() {
+        return catalogSnapshot.get();
+    }
+
+    /** Commands and derived output for one archive window. */
+    @Getter
+    public static final class WindowViewModel extends ViewModel {
+        private final ArchiveBrowser browser;
+        @Getter(lombok.AccessLevel.NONE)
+        private final StringProperty status;
+        @Getter(lombok.AccessLevel.NONE)
+        private final SimpleBooleanProperty busy;
+        private final Command open;
+        private final Command openReadOnly;
+        private final Command closeArchive;
+        private final Command overview;
+        private final Command refresh;
+        private final Command rebuild;
+        private final Command importFile;
+        private final Command singleFile;
+        private final Command preferences;
+        private final Command find;
+        private final Command rules;
+        private final Command naming;
+        private final Command tags;
+        private final Command move;
+        private final Command duplicate;
+        private final Command pending;
+        private final Command showFile;
+        private final Command showPlace;
+        private final Command openFile;
+        private final Command slideshow;
+        private final Command manageMail;
+        private final Command trash;
+
+        public WindowViewModel(ArchiveBrowser browser) {
+            super(browser);
+            this.browser = browser;
+            status = browser.status;
+            busy = browser.busy;
+            var idle = browser.busy.not();
+            var read = idle.or(browser.browsingDuringScan);
+            var archiveReady = idle.and(browser.archiveVisible);
+            var readEntry = read.and(browser.selectedEntry.isNotNull());
+            var edit = idle.and(browser.canWrite);
+            var editEntry = edit.and(browser.selectedEntry.isNotNull());
+            var moveAllowed = Bindings.createBooleanBinding(() -> {
+                var entry = browser.selectedEntry.get();
+                var snapshot = browser.snapshot();
+                return entry != null && snapshot != null && snapshot.canMove(entry.path());
+            }, browser.selectedEntry, browser.catalogSnapshot);
+            open = new Command(idle, () -> browser.chooseArchive(false));
+            openReadOnly = new Command(idle, () -> browser.chooseArchive(true));
+            closeArchive = new Command(archiveReady.and(browser.canCloseArchive), browser::closeCurrentArchive);
+            overview = new Command(idle, browser::showOverview);
+            refresh = new Command(archiveReady, () -> browser.scanArchive(false));
+            rebuild = new Command(archiveReady, () -> browser.scanArchive(true));
+            importFile = new Command(edit, () -> browser.chooseImport(false));
+            singleFile = new Command(edit, () -> browser.chooseImport(true));
+            preferences = new Command(idle, browser::editPreferences);
+            find = new Command(browser.archiveVisible.and(browser.initialScan.not()), () -> browser.findIn(browser.stage));
+            rules = new Command(idle.and(browser.folderSelected), browser::editRules);
+            naming = new Command(edit, browser::editNaming);
+            tags = new Command(editEntry, browser::editTags);
+            move = new Command(editEntry.and(moveAllowed), browser::move);
+            duplicate = new Command(editEntry, browser::duplicateSelected);
+            pending = new Command(edit, browser::assign);
+            showFile = new Command(readEntry, () -> browser.showFile(browser.selectedEntry.get(), null));
+            showPlace = new Command(readEntry, browser::showPlace);
+            openFile = new Command(readEntry, browser::openFile);
+            slideshow = new Command(read.and(browser.archiveVisible), browser::startFolderSlideshow);
+            manageMail = new Command(edit, browser::manageMail);
+            trash = new Command(archiveReady, browser::showTrash);
         }
-        item.disableProperty().bind(disabled);
-        return item;
+
+        public SimpleBooleanProperty busyProperty() {
+            return busy;
+        }
+
+        public StringProperty statusProperty() {
+            return status;
+        }
     }
 
     private static Set<String> formats(String text) {

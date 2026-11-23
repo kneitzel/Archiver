@@ -96,6 +96,64 @@ class ArchivePriorityTest {
         }
     }
 
+    @Test
+    void moveMenuReactsToSnapshotAndSearchUsesTheWindowContext() throws Exception {
+        var root = Files.createDirectory(temporary.resolve("Zustand"));
+        Files.writeString(root.resolve("Start.md"), "# Start");
+        var browser = new ArchiveBrowser[1];
+        var stage = new Stage[1];
+        fx(() -> {
+            browser[0] = new ArchiveBrowser();
+            set(browser[0], "settings", new UserSettings(temporary.resolve("settings.json")));
+            ParametersImpl.registerParameters(browser[0], new ParametersImpl(List.of(root.toString())));
+            stage[0] = new Stage();
+            browser[0].start(stage[0]);
+        });
+        try {
+            await(() -> !menuItem(stage[0], "Datei importieren …").isDisable() && visible(stage[0], "Start.md"));
+            fx(() -> {
+                grid(stage[0]).select(grid(stage[0]).stateProperty().get().result().rows().getFirst().key());
+                var move = menuItem(stage[0], "Verschieben oder umbenennen …");
+                assertFalse(move.isDisable());
+                var catalog = catalogOf(browser[0]);
+                var current = catalog.get();
+                catalog.set(new LocalArchive.Snapshot(current.folders(), current.entries(), current.newViolations(),
+                        current.pending(), java.util.Set.of("Start.md")));
+                assertTrue(move.isDisable());
+                catalog.set(current);
+                assertFalse(move.isDisable());
+
+                var find = menuItem(stage[0], "Suchen …");
+                assertEquals(javafx.scene.input.KeyCombination.valueOf("Shortcut+F"), find.getAccelerator());
+                find.fire();
+                assertTrue(stage[0].getScene().getRoot().lookupAll(".text-field").stream()
+                        .anyMatch(node -> "Volltextsuche".equals(node.getAccessibleText()) && node.isVisible()));
+            });
+        } finally {
+            fx(() -> {
+                browser[0].stop();
+                stage[0].hide();
+            });
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static javafx.beans.property.ObjectProperty<LocalArchive.Snapshot> catalogOf(ArchiveBrowser browser) {
+        try {
+            var field = ArchiveBrowser.class.getDeclaredField("catalogSnapshot");
+            field.setAccessible(true);
+            return (javafx.beans.property.ObjectProperty<LocalArchive.Snapshot>) field.get(browser);
+        } catch (ReflectiveOperationException failure) {
+            throw new AssertionError(failure);
+        }
+    }
+
+    private static javafx.scene.control.MenuItem menuItem(Stage stage, String label) {
+        return ((MenuBar) stage.getScene().lookup(".menu-bar")).getMenus().stream()
+                .flatMap(menu -> menu.getItems().stream()).filter(item -> label.equals(item.getText()))
+                .findFirst().orElseThrow();
+    }
+
     private static boolean visible(Stage stage, String path) {
         var state = grid(stage).stateProperty().get();
         return state != null && state.result() != null
