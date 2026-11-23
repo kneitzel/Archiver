@@ -29,7 +29,6 @@ import javafx.beans.property.SimpleBooleanProperty;
 import javafx.collections.FXCollections;
 import javafx.concurrent.Task;
 import javafx.geometry.Insets;
-import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ChoiceBox;
 import javafx.scene.control.Label;
@@ -56,6 +55,8 @@ public final class FolderContents extends VBox implements AutoCloseable {
         void move(List<Row> rows);
         void delete(List<Row> rows);
         boolean busy();
+        default boolean editsBlocked() { return busy(); }
+        default void slideshow(Row row) { }
     }
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
             .withZone(ZoneId.systemDefault());
@@ -93,6 +94,9 @@ public final class FolderContents extends VBox implements AutoCloseable {
     private final BiConsumer<FolderContents, Folder> navigate;
     private final Runnable statusChanged;
     private final RowActions actions;
+    private FolderViewControls viewControls;
+    private final ChoiceBox<String> group = new ChoiceBox<>();
+    private final ToolBar viewBar;
     private LocalArchive archive;
     private Snapshot snapshot;
     private Set<String> hidden = Set.of();
@@ -105,6 +109,7 @@ public final class FolderContents extends VBox implements AutoCloseable {
     private View previousView = View.FOLDERS;
     private int visibleFolders;
     private boolean closed;
+    private final SimpleBooleanProperty partial = new SimpleBooleanProperty();
 
     FolderContents(Consumer<Entry> open, BiConsumer<FolderContents, Folder> navigate,
                    Runnable places, Runnable statusChanged) {
@@ -135,10 +140,11 @@ public final class FolderContents extends VBox implements AutoCloseable {
                         ? grid.selectedElementsProperty().getFirst() : null,
                 grid.selectedKeysProperty(), grid.selectedElementsProperty()));
         grid.selectedKeysProperty().addListener((javafx.beans.InvalidationListener) property -> statusChanged.run());
+        grid.setSetupId("archive-folder");
         grid.setItems(rows);
         grid.loadAsync();
 
-        var placesButton = new Button("Zur Fundstelle …");
+        var placesButton = ArchiveIcons.LOCATION.button("Zur Fundstelle …");
         placesButton.disableProperty().bind(Bindings.createBooleanBinding(() -> {
             var row = singleSelection.get();
             return row == null || row.entry() == null;
@@ -165,19 +171,24 @@ public final class FolderContents extends VBox implements AutoCloseable {
         view.getItems().setAll(View.values());
         view.setValue(View.FOLDERS);
         view.setAccessibleText("Ansicht");
-        view.disableProperty().bind(searching);
+        view.disableProperty().bind(searching.or(partial));
         view.valueProperty().addListener((property, old, value) -> render());
 
-        var group = new ChoiceBox<String>();
         group.getItems().setAll("Keine Gruppierung", "Nach Ordner", "Nach Dateityp");
         group.getSelectionModel().selectFirst();
         group.setAccessibleText("Gruppierung der aktuellen Seite");
-        group.setOnAction(event -> grid.setGroupingColumns(switch (group.getSelectionModel().getSelectedIndex()) {
-            case 1 -> List.of("folder");
-            case 2 -> List.of("type");
-            default -> List.of();
-        }));
-        var viewBar = new ToolBar(new Label("Ansicht"), view, group, onlyDisallowed);
+        group.setOnAction(event -> {
+            if (group.getSelectionModel().isEmpty()) return;
+            var columns = switch (group.getSelectionModel().getSelectedIndex()) {
+                case 1 -> List.of("folder");
+                case 2 -> List.of("type");
+                default -> List.<String>of();
+            };
+            if (!columns.equals(grid.groupingColumns())) grid.setGroupingColumns(columns);
+        });
+        grid.stateProperty().addListener((property, previous, current) -> syncGroup());
+        grid.committedRevisionProperty().addListener((property, previous, current) -> syncGroup());
+        viewBar = new ToolBar(new Label("Ansicht"), view, group, onlyDisallowed);
         viewBar.setId("view-toolbar");
         search.setPrefColumnCount(19);
         tags.setPrefColumnCount(14);
@@ -196,6 +207,22 @@ public final class FolderContents extends VBox implements AutoCloseable {
         });
         getChildren().setAll(viewBar, searchBar, grid);
         VBox.setVgrow(grid, Priority.ALWAYS);
+    }
+
+    void configureViews(FolderViewSettings settings, Consumer<Throwable> failure) {
+        viewControls = new FolderViewControls(grid, settings, viewBar, failure);
+    }
+
+    private void syncGroup() {
+        var columns = grid.groupingColumns();
+        if (columns.equals(List.of("folder"))) group.getSelectionModel().select(1);
+        else if (columns.equals(List.of("type"))) group.getSelectionModel().select(2);
+        else if (columns.isEmpty()) group.getSelectionModel().select(0);
+        else group.getSelectionModel().clearSelection();
+    }
+
+    private void showFolderView() {
+        if (viewControls != null && archive != null) viewControls.show(archive.getRoot(), folder);
     }
 
     void showFind() {
@@ -239,7 +266,12 @@ public final class FolderContents extends VBox implements AutoCloseable {
 
     void open(Folder folder) {
         this.folder = folder.path();
+        showFolderView();
         render();
+    }
+
+    void setPartial(boolean value) {
+        partial.set(value);
     }
 
     void update(LocalArchive source, Snapshot snapshot, Set<String> hidden) {
@@ -250,6 +282,7 @@ public final class FolderContents extends VBox implements AutoCloseable {
             int slash = folder.lastIndexOf('/');
             folder = slash < 0 ? "" : folder.substring(0, slash);
         }
+        showFolderView();
         requestSearch();
     }
 
@@ -262,6 +295,7 @@ public final class FolderContents extends VBox implements AutoCloseable {
                 .min(Comparator.comparingInt(String::length)).ifPresent(path -> {
                     String name = path.substring(path.lastIndexOf('/') + 1);
                     folder = (target.isEmpty() ? "" : target + "/") + name + folder.substring(path.length());
+                    showFolderView();
                 });
     }
 
@@ -283,9 +317,9 @@ public final class FolderContents extends VBox implements AutoCloseable {
         var delete = new MenuItem("Löschen …");
         open.setDisable(unavailable);
         newTab.setDisable(unavailable || row.entry() != null
-                && !de.neitzel.archiver.document.DocumentContent.supported(row.entry().extension()));
+                && !DocumentViews.supported(row.entry().extension()));
         external.setDisable(unavailable);
-        boolean writable = !unavailable && archive != null && !archive.isReadOnly()
+        boolean writable = !unavailable && !actions.editsBlocked() && archive != null && !archive.isReadOnly()
                 && !selected.isEmpty() && selected.size() == grid.selectedKeysProperty().size()
                 && selected.stream().noneMatch(item -> LocalArchive.isDeleted(item.entry()));
         boolean locked = !writable || snapshot == null
@@ -299,7 +333,15 @@ public final class FolderContents extends VBox implements AutoCloseable {
             move.setOnAction(event -> actions.move(selected));
             delete.setOnAction(event -> actions.delete(selected));
         }
-        return new ContextMenu(open, newTab, external, new SeparatorMenuItem(), move, delete);
+        var menu = new ContextMenu(open, newTab, external, new SeparatorMenuItem(), move, delete);
+        if (actions != null && (row.directory() != null || row.entry() != null
+                && !LocalArchive.isDeleted(row.entry()) && ArchiveImages.supports(row.entry().extension()))) {
+            var slideshow = new MenuItem("Diashow starten");
+            slideshow.setDisable(unavailable);
+            slideshow.setOnAction(event -> actions.slideshow(row));
+            menu.getItems().add(slideshow);
+        }
+        return menu;
     }
 
     ReadOnlyObjectProperty<Row> selection() {
@@ -312,7 +354,7 @@ public final class FolderContents extends VBox implements AutoCloseable {
 
     String resultSummary() {
         int visibleFiles = rows.size() - visibleFolders;
-        return (view.getValue() == View.FOLDERS ? visibleFolders + " Ordner · " : "")
+        return (partial.get() || view.getValue() == View.FOLDERS ? visibleFolders + " Ordner · " : "")
                 + visibleFiles + " Dateien · " + grid.selectedKeysProperty().size() + " ausgewählt";
     }
 
@@ -382,7 +424,7 @@ public final class FolderContents extends VBox implements AutoCloseable {
             statusChanged.run();
             return;
         }
-        boolean recursive = view.getValue() == View.RECURSIVE;
+        boolean recursive = !partial.get() && view.getValue() == View.RECURSIVE;
         String prefix = entire.isSelected() ? "" : folder;
         var requested = ImportDialog.splitTags(tags.getText());
         var visible = new ArrayList<Row>();
@@ -473,6 +515,7 @@ public final class FolderContents extends VBox implements AutoCloseable {
 
     @Override public void close() {
         closed = true;
+        if (viewControls != null) viewControls.close();
         cancelSearch();
         grid.close();
         singleSelection.unbind();

@@ -42,9 +42,13 @@ public final class LocalArchive implements AutoCloseable {
 
     public record Folder(String path, String parent, String name, FolderRules rules) {}
 
+    public record FolderListing(Folder folder, List<Folder> directories, List<Entry> files) {}
+
     public record Entry(String path, String folder, String name, String extension,
                         Instant firstSeen, boolean allowed, String id, List<String> tags,
                         String position, String positionToResolve, String digest, String searchStatus, String subject) {
+        public boolean provisional() { return id.startsWith("preview:"); }
+
         Entry indexed(DocumentIndex.Info info) {
             return new Entry(path, folder, name, extension, firstSeen, allowed, id, tags, position,
                     positionToResolve, digest, info.status(), info.subject() == null ? "" : info.subject());
@@ -98,11 +102,23 @@ public final class LocalArchive implements AutoCloseable {
     }
 
     public LocalArchive(Path root, boolean readOnly) throws IOException {
-        this(root, readOnly, de.neitzel.core.config.ApplicationDirectories
-                .configurationDirectory("Archiver").resolve("reading"));
+        this(root, readOnly, readingProfileDirectory());
+    }
+
+    /** Starts a browsing session. The following refresh performs catalog recovery. */
+    public static LocalArchive openForBrowsing(Path root, boolean readOnly) throws IOException {
+        return new LocalArchive(root, readOnly, readingProfileDirectory(), false);
+    }
+
+    private static Path readingProfileDirectory() {
+        return de.neitzel.core.config.ApplicationDirectories.configurationDirectory("Archiver").resolve("reading");
     }
 
     LocalArchive(Path root, boolean readOnly, Path readingProfile) throws IOException {
+        this(root, readOnly, readingProfile, true);
+    }
+
+    private LocalArchive(Path root, boolean readOnly, Path readingProfile, boolean recover) throws IOException {
         this.readingProfile = readingProfile;
         this.root = root.toRealPath();
         if (!Files.isDirectory(this.root)) {
@@ -115,8 +131,10 @@ public final class LocalArchive implements AutoCloseable {
         }
         this.readOnly = readOnly || !Files.isWritable(this.root)
                 || (Files.exists(database) && !Files.isWritable(database));
-        try { TrashStore.recoverOnOpen(this); }
-        catch (SQLException failure) { throw new IOException("Papierkorb konnte nicht geöffnet werden.", failure); }
+        if (recover) {
+            try { TrashStore.recoverOnOpen(this); }
+            catch (SQLException failure) { throw new IOException("Papierkorb konnte nicht geöffnet werden.", failure); }
+        }
     }
 
     public synchronized Snapshot refresh() throws IOException, SQLException {
@@ -128,7 +146,23 @@ public final class LocalArchive implements AutoCloseable {
     }
 
     public synchronized Snapshot refresh(boolean rebuild, Consumer<String> progress) throws IOException, SQLException {
-        TrashStore.recover(this);
+        return refresh(rebuild, progress, () -> {});
+    }
+
+    public Snapshot refresh(boolean rebuild, Consumer<String> progress, Runnable checkpoint)
+            throws IOException, SQLException {
+        synchronized (this) {
+            TrashStore.recover(this);
+        }
+        var inventory = inventory(progress, checkpoint);
+        var observed = observations(inventory, progress, checkpoint);
+        checkpoint.run();
+        return reconcileScan(rebuild, progress, inventory, observed);
+    }
+
+    private synchronized Snapshot reconcileScan(boolean rebuild, Consumer<String> progress, Inventory inventory,
+                                                List<DocumentIdentity.Observation> observed)
+            throws IOException, SQLException {
         if (readOnly) {
             progress.accept("Lokalen Katalog öffnen …");
             var before = lastReadOnlyEntries;
@@ -140,8 +174,6 @@ public final class LocalArchive implements AutoCloseable {
                     }
                 }
             }
-            var inventory = inventory(progress);
-            var observed = observations(inventory, progress);
             progress.accept("Archiveinträge abgleichen …");
             var result = DocumentIdentity.reconcile(before, observed, null);
             if (readOnlyIndex == null) {
@@ -165,14 +197,10 @@ public final class LocalArchive implements AutoCloseable {
             lastReadOnlyEntries = result.rows();
             return snapshot;
         }
-        // Check a new archive's rules before creating any files there.
-        var initial = Files.notExists(database, LinkOption.NOFOLLOW_LINKS) ? inventory(progress) : null;
         progress.accept("Lokalen Katalog öffnen …");
         try (var connection = ArchiveCatalog.open(database, false)) {
             connection.setAutoCommit(false);
             var before = ArchiveCatalog.entries(connection);
-            var inventory = initial == null ? inventory(progress) : initial;
-            var observed = observations(inventory, progress);
             progress.accept("Archiveinträge und Metadaten abgleichen …");
             var result = DocumentIdentity.reconcile(before, observed, DocumentIdentity.now());
             mergeLocalReadingPositions(inventory, observed, result);
@@ -188,6 +216,40 @@ public final class LocalArchive implements AutoCloseable {
             connection.commit();
             return snapshot;
         }
+    }
+
+    /** Lists one directory without reading document contents or locking the catalog. */
+    public FolderListing readFolder(String relative) throws IOException {
+        var destination = Placement.destination(root, relative, false);
+        var directory = destination.directory();
+        boolean atRoot = directory.equals(root);
+        String folderPath = key(directory);
+        var local = new Folder(folderPath, atRoot ? null : key(directory.getParent()),
+                atRoot ? rootName() : directory.getFileName().toString(), FolderRules.read(directory));
+        var children = new ArrayList<Folder>();
+        var files = new ArrayList<Entry>();
+        var unknown = new FolderRules(false, "", FolderRules.Base.INHERIT, Set.of(), Set.of());
+        try (var listing = Files.newDirectoryStream(directory)) {
+            for (var path : listing) {
+                String name = path.getFileName().toString();
+                if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
+                        && !TrashStore.internal(root, path) && !name.startsWith(".archiver-delete-")) {
+                    children.add(new Folder(key(path), folderPath, name, unknown));
+                } else if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && visibleFile(name, atRoot)) {
+                    String extension = FolderRules.extension(name);
+                    files.add(new Entry(key(path), folderPath, name, extension, null,
+                            destination.formats().allows(extension), "preview:" + key(path), List.of(),
+                            null, null, null, "Noch nicht indiziert", ""));
+                }
+            }
+        }
+        return new FolderListing(local, List.copyOf(children), List.copyOf(files));
+    }
+
+    private static boolean visibleFile(String name, boolean atRoot) {
+        return !name.equals(FolderRules.FILE_NAME) && !name.startsWith(".archiver-import-")
+                && !name.startsWith(".archiver-rules-") && !name.startsWith(".archiver-delete-")
+                && !(atRoot && isCatalogFile(name));
     }
 
     public synchronized Optional<Snapshot> cachedSnapshot() throws SQLException {
@@ -704,10 +766,10 @@ public final class LocalArchive implements AutoCloseable {
     }
 
     private Inventory inventory() throws IOException {
-        return inventory(unused -> {});
+        return inventory(unused -> {}, () -> {});
     }
 
-    private Inventory inventory(Consumer<String> progress) throws IOException {
+    private Inventory inventory(Consumer<String> progress, Runnable checkpoint) throws IOException {
         var folders = new ArrayList<Folder>();
         var entries = new ArrayList<Observed>();
         var rules = new HashMap<String, FolderRules.Effective>();
@@ -715,6 +777,7 @@ public final class LocalArchive implements AutoCloseable {
             @Override
             public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes)
                     throws IOException {
+                checkpoint.run();
                 if (TrashStore.internal(root, directory)) return FileVisitResult.SKIP_SUBTREE;
                 if (!directory.equals(root) && directory.getFileName().toString().startsWith(".archiver-delete-"))
                     return FileVisitResult.SKIP_SUBTREE;
@@ -731,11 +794,10 @@ public final class LocalArchive implements AutoCloseable {
 
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                checkpoint.run();
                 var name = file.getFileName().toString();
                 var folder = key(file.getParent());
-                if (attributes.isRegularFile() && !name.equals(FolderRules.FILE_NAME)
-                        && !name.startsWith(".archiver-import-") && !name.startsWith(".archiver-rules-")
-                        && !(folder.isEmpty() && isCatalogFile(name))) {
+                if (attributes.isRegularFile() && visibleFile(name, folder.isEmpty())) {
                     var extension = FolderRules.extension(name);
                     entries.add(new Observed(key(file), folder, name, extension,
                             rules.get(folder).allows(extension)));
@@ -756,10 +818,12 @@ public final class LocalArchive implements AutoCloseable {
         return DATABASE_FILES.contains(name.toLowerCase(java.util.Locale.ROOT));
     }
 
-    private List<DocumentIdentity.Observation> observations(Inventory inventory, Consumer<String> progress)
+    private List<DocumentIdentity.Observation> observations(Inventory inventory, Consumer<String> progress, Runnable checkpoint)
             throws IOException {
         var observations = new ArrayList<DocumentIdentity.Observation>(inventory.entries().size());
+        byte[] buffer = new byte[64 * 1024];
         for (var file : inventory.entries()) {
+            checkpoint.run();
             if (observations.size() % 50 == 0) {
                 progress.accept("Dateiinhalte prüfen · " + observations.size() + " / " + inventory.entries().size() + " Dateien");
             }
@@ -770,7 +834,7 @@ public final class LocalArchive implements AutoCloseable {
             }
             String digest;
             try {
-                digest = DocumentIdentity.digest(path);
+                digest = DocumentIdentity.digest(path, checkpoint, buffer);
             } catch (IOException e) {
                 if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
                     throw e;

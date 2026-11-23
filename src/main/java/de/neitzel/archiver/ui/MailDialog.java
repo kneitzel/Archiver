@@ -28,14 +28,14 @@ final class MailDialog {
     private final ListView<Account> accounts = new ListView<>();
     private final Label details = new Label();
     private final Label status = new Label();
-    private final Button configure = new Button("Serververbindung …");
+    private final Button configure = ArchiveIcons.CONNECTION.button("Serververbindung …");
     private final Button activate = new Button("Mailabgleich aktivieren");
     private final Button fetch = new Button("Abrufen ohne Löschen …");
     private final Button verify = new Button("Prüflauf ohne Löschen …");
     private final Button release = new Button("Serverlöschungen freigeben …");
     private final Button revoke = new Button("Freigabe widerrufen");
     private final Button expire = new Button("Löschlauf starten …");
-    private final Button close = new Button("Schließen");
+    private final Button close = ArchiveIcons.CLOSE.button("Schließen");
     private boolean busy;
     private boolean changed;
     private Source source;

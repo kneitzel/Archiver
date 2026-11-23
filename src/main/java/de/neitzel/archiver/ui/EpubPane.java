@@ -29,8 +29,8 @@ final class EpubPane extends BorderPane {
     private final WebView view = new WebView();
     private final EpubBook book;
     private final ReadingTracker tracker;
-    private final Button previous = new Button("Voriges Kapitel");
-    private final Button next = new Button("Nächstes Kapitel");
+    private final Button previous = ArchiveIcons.PREVIOUS.button("Voriges Kapitel");
+    private final Button next = ArchiveIcons.NEXT.button("Nächstes Kapitel");
     private final ChoiceBox<Integer> chapters = new ChoiceBox<>();
     private int unit;
     private int block;
@@ -78,9 +78,9 @@ final class EpubPane extends BorderPane {
         });
         previous.setOnAction(event -> show(unit - 1, 0, true));
         next.setOnAction(event -> show(unit + 1, 0, true));
-        var smaller = new Button("Kleinere Schrift");
+        var smaller = ArchiveIcons.SMALLER_TEXT.button("Kleinere Schrift");
         smaller.setOnAction(event -> resize(-2));
-        var larger = new Button("Größere Schrift");
+        var larger = ArchiveIcons.LARGER_TEXT.button("Größere Schrift");
         larger.setOnAction(event -> resize(2));
         var actions = new HBox(8, previous, next, chapters, smaller, larger);
         actions.setPadding(new Insets(8));

@@ -64,13 +64,13 @@ final class TrashPane extends VBox {
             var selected = files.getSelectionModel().getSelectedItem();
             if (!busy.get() && selected != null) actions.open(selected);
         };
-        var delete = new Button("Löschen …");
+        var delete = ArchiveIcons.TRASH.button("Löschen …");
         delete.setId("trash-delete");
         delete.setTooltip(new Tooltip("Ausgewählte Papierkorbeinträge endgültig löschen; Ordner samt Inhalt"));
         delete.disableProperty().bind(Bindings.createBooleanBinding(this::cannotDelete,
                 busy, writable, items.getSelectionModel().getSelectedItems()));
         delete.setOnAction(event -> deleteSelected());
-        var empty = new Button("Papierkorb leeren …");
+        var empty = ArchiveIcons.EMPTY_TRASH.button("Papierkorb leeren …");
         empty.setId("trash-empty");
         empty.disableProperty().bind(Bindings.createBooleanBinding(
                 () -> busy.get() || !writable.get() || items.getItems().isEmpty(), busy, writable, items.getItems()));

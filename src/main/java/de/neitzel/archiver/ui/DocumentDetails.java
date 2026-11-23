@@ -11,12 +11,10 @@ import javafx.beans.value.ObservableBooleanValue;
 import javafx.geometry.Insets;
 import javafx.geometry.Side;
 import javafx.geometry.Pos;
-import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
-import javafx.scene.control.Tooltip;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -51,10 +49,8 @@ final class DocumentDetails extends TabPane {
         input.setPrefColumnCount(12);
         input.setMinWidth(100);
         input.setMaxWidth(160);
-        var add = new Button("+");
-        add.setAccessibleText("Tag hinzufügen");
-        add.setTooltip(new Tooltip("Tag hinzufügen"));
-        add.setStyle("-fx-text-fill: #16803c; -fx-font-weight: bold; -fx-font-size: 18px; -fx-padding: 0;");
+        var add = ArchiveIcons.ADD.button("Tag hinzufügen");
+        add.setStyle("-fx-text-fill: #16803c; -fx-padding: 0;");
         add.setMinSize(28, 28);
         add.setPrefSize(28, 28);
         add.setMaxSize(28, 28);
@@ -89,6 +85,11 @@ final class DocumentDetails extends TabPane {
 
     Entry entry() {
         return entry;
+    }
+
+    void showEntry(Entry entry) {
+        this.entry = entry;
+        input.clear();
     }
 
     void update(Entry current, Collection<String> known, boolean canEdit, ObservableBooleanValue busy) {

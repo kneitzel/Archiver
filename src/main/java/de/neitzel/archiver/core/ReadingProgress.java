@@ -40,6 +40,7 @@ public final class ReadingProgress {
     }
 
     public synchronized Restored restore(Anchor beginning, Places places) throws IOException, SQLException {
+        if (entry.provisional()) return new Restored(beginning, "");
         var state = archive.readingState(entry);
         var stored = decode(state.position());
         var local = newestLocal();
@@ -66,6 +67,7 @@ public final class ReadingProgress {
     }
 
     public synchronized void save(Saved saved) throws IOException, SQLException {
+        if (entry.provisional()) return;
         if (!archive.isReadOnly()) {
             archive.writeReadingPosition(entry, encode(saved));
             return;

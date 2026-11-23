@@ -39,7 +39,7 @@ class DocumentOpeningTest {
         fail("Timed out waiting for " + description);
     }
 
-    @ParameterizedTest @CsvSource({"pdf,false", "html,false", "pdf,true", "html,true"})
+    @ParameterizedTest @CsvSource({"pdf,false", "html,false", "pdf,true", "html,true", "JPG,false"})
     void openingFromFolderOrTrashUsesTabsAndReusesThemWithoutOpeningAnotherWindow(String extension, boolean trash) throws Exception {
         var root = Files.createDirectory(temporary.resolve("Archiv"));
         Path file = root.resolve("Dokument." + extension);
@@ -52,6 +52,12 @@ class DocumentOpeningTest {
                 }
                 pdf.save(file.toFile());
             }
+        } else if (extension.equals("JPG")) {
+            var image = new java.awt.image.BufferedImage(24, 16, java.awt.image.BufferedImage.TYPE_INT_RGB);
+            assertTrue(javax.imageio.ImageIO.write(image, "jpg", file.toFile()));
+            assertTrue(javax.imageio.ImageIO.write(image, "jpg", root.resolve("Zweites.jpeg").toFile()));
+            assertTrue(javax.imageio.ImageIO.write(image, "jpg", root.resolve("Versteckt.jpg").toFile()));
+            Files.writeString(root.resolve(".config"), "{\"hiddenFiles\":\"Versteckt.*\"}");
         } else Files.writeString(file, "<html><body><h1>HTML im Dokument-Tab</h1></body></html>");
         try (var archive = new LocalArchive(root, false)) {
             archive.refresh(); if (trash) archive.deletePaths(List.of(file.getFileName().toString()));
@@ -59,6 +65,7 @@ class DocumentOpeningTest {
         var appRef = new AtomicReference<ArchiveBrowser>(); var stageRef = new AtomicReference<Stage>();
         var windows = new HashSet<Window>(); var opener = new AtomicReference<Runnable>();
         var extra = new AtomicReference<Runnable>();
+        var slideshow = new AtomicReference<Runnable>();
         fx(() -> {
             var app = new ArchiveBrowser();
             try {
@@ -79,7 +86,9 @@ class DocumentOpeningTest {
                     return false;
                 }
                 var state = grid.stateProperty().get();
-                return state != null && state.result() != null && !state.result().rows().isEmpty();
+                return state != null && state.result() != null && state.result().rows().stream()
+                        .map(row -> (FolderContents.Row) row.model())
+                        .anyMatch(row -> row.entry() != null && row.entry().name().equals(file.getFileName().toString()));
             }, "document row in the file grid");
             fx(() -> {
                 windows.addAll(Window.getWindows());
@@ -92,9 +101,15 @@ class DocumentOpeningTest {
                 } else {
                     @SuppressWarnings("unchecked") var grid = (DataGrid<String, FolderContents.Row>) stageRef.get().getScene().lookup(".data-grid");
                     var contents = (FolderContents) grid.getParent();
-                    var row = grid.stateProperty().get().result().rows().getFirst().model();
+                    var row = grid.stateProperty().get().result().rows().stream().map(item -> item.model())
+                            .filter(item -> item.entry() != null && item.entry().name().equals(file.getFileName().toString()))
+                            .findFirst().orElseThrow();
+                    assertFalse(contents.contextMenu(row).getItems().get(1).isDisable(),
+                            "Supported files must offer opening in a new tab");
                     opener.set(() -> contents.contextMenu(row).getItems().getFirst().fire());
                     extra.set(() -> contents.contextMenu(row).getItems().get(1).fire());
+                    if (extension.equals("JPG")) slideshow.set(() -> contents.contextMenu(row).getItems().stream()
+                            .filter(item -> "Diashow starten".equals(item.getText())).findFirst().orElseThrow().fire());
                 }
                 opener.get().run();
             });
@@ -104,14 +119,15 @@ class DocumentOpeningTest {
                 first.set(stageRef.get().getScene().lookup("#document-details"));
                 assertTrue(Window.getWindows().stream().filter(Stage.class::isInstance).allMatch(windows::contains),
                         "PDF and HTML must not open another document window");
-                if (extension.equals("pdf")) assertNotNull(stageRef.get().getScene().lookup("ImageView"));
+                if (extension.equals("pdf") || extension.equals("JPG"))
+                    assertNotNull(stageRef.get().getScene().lookup("ImageView"));
                 else {
                     assertNotNull(stageRef.get().getScene().lookup("WebView"));
                     var viewer = assertInstanceOf(de.neitzel.fx.control.HtmlViewer.class,
                             stageRef.get().getScene().lookup("#html-document"));
                     assertFalse(viewer.isMediaButtonVisible(), "Archiver places its localized action in the document toolbar");
                     var media = (Button) stageRef.get().getScene().lookup("#external-media-load");
-                    assertEquals("Externe Medien laden", media.getText());
+                    assertEquals("Externe Medien laden", media.getAccessibleText());
                     assertTrue(media.isDisabled(), "This fixture contains no external images");
                 }
                 opener.get().run();
@@ -122,6 +138,34 @@ class DocumentOpeningTest {
                 var details = stageRef.get().getScene().lookup("#document-details");
                 return details != null && details != first.get();
             }, "additional document tab");
+            if (extension.equals("JPG")) {
+                var details = new AtomicReference<DocumentDetails>();
+                fx(() -> {
+                    details.set((DocumentDetails) stageRef.get().getScene().lookup("#document-details"));
+                    var pane = details.get().getParent();
+                    assertEquals("Dokument.JPG", details.get().entry().name());
+                    assertEquals("1 / 2 · Dokument.JPG", ((Label) pane.lookup("#image-position")).getText());
+                    var next = (Button) pane.lookup("#next-image");
+                    assertFalse(next.isDisabled());
+                    next.fire();
+                });
+                await(() -> pictureShows(stageRef.get(), details.get(), "2 / 2 · Zweites.jpeg"), "next picture in the same tab");
+                fx(() -> details.get().getParent().fireEvent(
+                        new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED, "", "",
+                                javafx.scene.input.KeyCode.LEFT, false, false, false, false)));
+                await(() -> pictureShows(stageRef.get(), details.get(), "1 / 2 · Dokument.JPG"), "previous picture by keyboard");
+                fx(() -> assertTrue(stageRef.get().getScene().lookup(".tree-view").lookupAll(".tree-cell").stream()
+                        .filter(TreeCell.class::isInstance).map(TreeCell.class::cast)
+                        .anyMatch(cell -> cell.getContextMenu() != null && cell.getContextMenu().getItems().stream()
+                                .anyMatch(item -> "Diashow starten".equals(item.getText())))));
+                fx(slideshow.get());
+                await(() -> slideLoaded(stageRef.get(), "1 / 2 · Dokument.JPG"), "first slide");
+                fx(() -> {
+                    slideshowButton(stageRef.get(), "Pause").fire();
+                    slideshowButton(stageRef.get(), "Weiter").fire();
+                });
+                await(() -> slideLoaded(stageRef.get(), "2 / 2 · Zweites.jpeg"), "next slide");
+            }
         } finally {
             fx(() -> {
                 try {
@@ -132,5 +176,25 @@ class DocumentOpeningTest {
             for (int i = 0; i < 4; i++) fx(() -> {});
             fx(() -> { appRef.get().stop(); stageRef.get().hide(); });
         }
+    }
+
+    private static boolean pictureShows(Stage stage, DocumentDetails details, String caption) {
+        var label = (Label) details.getParent().lookup("#image-position");
+        return stage.getScene().lookup("#document-details") == details && label != null
+                && caption.equals(label.getText()) && caption.endsWith(details.entry().name());
+    }
+
+    private static boolean slideLoaded(Stage stage, String caption) {
+        var pane = stage.getScene().lookup("#archive-slideshow");
+        if (pane == null) return false;
+        var image = (javafx.scene.image.ImageView) pane.lookup("ImageView");
+        return image != null && image.getImage() != null && pane.lookupAll(".label").stream()
+                .filter(Label.class::isInstance).map(Label.class::cast).anyMatch(label -> caption.equals(label.getText()));
+    }
+
+    private static Button slideshowButton(Stage stage, String label) {
+        return stage.getScene().lookup("#archive-slideshow").lookupAll(".button").stream()
+                .filter(Button.class::isInstance).map(Button.class::cast)
+                .filter(button -> label.equals(button.getAccessibleText())).findFirst().orElseThrow();
     }
 }

@@ -3,7 +3,6 @@ package de.neitzel.archiver.ui;
 import de.neitzel.fx.i18n.Messages;
 import de.neitzel.archiver.archive.MessageReader;
 import javafx.geometry.Insets;
-import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.Tab;
@@ -70,16 +69,17 @@ final class MessagePane extends BorderPane {
         attachments.setPlaceholder(new Label(TEXTS.text("message.noAttachments")));
         attachments.setAccessibleText(TEXTS.text("message.attachments"));
         attachments.setId("attachments");
-        Button save = new Button();
-        save.textProperty().bind(TEXTS.observable("attachment.save"));
+        var save = ArchiveIcons.SAVE.button(TEXTS.text("attachment.save"));
+        save.accessibleTextProperty().bind(TEXTS.observable("attachment.save"));
+        save.getTooltip().textProperty().bind(save.accessibleTextProperty());
         save.setId("save-attachment");
         save.disableProperty().bind(attachments.getSelectionModel().selectedItemProperty().isNull());
         save.setOnAction(event -> saveAttachment.accept(attachments.getSelectionModel().getSelectedItem()));
-        Button open = new Button();
-        open.textProperty().bind(TEXTS.observable("attachment.open"));
+        var open = ArchiveIcons.VIEW.button(TEXTS.text("attachment.open"));
         open.setId("open-attachment");
-        open.setAccessibleText(TEXTS.text("attachment.viewer"));
-        open.setTooltip(new javafx.scene.control.Tooltip(TEXTS.text("attachment.formats")));
+        open.accessibleTextProperty().bind(TEXTS.observable("attachment.open"));
+        open.getTooltip().textProperty().bind(javafx.beans.binding.Bindings.concat(
+                open.accessibleTextProperty(), " · ", TEXTS.observable("attachment.formats")));
         open.disableProperty().bind(javafx.beans.binding.Bindings.createBooleanBinding(() -> {
             var attachment = attachments.getSelectionModel().getSelectedItem();
             return attachment == null || attachment.viewerExtension().isEmpty();

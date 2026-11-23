@@ -18,7 +18,7 @@ record UserSettings(Path file) {
         return paths(read());
     }
 
-    private JsonObject read() throws IOException {
+    JsonObject read() throws IOException {
         if (Files.notExists(file)) return new JsonObject();
         try {
             return JsonParser.parseString(Files.readString(file)).getAsJsonObject();
@@ -127,11 +127,11 @@ record UserSettings(Path file) {
     }
 
     @FunctionalInterface
-    private interface Change {
+    interface Change {
         boolean apply(JsonObject settings) throws IOException;
     }
 
-    private synchronized void update(Change change) throws IOException {
+    synchronized void update(Change change) throws IOException {
         Files.createDirectories(file.getParent());
         try (var channel = FileChannel.open(file.resolveSibling("config.lock"),
                 StandardOpenOption.CREATE, StandardOpenOption.WRITE); var lock = channel.lock()) {

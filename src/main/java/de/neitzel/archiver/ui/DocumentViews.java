@@ -20,7 +20,6 @@ import java.util.function.Supplier;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.control.Alert;
-import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
@@ -46,6 +45,10 @@ final class DocumentViews {
     record Mail(Path path, MessageReader reader, MessageReader.Preview preview) implements Prepared {
         public String title() { return preview.headers().subject().isBlank() ? path.getFileName().toString() : preview.headers().subject(); }
         public View view(DocumentDetails details) { return mailView(this, details); }
+    }
+
+    static boolean supported(String extension) {
+        return ArchiveImages.supports(extension) || DocumentContent.supported(extension);
     }
 
     static Prepared prepare(LocalArchive archive, LocalArchive.Entry entry,
@@ -143,14 +146,15 @@ final class DocumentViews {
                 pane.setId("html-document");
                 pane.setMediaButtonVisible(false);
                 pane.display(loaded.preview());
-                var media = new Button();
+                var media = ArchiveIcons.MEDIA.button("Externe Medien laden");
                 media.setId("external-media-load");
-                media.textProperty().bind(javafx.beans.binding.Bindings.when(pane.externalImagesAllowedProperty())
+                media.accessibleTextProperty().bind(javafx.beans.binding.Bindings.when(pane.externalImagesAllowedProperty())
                         .then("Externe Medien erneut laden").otherwise("Externe Medien laden"));
                 media.disableProperty().bind(pane.loadingProperty().or(pane.externalImagesAvailableProperty().not()));
                 var hint = new javafx.scene.control.Tooltip();
                 hint.textProperty().bind(javafx.beans.binding.Bindings.when(pane.externalImagesAvailableProperty())
-                        .then("Lädt externe Bilder nur für diesen Tab. Dabei werden deren Server kontaktiert.")
+                        .then(javafx.beans.binding.Bindings.concat(media.accessibleTextProperty(),
+                                " · Kontaktiert die Bildserver für diesen Tab."))
                         .otherwise("Keine auflösbaren externen Bildadressen im Dokument gefunden."));
                 media.setTooltip(hint);
                 media.setOnAction(event -> pane.loadExternalImages());
@@ -171,8 +175,8 @@ final class DocumentViews {
         return new View(view, document.close());
     }
 
-    private static HBox controls(DocumentDetails details, Supplier<Window> owner) {
-        var external = new Button("Extern öffnen");
+    static HBox controls(DocumentDetails details, Supplier<Window> owner) {
+        var external = ArchiveIcons.EXTERNAL.button("Extern öffnen");
         external.setOnAction(event -> {
             try {
                 openExternally(details.archive().documentPath(details.entry()));

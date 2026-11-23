@@ -108,6 +108,10 @@ final class ArchiveWorkspace {
         manager.requestMainWindowClose();
     }
 
+    java.util.concurrent.CompletionStage<CloseResult> closeSession() {
+        return manager.requestManagerClose();
+    }
+
     void showView(String id) {
         standardViews.get(id).show().run();
     }

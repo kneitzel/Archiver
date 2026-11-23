@@ -82,6 +82,10 @@ final class DocumentIdentity {
     }
 
     static String digest(Path file) throws IOException {
+        return digest(file, () -> {}, new byte[8192]);
+    }
+
+    static String digest(Path file, Runnable checkpoint, byte[] bytes) throws IOException {
         MessageDigest sha;
         try {
             sha = MessageDigest.getInstance("SHA-256");
@@ -90,7 +94,10 @@ final class DocumentIdentity {
         }
         try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS);
                 var sink = new DigestOutputStream(java.io.OutputStream.nullOutputStream(), sha)) {
-            input.transferTo(sink);
+            for (int read; (read = input.read(bytes)) != -1;) {
+                sink.write(bytes, 0, read);
+                checkpoint.run();
+            }
         }
         return HexFormat.of().formatHex(sha.digest());
     }

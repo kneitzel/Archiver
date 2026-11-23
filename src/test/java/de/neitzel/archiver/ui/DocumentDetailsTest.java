@@ -81,7 +81,7 @@ class DocumentDetailsTest {
                                 "Existing tags should follow the input on the same row");
                     }
                     var add = details.lookupAll(".button").stream().filter(Button.class::isInstance)
-                            .map(Button.class::cast).filter(b -> b.getText().equals("+")).findFirst().orElseThrow();
+                            .map(Button.class::cast).filter(b -> "Tag hinzufügen".equals(b.getAccessibleText())).findFirst().orElseThrow();
                     input.setText("Per Button");
                     add.fire();
                     assertTrue(details.entry().tags().contains("Per Button"));
