@@ -146,6 +146,46 @@ class FolderViewControlsTest {
         }
     }
 
+    @Test void namedProfilesFollowOnlyTheirArchiveAndMigrateAssignedLayouts() throws Exception {
+        var firstRoot = Files.createDirectories(home.resolve("first/folder")).getParent();
+        var secondRoot = Files.createDirectories(home.resolve("second/folder")).getParent();
+        var firstLayout = new FolderLayout(List.of(), List.of(), 40, List.of());
+        var secondLayout = new FolderLayout(List.of(), List.of(), 80, List.of());
+        var userSettings = new UserSettings(home.resolve("config.json"));
+        var json = new com.google.gson.Gson();
+        userSettings.update(config -> {
+            config.add("folderViewProfiles", json.toJsonTree(java.util.Map.of(
+                    "Eigenes Profil", firstLayout, "Ohne Zuordnung", secondLayout)));
+            config.add("archiveFolderViews", json.toJsonTree(java.util.Map.of(firstRoot.toRealPath().toString(),
+                    java.util.Map.of("", java.util.Map.of("profile", "Eigenes Profil")))));
+            return true;
+        });
+        var settings = new FolderViewSettings(userSettings);
+        try (var first = new LocalArchive(firstRoot, false);
+             var second = new LocalArchive(secondRoot, false)) {
+            settings.initialize(first);
+            var firstFolder = new FolderViewSettings.FolderKey(first, "folder");
+            var secondFolder = new FolderViewSettings.FolderKey(second, "folder");
+            assertEquals(Set.of("Eigenes Profil"), settings.view(firstFolder).profiles().keySet());
+            assertEquals(firstLayout, settings.view(firstFolder).profileLayout());
+            assertTrue(settings.view(secondFolder).profiles().isEmpty());
+            settings.save(secondFolder, "Eigenes Profil", secondLayout);
+            assertEquals(firstLayout, settings.view(firstFolder).profileLayout());
+            assertEquals(secondLayout, settings.view(secondFolder).profileLayout());
+        }
+
+        var moved = Files.move(firstRoot, home.resolve("moved"));
+        var otherUser = new FolderViewSettings(new UserSettings(home.resolve("other-user/config.json")));
+        try (var archive = new LocalArchive(moved, true)) {
+            var folder = new FolderViewSettings.FolderKey(archive, "folder");
+            assertEquals(firstLayout, otherUser.view(folder).profileLayout());
+            assertThrows(java.io.IOException.class, () -> otherUser.save(folder, "Eigenes Profil", secondLayout));
+            otherUser.remember(folder, secondLayout);
+            assertEquals(secondLayout, otherUser.view(folder).localLayout());
+            assertEquals(firstLayout, otherUser.view(folder).profileLayout());
+        }
+    }
+
     private record Controls(FolderContents contents, DataGrid<?, ?> grid, ComboBox<String> profiles,
                             Button save, Button clear) {}
 

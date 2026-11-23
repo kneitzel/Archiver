@@ -1,5 +1,6 @@
 package de.neitzel.archiver.core;
 
+import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
@@ -23,6 +24,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 import lombok.Getter;
@@ -371,13 +373,68 @@ public final class LocalArchive implements AutoCloseable {
         return path;
     }
 
-    public void markMailFolder(Path path) throws IOException {
+    public JsonObject displayProfiles() throws IOException {
+        if (Files.notExists(database, LinkOption.NOFOLLOW_LINKS)) return null;
+        try (var db = ArchiveCatalog.open(database, true)) {
+            return ArchiveCatalog.displayProfiles(db);
+        } catch (SQLException | RuntimeException failure) {
+            throw new IOException("Anzeigeprofile konnten nicht gelesen werden.", failure);
+        }
+    }
+
+    public void updateDisplayProfiles(UnaryOperator<JsonObject> edit) throws IOException {
+        writable();
+        try (var db = ArchiveCatalog.open(database, false)) {
+            db.setAutoCommit(false);
+            var updated = edit.apply(ArchiveCatalog.displayProfiles(db));
+            if (updated != null) ArchiveCatalog.saveDisplayProfiles(db, updated);
+            db.commit();
+        } catch (SQLException | RuntimeException failure) {
+            throw new IOException("Anzeigeprofile konnten nicht gespeichert werden.", failure);
+        }
+    }
+
+    public Path mailAccountPath(String relative) throws IOException {
+        writable();
+        var destination = root;
+        for (String part : relative.strip().split("/", -1)) {
+            destination = Placement.file(root, destination, part);
+        }
+        return destination;
+    }
+
+    @FunctionalInterface
+    public interface MailFolderRegistration {
+        void commit() throws SQLException;
+    }
+
+    public synchronized void registerMailFolder(Path path, MailFolderRegistration registration)
+            throws IOException, SQLException {
         writable();
         var destination = mailDirectory(path);
-        var current = FolderRules.read(destination.directory());
-        if (!current.mail()) {
-            new FolderRules(true, current.description(), current.base(), current.add(), current.remove(), current.hiddenFiles())
-                    .write(destination.directory());
+        requireAllowed(destination, "eml");
+        var directory = destination.directory();
+        var config = directory.resolve(FolderRules.FILE_NAME);
+        var previous = FolderRules.readJson(config);
+        boolean existed = Files.exists(config, LinkOption.NOFOLLOW_LINKS);
+        boolean changed = !FolderRules.string(previous, "type", "general").equals("mail");
+        if (changed) {
+            var data = previous.deepCopy();
+            data.addProperty("type", "mail");
+            FolderRules.writeJson(directory, data);
+        }
+        try {
+            registration.commit();
+        } catch (SQLException | RuntimeException failure) {
+            if (changed) {
+                try {
+                    if (existed) FolderRules.writeJson(directory, previous);
+                    else Files.delete(config);
+                } catch (IOException rollback) {
+                    failure.addSuppressed(rollback);
+                }
+            }
+            throw failure;
         }
     }
 

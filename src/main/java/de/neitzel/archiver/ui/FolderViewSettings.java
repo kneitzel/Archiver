@@ -2,19 +2,22 @@ package de.neitzel.archiver.ui;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
+import de.neitzel.archiver.core.LocalArchive;
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Consumer;
 import javafx.beans.property.ReadOnlyLongProperty;
 import javafx.beans.property.ReadOnlyLongWrapper;
 
 final class FolderViewSettings {
-    private static final String PROFILES = "folderViewProfiles";
-    private static final String ARCHIVES = "archiveFolderViews";
+    private static final String LEGACY_PROFILES = "folderViewProfiles";
+    private static final String LOCAL_VIEWS = "archiveFolderViews";
+    private static final String PROFILES = "profiles";
+    private static final String ASSIGNMENTS = "assignments";
     private static final Gson JSON = new Gson();
 
-    record FolderKey(Path archive, String path) {
+    record FolderKey(LocalArchive archive, String path) {
         FolderKey parent() {
             int slash = path.lastIndexOf('/');
             return path.isEmpty() ? null : new FolderKey(archive, slash < 0 ? "" : path.substring(0, slash));
@@ -38,80 +41,125 @@ final class FolderViewSettings {
         return revision.getReadOnlyProperty();
     }
 
+    void initialize(LocalArchive archive) throws IOException {
+        if (archive.isReadOnly() || archive.displayProfiles() != null) return;
+        JsonObject legacy;
+        try {
+            legacy = legacyProfiles(archive, settings.read());
+        } catch (RuntimeException invalid) {
+            throw new IOException("Ungültige Ordneransichten in der Benutzerkonfiguration.", invalid);
+        }
+        if (!object(legacy, ASSIGNMENTS).isEmpty()) {
+            archive.updateDisplayProfiles(current -> current == null ? legacy : null);
+        }
+    }
+
     View view(FolderKey key) throws IOException {
         try {
-            var configuration = settings.read();
+            var local = settings.read();
+            var configuration = key.archive().displayProfiles();
+            if (configuration == null) configuration = legacyProfiles(key.archive(), local);
             var profiles = new LinkedHashMap<String, FolderLayout>();
             object(configuration, PROFILES).entrySet().forEach(entry ->
                     profiles.put(entry.getKey(), JSON.fromJson(entry.getValue(), FolderLayout.class)));
-            var local = layout(folder(configuration, key), "layout");
+            var localLayout = JSON.fromJson(object(localFolders(local, key.archive()), key.path()).get("layout"), FolderLayout.class);
+            var assignments = object(configuration, ASSIGNMENTS);
             for (var ancestor = key; ancestor != null; ancestor = ancestor.parent()) {
-                var entry = folder(configuration, ancestor);
-                if (!entry.has("profile")) continue;
-                String name = entry.get("profile").getAsString();
-                if (profiles.containsKey(name)) return new View(profiles, name, local);
+                if (!assignments.has(ancestor.path())) continue;
+                String name = assignments.get(ancestor.path()).getAsString();
+                if (profiles.containsKey(name)) return new View(profiles, name, localLayout);
             }
-            return new View(profiles, "", local);
+            return new View(profiles, "", localLayout);
         } catch (RuntimeException invalid) {
-            throw new IOException("Ungültige Ordneransichten in der Benutzerkonfiguration.", invalid);
+            throw new IOException("Ungültige Ordneransichten.", invalid);
         }
     }
 
     void select(FolderKey key, String profile) throws IOException {
-        change(configuration -> updateFolder(configuration, key, entry -> {
-            if (profile.isEmpty()) entry.remove("profile");
-            else entry.addProperty("profile", profile);
-        }));
+        changeProfiles(key, configuration -> assign(configuration, key.path(), profile));
+        changed();
     }
 
     void remember(FolderKey key, FolderLayout layout) throws IOException {
-        change(configuration -> updateFolder(configuration, key, entry -> {
-            if (layout == null) entry.remove("layout");
-            else entry.add("layout", JSON.toJsonTree(layout));
-        }));
+        rememberLayout(key, layout);
+        changed();
     }
 
     void save(FolderKey key, String profile, FolderLayout layout) throws IOException {
-        change(configuration -> {
+        changeProfiles(key, configuration -> {
             var profiles = object(configuration, PROFILES);
             profiles.add(profile, JSON.toJsonTree(layout));
             configuration.add(PROFILES, profiles);
-            updateFolder(configuration, key, entry -> {
-                entry.addProperty("profile", profile);
-                entry.remove("layout");
-            });
+            assign(configuration, key.path(), profile);
+        });
+        try {
+            rememberLayout(key, null);
+        } finally {
+            changed();
+        }
+    }
+
+    private void changeProfiles(FolderKey key, Consumer<JsonObject> edit) throws IOException {
+        initialize(key.archive());
+        key.archive().updateDisplayProfiles(current -> {
+            var configuration = current == null ? new JsonObject() : current;
+            edit.accept(configuration);
+            return configuration;
         });
     }
 
-    private void change(java.util.function.Consumer<JsonObject> edit) throws IOException {
+    private static void assign(JsonObject configuration, String path, String profile) {
+        var assignments = object(configuration, ASSIGNMENTS);
+        if (profile.isEmpty()) assignments.remove(path);
+        else assignments.addProperty(path, profile);
+        configuration.add(ASSIGNMENTS, assignments);
+    }
+
+    private void rememberLayout(FolderKey key, FolderLayout layout) throws IOException {
         settings.update(configuration -> {
-            edit.accept(configuration);
+            var archives = object(configuration, LOCAL_VIEWS);
+            var archive = key.archive().getRoot().toString();
+            var folders = object(archives, archive);
+            var entry = object(folders, key.path());
+            if (layout == null && entry.remove("layout") == null) return false;
+            if (layout != null) entry.add("layout", JSON.toJsonTree(layout));
+            if (entry.isEmpty()) folders.remove(key.path());
+            else folders.add(key.path(), entry);
+            if (folders.isEmpty()) archives.remove(archive);
+            else archives.add(archive, folders);
+            configuration.add(LOCAL_VIEWS, archives);
             return true;
         });
+    }
+
+    private void changed() {
         revision.set(revision.get() + 1);
     }
 
-    private static void updateFolder(JsonObject configuration, FolderKey key, java.util.function.Consumer<JsonObject> edit) {
-        var archives = object(configuration, ARCHIVES);
-        var folders = object(archives, key.archive().toString());
-        var entry = object(folders, key.path());
-        edit.accept(entry);
-        if (entry.isEmpty()) folders.remove(key.path());
-        else folders.add(key.path(), entry);
-        if (folders.isEmpty()) archives.remove(key.archive().toString());
-        else archives.add(key.archive().toString(), folders);
-        configuration.add(ARCHIVES, archives);
+    private static JsonObject legacyProfiles(LocalArchive archive, JsonObject local) {
+        var profiles = new JsonObject();
+        var assignments = new JsonObject();
+        var global = object(local, LEGACY_PROFILES);
+        localFolders(local, archive).entrySet().forEach(folder -> {
+            var entry = folder.getValue().getAsJsonObject();
+            if (!entry.has("profile")) return;
+            var name = entry.get("profile").getAsString();
+            if (global.has(name)) {
+                profiles.add(name, global.get(name).deepCopy());
+                assignments.addProperty(folder.getKey(), name);
+            }
+        });
+        var configuration = new JsonObject();
+        configuration.add(PROFILES, profiles);
+        configuration.add(ASSIGNMENTS, assignments);
+        return configuration;
     }
 
-    private static JsonObject folder(JsonObject configuration, FolderKey key) {
-        return object(object(object(configuration, ARCHIVES), key.archive().toString()), key.path());
+    private static JsonObject localFolders(JsonObject configuration, LocalArchive archive) {
+        return object(object(configuration, LOCAL_VIEWS), archive.getRoot().toString());
     }
 
     private static JsonObject object(JsonObject object, String key) {
         return object.has(key) ? object.getAsJsonObject(key) : new JsonObject();
-    }
-
-    private static FolderLayout layout(JsonObject object, String key) {
-        return JSON.fromJson(object.get(key), FolderLayout.class);
     }
 }

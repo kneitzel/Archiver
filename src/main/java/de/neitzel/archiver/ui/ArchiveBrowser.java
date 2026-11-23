@@ -1,7 +1,6 @@
 package de.neitzel.archiver.ui;
 
 import de.neitzel.archiver.archive.MailAccounts;
-import de.neitzel.archiver.archive.MailAccounts.LegacyCandidate;
 import de.neitzel.archiver.core.FolderRules;
 import de.neitzel.archiver.core.LocalArchive;
 import de.neitzel.archiver.core.LocalArchive.Entry;
@@ -16,7 +15,6 @@ import de.neitzel.fx.docking.DockableId;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.sql.SQLException;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
@@ -57,7 +55,6 @@ import javafx.scene.Scene;
 import javafx.scene.image.Image;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
-import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ChoiceBox;
@@ -90,9 +87,6 @@ public final class ArchiveBrowser extends Application {
     private static final String DOCUMENTS = "messages";
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
             .withZone(ZoneId.systemDefault());
-    private record Scan(Snapshot snapshot, MailAccounts mail, List<LegacyCandidate> legacy, String warning) {}
-
-    private record LegacyResult(Snapshot snapshot, List<String> failures) {}
 
     private TreeView<Folder> folders;
     private final SimpleBooleanProperty archiveVisible = new SimpleBooleanProperty();
@@ -134,7 +128,6 @@ public final class ArchiveBrowser extends Application {
     private final ObjectProperty<Snapshot> catalogSnapshot = new SimpleObjectProperty<>();
     private MailAccounts mailAccounts;
     private boolean catalogRefreshFailed;
-    private final Set<LegacyCandidate> postponed = new HashSet<>();
 
     public ArchiveBrowser() {
         this(new java.util.LinkedHashSet<>(), MailLanguage.SETTINGS, new FolderViewSettings(MailLanguage.SETTINGS));
@@ -405,6 +398,7 @@ public final class ArchiveBrowser extends Application {
                 IOException settingsFailure = null;
                 try {
                     settings.rememberArchive(opened.getRoot(), opened.isReadOnly());
+                    folderViewSettings.initialize(opened);
                 } catch (IOException failure) {
                     settingsFailure = failure;
                 }
@@ -422,7 +416,6 @@ public final class ArchiveBrowser extends Application {
             catalogSnapshot.set(null);
             mailAccounts = null;
             catalogRefreshFailed = false;
-            postponed.clear();
             canWrite.set(false);
             initialScan.set(true);
             folderListings.put("", opened.root());
@@ -434,7 +427,7 @@ public final class ArchiveBrowser extends Application {
             initialContents.open(opened.root().folder());
             overview.setTitle("Archiv");
             if (opened.settingsFailure() != null) {
-                error("Archivhistorie konnte nicht gespeichert werden", opened.settingsFailure().getMessage());
+                error("Archiveinstellungen konnten nicht übernommen werden", opened.settingsFailure().getMessage());
             }
             Runnable finished = () -> {
                 if (incoming != null) {
@@ -484,91 +477,21 @@ public final class ArchiveBrowser extends Application {
         browsingDuringScan.set(true);
         var priority = scanPriority;
         var source = archive;
-        var mail = mailAccounts;
         runWithProgress(rebuild ? "Volltextindex wird neu aufgebaut …" : "Archiv im Hintergrund einlesen …",
-                progress -> scan(source, mail, rebuild, progress, priority), scanned -> {
+                progress -> source.refresh(rebuild, progress, priority::checkpoint), scanned -> {
                     browsingDuringScan.set(false);
                     catalogRefreshFailed = false;
                     initialScan.set(false);
                     folderListings.clear();
                     canWrite.set(!source.isReadOnly());
-                    showScan(scanned, finished);
+                    show(scanned);
+                    finished.run();
                 }, failure -> {
                     browsingDuringScan.set(false);
                     catalogRefreshFailed = true;
                     status.set("Aktualisierung fehlgeschlagen");
                     error("Archiv konnte nicht aktualisiert werden", failure.getMessage());
                 });
-    }
-
-    private static Scan scan(LocalArchive archive, MailAccounts mail, boolean rebuild, Consumer<String> progress,
-                             ScanPriority priority) throws IOException, SQLException {
-        var snapshot = archive.refresh(rebuild, progress, priority::checkpoint);
-        priority.checkpoint();
-        if (archive.isReadOnly()) {
-            return new Scan(snapshot, null, List.of(), "");
-        }
-        try {
-            progress.accept("Lokale Mail-Altarchive prüfen …");
-            var service = mail == null ? new MailAccounts(archive) : mail;
-            return new Scan(snapshot, service, service.detectLegacy(snapshot), "");
-        } catch (IOException | SQLException failure) {
-            return new Scan(snapshot, mail, List.of(), java.util.Objects.toString(failure.getMessage(), "Unbekannter Fehler."));
-        }
-    }
-
-    private void showScan(Scan scanned, Runnable finished) {
-        mailAccounts = scanned.mail();
-        show(scanned.snapshot());
-        if (!scanned.warning().isEmpty()) {
-            error("Mail-Altarchive konnten nicht geprüft werden", scanned.warning());
-        }
-        var accepted = new ArrayList<LegacyCandidate>();
-        var root = archive.getRoot();
-        for (var candidate : scanned.legacy()) {
-            if (postponed.contains(candidate)) {
-                continue;
-            }
-            var adopt = new ButtonType("Übernehmen", ButtonBar.ButtonData.OK_DONE);
-            var later = new ButtonType("Später", ButtonBar.ButtonData.CANCEL_CLOSE);
-            String description = "Mailordner: " + root.relativize(candidate.emlRoot())
-                    + "\nKonfiguration: " + root.relativize(candidate.source())
-                    + "\nDer Serverabgleich bleibt deaktiviert.";
-            if (candidate.sourceAccount() == null) {
-                description += "\nNach der Neuindizierung kann Archiver den separaten Altindex entfernen.";
-            }
-            var prompt = new Alert(Alert.AlertType.CONFIRMATION, description, adopt, later);
-            prompt.initOwner(stage);
-            prompt.setTitle("Mail-Altarchiv erkannt");
-            prompt.setHeaderText("Mailkonto „" + candidate.name() + "“ übernehmen?");
-            if (prompt.showAndWait().orElse(later) == adopt) {
-                accepted.add(candidate);
-            } else {
-                postponed.add(candidate);
-            }
-        }
-        if (accepted.isEmpty()) {
-            finished.run();
-            return;
-        }
-        run("Mailkonten werden übernommen …", () -> {
-            var updated = scanned.snapshot();
-            var failures = new ArrayList<String>();
-            for (var candidate : accepted) {
-                try {
-                    updated = scanned.mail().importLegacy(candidate).snapshot();
-                } catch (IOException | SQLException failure) {
-                    failures.add(root.relativize(candidate.emlRoot()) + " · " + failure.getMessage());
-                }
-            }
-            return new LegacyResult(updated, failures);
-        }, result -> {
-            show(result.snapshot());
-            if (!result.failures().isEmpty()) {
-                error("Mailkonto konnte nicht vollständig übernommen werden", String.join("\n", result.failures()));
-            }
-            finished.run();
-        });
     }
 
     private void chooseImport(boolean singleFile) {
@@ -1345,7 +1268,6 @@ public final class ArchiveBrowser extends Application {
         archive = null;
         catalogSnapshot.set(null);
         mailAccounts = null;
-        postponed.clear();
         hiddenEntries = Set.of();
         canWrite.set(false);
         folders.setRoot(null);

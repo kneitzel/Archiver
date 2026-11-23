@@ -186,7 +186,7 @@ public final class FolderContents extends VBox implements AutoCloseable {
     }
 
     private void showFolderView() {
-        if (viewControls != null && archive != null) viewControls.show(archive.getRoot(), folder);
+        if (viewControls != null && archive != null) viewControls.show(archive, folder);
     }
 
     void showFind() {

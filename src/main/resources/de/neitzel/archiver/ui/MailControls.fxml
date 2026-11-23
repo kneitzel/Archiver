@@ -12,6 +12,7 @@
             <DirectBinding control="accounts" property="disable" path="busy" direction="view"/>
             <DirectBinding control="details" property="text" path="details" direction="view"/>
             <DirectBinding control="status" property="text" path="status" direction="view"/>
+            <CommandBinding control="create" path="create"/>
             <CommandBinding control="configure" path="configure"/>
             <CommandBinding control="activate" path="activate"/>
             <CommandBinding control="fetch" path="fetch"/>
@@ -23,10 +24,11 @@
         </BindingList>
     </fx:define>
     <ListView fx:id="accounts" VBox.vgrow="ALWAYS">
-        <placeholder><Label text="Keine Mailkonten übernommen."/></placeholder>
+        <placeholder><Label text="Keine Mailkonten vorhanden."/></placeholder>
     </ListView>
     <Label fx:id="details" wrapText="true"/>
     <HBox spacing="8">
+        <Button fx:id="create" text="Neues Mailkonto …"/>
         <Button fx:id="configure"/>
         <Button fx:id="activate" text="Mailabgleich aktivieren"/>
     </HBox>

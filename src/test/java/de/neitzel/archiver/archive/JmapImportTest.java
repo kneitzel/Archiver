@@ -151,7 +151,7 @@ class JmapImportTest {
             archive.refresh();
             var coordinator = new MailAccounts(archive, (index, source, password, progress, mode, permission) ->
                     MailAccounts.TransportResult.jmap(new JmapImport().run(index, source, client, progress, mode, permission)));
-            var account = coordinator.importFolder(raw, "", "Konto").account();
+            var account = coordinator.create("Konto", "Konto");
             coordinator.configure(account, profile(7, List.of()));
             coordinator.enable(account);
             assertThrows(IOException.class, () -> coordinator.delete(account, "secret", ignored -> {}));

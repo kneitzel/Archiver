@@ -26,7 +26,6 @@
         <neitzellib.version>1.0.6-SNAPSHOT</neitzellib.version>
         <pdfbox.version>3.0.8</pdfbox.version>
         <slf4j.version>2.0.20</slf4j.version>
-        <snakeyaml.version>2.7</snakeyaml.version>
         <sqlite-jdbc.version>3.54.1.0</sqlite-jdbc.version>
 
         <!-- Plugin versions -->
@@ -80,11 +79,6 @@
             <groupId>org.jsoup</groupId>
             <artifactId>jsoup</artifactId>
             <version>${jsoup.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>org.yaml</groupId>
-            <artifactId>snakeyaml</artifactId>
-            <version>${snakeyaml.version}</version>
         </dependency>
         <dependency>
             <groupId>org.apache.pdfbox</groupId>

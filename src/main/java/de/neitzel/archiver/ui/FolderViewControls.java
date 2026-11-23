@@ -1,10 +1,10 @@
 package de.neitzel.archiver.ui;
 
+import de.neitzel.archiver.core.LocalArchive;
 import de.neitzel.fx.view.Command;
 import de.neitzel.fx.view.CommandBindings;
 import de.neitzel.fx.view.DataGrid;
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletionStage;
@@ -56,7 +56,8 @@ final class FolderViewControls implements AutoCloseable {
             }
         });
         profiles.setOnAction(event -> select());
-        profiles.disableProperty().bind(ready.not());
+        profiles.disableProperty().bind(Bindings.createBooleanBinding(
+                () -> !ready.get() || key.archive().isReadOnly(), ready, view));
         var canSave = Bindings.createBooleanBinding(this::canSave, ready, profiles.getEditor().textProperty(),
                 view, displayed);
         saveRegistration = CommandBindings.bind(save,
@@ -69,7 +70,7 @@ final class FolderViewControls implements AutoCloseable {
         grid.columnVisibilityRevisionProperty().addListener(layoutChanged);
     }
 
-    void show(Path archive, String folder) {
+    void show(LocalArchive archive, String folder) {
         var next = new FolderViewSettings.FolderKey(archive, folder);
         if (next.equals(key)) return;
         key = next;
@@ -78,7 +79,7 @@ final class FolderViewControls implements AutoCloseable {
     }
 
     private void select() {
-        if (updatingCombo || !ready.get()) return;
+        if (updatingCombo || !ready.get() || key.archive().isReadOnly()) return;
         String choice = profiles.getValue();
         if (choice != null && (choice.isEmpty() || view.get().profiles().containsKey(choice))) {
             edit(() -> settings.select(key, choice));
@@ -91,7 +92,7 @@ final class FolderViewControls implements AutoCloseable {
 
     private boolean canSave() {
         String name = name();
-        if (!ready.get() || name.isEmpty()) return false;
+        if (!ready.get() || key.archive().isReadOnly() || name.isEmpty()) return false;
         var current = view.get();
         var saved = current.profiles().get(name);
         return saved == null || current.localLayout() != null && !displayed.get().equals(saved);
