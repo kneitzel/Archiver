@@ -107,7 +107,7 @@ public final class ImportForm implements HasViewModel {
         }
 
         void failImport(PendingImport request, Throwable failure) {
-            manualName.set(request.name());
+            if (request != null) manualName.set(request.name());
             updatePreview(message(failure));
             finishImport();
         }
