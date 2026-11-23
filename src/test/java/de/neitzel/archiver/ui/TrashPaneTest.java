@@ -1,10 +1,15 @@
 package de.neitzel.archiver.ui;
 
+import com.sun.javafx.application.ParametersImpl;
 import de.neitzel.archiver.core.LocalArchive;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.scene.Scene;
 import javafx.scene.control.*;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.stage.Stage;
+import javafx.stage.Window;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.*;
@@ -54,8 +59,155 @@ class TrashPaneTest {
                 busy.set(true); assertTrue(restore.isDisable()); assertTrue(delete.isDisabled()); assertTrue(empty.isDisabled());
                 busy.set(false); pane.update(snapshot, false);
                 assertTrue(restore.isDisable()); assertTrue(delete.isDisabled()); assertTrue(empty.isDisabled());
+                pane.close();
             });
         }
+    }
+
+    @Test void deleteCommandSharesItsGuardAndSelectionAndDetachesWithTheView() throws Exception {
+        var first = new LocalArchive.TrashItem("a", "A.md", "trash/a", java.time.Instant.EPOCH, false, "TRASHED", "");
+        var second = new LocalArchive.TrashItem("b", "B.md", "trash/b", java.time.Instant.EPOCH, false, "PURGING", "");
+        var snapshot = new LocalArchive.Snapshot(List.of(), List.of(), 0, List.of(), Set.of(),
+                List.of(), List.of(first, second));
+        fx(() -> {
+            var busy = new SimpleBooleanProperty();
+            var deletions = new ArrayList<List<LocalArchive.TrashItem>>();
+            var restores = new AtomicInteger();
+            try (var pane = new TrashPane(busy, new TrashPane.Actions() {
+                public void open(LocalArchive.Entry entry) {}
+                public void restore(List<LocalArchive.TrashItem> items) { restores.incrementAndGet(); }
+                public void delete(List<LocalArchive.TrashItem> items) { deletions.add(items); }
+                public void empty() {}
+            })) {
+                new Scene(pane, 900, 600);
+                pane.applyCss();
+                pane.layout();
+                pane.update(snapshot, true);
+                @SuppressWarnings("unchecked")
+                var table = (TableView<LocalArchive.TrashItem>) pane.lookup("#trash-items");
+                var button = (Button) pane.lookup("#trash-delete");
+                var empty = (Button) pane.lookup("#trash-empty");
+                var selection = table.getSelectionModel();
+                selection.selectIndices(0, 1);
+
+                var retired = pane.itemContextMenu(first).getItems().get(3);
+                var menu = pane.itemContextMenu(first);
+                var restore = menu.getItems().get(1);
+                var delete = menu.getItems().get(3);
+                assertTrue(restore.isDisable());
+                restore.fire();
+                assertEquals(0, restores.get());
+                assertNull(retired.getOnAction());
+                retired.fire();
+                assertTrue(deletions.isEmpty());
+
+                Runnable allTriggers = () -> {
+                    button.fire();
+                    delete.fire();
+                    table.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.DELETE,
+                            false, false, false, false));
+                };
+                busy.set(true);
+                allTriggers.run();
+                busy.set(false);
+                pane.update(snapshot, false);
+                allTriggers.run();
+                pane.update(snapshot, true);
+                selection.clearSelection();
+                assertTrue(button.isDisabled());
+                assertTrue(delete.isDisable());
+                assertFalse(empty.isDisabled(), "Empty trash requires entries, regardless of selection");
+                allTriggers.run();
+                assertTrue(deletions.isEmpty());
+
+                selection.selectIndices(0, 1);
+                allTriggers.run();
+                selection.clearSelection();
+                assertEquals(List.of(List.of(first, second), List.of(first, second), List.of(first, second)), deletions);
+                assertThrows(UnsupportedOperationException.class, () -> deletions.getFirst().clear());
+
+                pane.close();
+                assertNull(button.getOnAction());
+                assertNull(delete.getOnAction());
+                assertNull(table.getOnKeyPressed());
+                assertNull(table.getOnContextMenuRequested());
+                allTriggers.run();
+                assertEquals(3, deletions.size());
+            }
+        });
+    }
+
+    @Test void cancellingTheConfirmationKeepsTheEntryAndClosingTheDockDetachesItsCommands() throws Exception {
+        var archiveRoot = Files.createDirectory(root.resolve("Archiv")).toRealPath();
+        Files.writeString(archiveRoot.resolve("A.md"), "Inhalt");
+        final LocalArchive.TrashItem item;
+        try (var archive = new LocalArchive(archiveRoot, false)) {
+            archive.refresh();
+            item = archive.deletePaths(List.of("A.md")).trashItems().getFirst();
+        }
+
+        var stageRef = new AtomicReference<Stage>();
+        var browser = new ArchiveBrowser();
+        var settingsField = ArchiveBrowser.class.getDeclaredField("settings");
+        settingsField.setAccessible(true);
+        settingsField.set(browser, new UserSettings(root.resolve("settings.json")));
+        fx(() -> {
+            ParametersImpl.registerParameters(browser, new ParametersImpl(List.of(archiveRoot.toString())));
+            var stage = new Stage();
+            stageRef.set(stage);
+            browser.start(stage);
+        });
+        try {
+            var stage = stageRef.get();
+            await(() -> stage.getScene().lookup("#trash-button") instanceof Button button
+                    && !button.isDisabled() && "1".equals(button.getText()));
+            fx(() -> ((Button) stage.getScene().lookup("#trash-button")).fire());
+            await(() -> stage.getScene().lookup("#archive-trash") instanceof TrashPane);
+            var commandButton = new AtomicReference<Button>();
+            fx(() -> {
+                var delete = (Button) stage.getScene().lookup("#trash-delete");
+                commandButton.set(delete);
+                assertFalse(delete.isDisabled());
+                var confirmations = new AtomicInteger();
+                Platform.runLater(() -> {
+                    Window.getWindows().stream().filter(window -> window.isShowing() && window != stage)
+                            .map(window -> window.getScene().getRoot())
+                            .filter(DialogPane.class::isInstance)
+                            .map(DialogPane.class::cast)
+                            .filter(dialog -> dialog.getHeaderText().contains("endgültig löschen"))
+                            .findFirst().ifPresent(dialog -> {
+                                confirmations.incrementAndGet();
+                                ((Button) dialog.lookupButton(ButtonType.CANCEL)).fire();
+                            });
+                    if (confirmations.get() == 0) {
+                        Window.getWindows().stream().filter(window -> window != stage).toList().forEach(Window::hide);
+                    }
+                });
+                delete.fire();
+                assertEquals(1, confirmations.get());
+                assertTrue(Files.exists(archiveRoot.resolve(item.storagePath())));
+                ((MenuBar) stage.getScene().lookup(".menu-bar")).getMenus().getFirst().getItems().stream()
+                        .filter(menu -> "Archiv schließen".equals(menu.getText())).findFirst().orElseThrow().fire();
+            });
+            await(() -> commandButton.get().getOnAction() == null
+                    && stage.getScene().lookup("#archive-trash") == null);
+        } finally {
+            fx(() -> {
+                browser.stop();
+                stageRef.get().hide();
+            });
+        }
+    }
+
+    private static void await(java.util.function.BooleanSupplier condition) throws Exception {
+        var matched = new AtomicBoolean();
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < until) {
+            fx(() -> matched.set(condition.getAsBoolean()));
+            if (matched.get()) return;
+            Thread.sleep(15);
+        }
+        fail("Papierkorb hat den erwarteten Zustand nicht erreicht.");
     }
 
     @Test void searchCanIncludeDeletedFilesWithTheirOriginalLocationAndMutationActionsDisabled() throws Exception {

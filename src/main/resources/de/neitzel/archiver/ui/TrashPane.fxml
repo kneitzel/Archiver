@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import de.neitzel.fx.view.BindingList?>
+<?import de.neitzel.fx.view.CommandBinding?>
+<?import de.neitzel.fx.view.DirectBinding?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.SplitPane?>
+<?import javafx.scene.control.TableView?>
+<?import javafx.scene.control.ToolBar?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+
+<VBox xmlns:fx="http://javafx.com/fxml/1" fx:controller="de.neitzel.archiver.ui.TrashPane$Controller" spacing="8">
+    <padding>
+        <Insets top="12" right="12" bottom="12" left="12"/>
+    </padding>
+    <fx:define>
+        <BindingList>
+            <DirectBinding control="summary" property="text" path="summary" direction="view"/>
+            <CommandBinding control="delete" path="deleteSelection"/>
+            <CommandBinding control="empty" path="emptyTrash"/>
+        </BindingList>
+    </fx:define>
+    <Label text="Papierkorb"/>
+    <ToolBar>
+        <items>
+            <Button fx:id="delete" id="trash-delete"/>
+            <Region minWidth="0" HBox.hgrow="ALWAYS"/>
+            <Button fx:id="empty" id="trash-empty"/>
+        </items>
+    </ToolBar>
+    <Label fx:id="summary"/>
+    <SplitPane orientation="VERTICAL" dividerPositions="0.6" VBox.vgrow="ALWAYS">
+        <items>
+            <TableView fx:id="items" id="trash-items">
+                <placeholder><Label text="Der Papierkorb ist leer."/></placeholder>
+            </TableView>
+            <TableView fx:id="files" id="trash-files">
+                <placeholder>
+                    <Label fx:id="filePlaceholder"
+                           text="Einen Papierkorbeintrag auswählen, um dessen Dateien anzuzeigen."/>
+                </placeholder>
+            </TableView>
+        </items>
+    </SplitPane>
+</VBox>
