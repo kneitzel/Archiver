@@ -861,7 +861,12 @@ public final class ArchiveBrowser extends Application {
             });
             trashTab = new Dockable(new DockableId("archive-trash"), trashPane);
             trashTab.setTitle("Papierkorb");
-            trashTab.setOnClosed(() -> { trashTab = null; trashPane = null; });
+            var pane = trashPane;
+            trashTab.setOnClosed(() -> {
+                pane.close();
+                trashTab = null;
+                trashPane = null;
+            });
         }
         trashPane.update(snapshot, !archive.isReadOnly());
         if (!workspace.activate(trashTab.getId().value())) workspace.show(trashTab, DOCUMENTS);
