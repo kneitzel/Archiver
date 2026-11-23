@@ -1,5 +1,7 @@
 package de.neitzel.archiver.ui;
 
+import de.neitzel.fx.view.Command;
+import de.neitzel.fx.view.CommandBindings;
 import de.neitzel.fx.view.DataGrid;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -8,12 +10,14 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Consumer;
 import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
+import javafx.beans.binding.BooleanBinding;
+import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.value.ChangeListener;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.ListCell;
-import javafx.scene.control.Separator;
-import javafx.scene.control.ToolBar;
 import javafx.scene.control.Tooltip;
 
 final class FolderViewControls implements AutoCloseable {
@@ -21,31 +25,29 @@ final class FolderViewControls implements AutoCloseable {
     private final FolderViewSettings settings;
     private final Consumer<Throwable> failure;
     private final FolderLayout defaults;
-    private final ComboBox<String> profiles = new ComboBox<>();
-    private final Button save = ArchiveIcons.SAVE.button("Anzeigeprofil speichern");
-    private final Button clear = ArchiveIcons.CLEAR.button("Lokale Anzeigeänderungen zurücksetzen");
+    private final ComboBox<String> profiles;
+    private final CommandBindings.Registration saveRegistration;
+    private final CommandBindings.Registration clearRegistration;
+    private final ChangeListener<Number> layoutChanged = (property, before, after) -> remember();
+    private final ObjectProperty<FolderViewSettings.View> view = new SimpleObjectProperty<>();
+    private final ObjectProperty<FolderLayout> displayed = new SimpleObjectProperty<>();
+    private final ObjectProperty<FolderLayout> restoring = new SimpleObjectProperty<>();
+    private final BooleanBinding ready = view.isNotNull().and(restoring.isNull());
     private final ChangeListener<Number> settingsChanged = (observable, before, after) -> scheduleSync();
     private FolderViewSettings.FolderKey key;
-    private FolderViewSettings.View view;
-    private FolderLayout displayed;
-    private FolderLayout restoring;
     private boolean syncQueued;
     private boolean updatingCombo;
     private boolean closed;
     private long restoreSequence;
 
-    FolderViewControls(DataGrid<?, ?> grid, FolderViewSettings settings, ToolBar toolbar,
-                       Consumer<Throwable> failure) {
+    FolderViewControls(DataGrid<?, ?> grid, FolderViewSettings settings, ComboBox<String> profiles,
+                       Button save, Button clear, Consumer<Throwable> failure) {
         this.grid = grid;
         this.settings = settings;
         this.failure = failure;
-        displayed = defaults = FolderLayout.capture(grid);
-
-        profiles.setId("folder-view-profile");
-        profiles.setEditable(true);
-        profiles.setPrefWidth(178);
-        profiles.setPromptText("Anzeigeprofil");
-        profiles.setAccessibleText("Anzeigeprofil auswählen oder einen Namen eingeben");
+        this.profiles = profiles;
+        defaults = FolderLayout.capture(grid);
+        displayed.set(defaults);
         profiles.setTooltip(new Tooltip("Anzeigeprofil auswählen oder einen Namen eingeben"));
         profiles.setCellFactory(list -> new ListCell<>() {
             @Override protected void updateItem(String name, boolean empty) {
@@ -54,31 +56,31 @@ final class FolderViewControls implements AutoCloseable {
             }
         });
         profiles.setOnAction(event -> select());
-        profiles.getEditor().textProperty().addListener((observable, before, after) -> updateButtons());
-        save.setId("save-folder-view-profile");
-        save.setOnAction(event -> edit(() -> settings.save(key, name(), displayed)));
-        clear.setId("clear-folder-view-layout");
-        clear.setOnAction(event -> edit(() -> settings.remember(key, null)));
-        toolbar.getItems().addAll(new Separator(), profiles, save, clear);
-        updateButtons();
+        profiles.disableProperty().bind(ready.not());
+        var canSave = Bindings.createBooleanBinding(this::canSave, ready, profiles.getEditor().textProperty(),
+                view, displayed);
+        saveRegistration = CommandBindings.bind(save,
+                new Command(canSave, () -> edit(() -> settings.save(key, name(), displayed.get()))));
+        var canClear = Bindings.createBooleanBinding(() -> ready.get() && view.get().localLayout() != null, ready, view);
+        clearRegistration = CommandBindings.bind(clear, new Command(canClear, () -> edit(() -> settings.remember(key, null))));
 
         settings.revisionProperty().addListener(settingsChanged);
-        grid.committedRevisionProperty().addListener((observable, before, after) -> remember());
-        grid.columnVisibilityRevisionProperty().addListener((observable, before, after) -> remember());
+        grid.committedRevisionProperty().addListener(layoutChanged);
+        grid.columnVisibilityRevisionProperty().addListener(layoutChanged);
     }
 
     void show(Path archive, String folder) {
         var next = new FolderViewSettings.FolderKey(archive, folder);
         if (next.equals(key)) return;
         key = next;
-        view = null;
+        view.set(null);
         sync();
     }
 
     private void select() {
-        if (updatingCombo || key == null || view == null) return;
+        if (updatingCombo || !ready.get()) return;
         String choice = profiles.getValue();
-        if (choice != null && (choice.isEmpty() || view.profiles().containsKey(choice))) {
+        if (choice != null && (choice.isEmpty() || view.get().profiles().containsKey(choice))) {
             edit(() -> settings.select(key, choice));
         }
     }
@@ -87,17 +89,12 @@ final class FolderViewControls implements AutoCloseable {
         return profiles.getEditor().getText().strip();
     }
 
-    private void updateButtons() {
-        boolean ready = key != null && view != null && restoring == null;
-        profiles.setDisable(!ready);
-        clear.setDisable(!ready || view.localLayout() == null);
-        var name = name();
-        save.setDisable(!ready || name.isEmpty() || !canSave(name));
-    }
-
-    private boolean canSave(String name) {
-        var saved = view.profiles().get(name);
-        return saved == null || view.localLayout() != null && !displayed.equals(saved);
+    private boolean canSave() {
+        String name = name();
+        if (!ready.get() || name.isEmpty()) return false;
+        var current = view.get();
+        var saved = current.profiles().get(name);
+        return saved == null || current.localLayout() != null && !displayed.get().equals(saved);
     }
 
     private void scheduleSync() {
@@ -111,9 +108,9 @@ final class FolderViewControls implements AutoCloseable {
 
     private void sync() {
         try {
-            var previous = view;
+            var previous = view.get();
             var current = settings.view(key);
-            view = current;
+            view.set(current);
             var names = new ArrayList<String>();
             names.add("");
             current.profiles().keySet().stream().sorted(String.CASE_INSENSITIVE_ORDER).forEach(names::add);
@@ -130,18 +127,17 @@ final class FolderViewControls implements AutoCloseable {
             var layout = current.localLayout() != null ? current.localLayout()
                     : current.profileLayout() != null ? current.profileLayout() : defaults;
             var requested = grid.stateProperty().get().requested();
-            if (!layout.equals(restoring == null ? displayed : restoring)
+            if (!layout.equals(restoring.get() == null ? displayed.get() : restoring.get())
                     || previous == null && !layout.matchesQueryLayout(requested)) {
                 restore(layout);
             }
         } catch (IOException invalid) {
             failure.accept(invalid);
         }
-        updateButtons();
     }
 
     private void restore(FolderLayout layout) {
-        restoring = layout;
+        restoring.set(layout);
         long sequence = ++restoreSequence;
         // Item changes in the same FX turn may start a new query, so apply after rendering the folder.
         Platform.runLater(() -> {
@@ -167,18 +163,17 @@ final class FolderViewControls implements AutoCloseable {
     }
 
     private void finishRestore(Throwable error) {
-        displayed = FolderLayout.capture(grid);
-        restoring = null;
-        updateButtons();
+        displayed.set(FolderLayout.capture(grid));
+        restoring.set(null);
         if (error != null && !(error instanceof CancellationException)) failure.accept(error);
     }
 
     private void remember() {
-        if (closed || key == null || view == null || restoring != null) return;
+        if (closed || !ready.get()) return;
         var layout = FolderLayout.capture(grid);
-        if (layout.equals(displayed)) return;
-        var baseline = view.profileLayout() == null ? defaults : view.profileLayout();
-        displayed = layout;
+        if (layout.equals(displayed.get())) return;
+        var baseline = view.get().profileLayout() == null ? defaults : view.get().profileLayout();
+        displayed.set(layout);
         edit(() -> settings.remember(key, layout.equals(baseline) ? null : layout));
     }
 
@@ -199,5 +194,11 @@ final class FolderViewControls implements AutoCloseable {
     @Override public void close() {
         closed = true;
         settings.revisionProperty().removeListener(settingsChanged);
+        grid.committedRevisionProperty().removeListener(layoutChanged);
+        grid.columnVisibilityRevisionProperty().removeListener(layoutChanged);
+        profiles.disableProperty().unbind();
+        profiles.setOnAction(null);
+        saveRegistration.close();
+        clearRegistration.close();
     }
 }

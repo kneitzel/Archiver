@@ -5,11 +5,17 @@ import de.neitzel.archiver.core.LocalArchive.Entry;
 import de.neitzel.archiver.core.LocalArchive.Folder;
 import de.neitzel.archiver.core.LocalArchive.Snapshot;
 import de.neitzel.archiver.core.SearchResult;
-import de.neitzel.fx.control.ToolBarPane;
+import de.neitzel.archiver.ui.FolderTab.Grouping;
+import de.neitzel.archiver.ui.FolderTab.View;
+import de.neitzel.fx.view.Command;
+import de.neitzel.fx.view.CommandBindings;
 import de.neitzel.fx.view.DataGrid;
-import de.neitzel.fx.view.DataGridColumn;
+import de.neitzel.fx.view.DataGridSelection;
 import de.neitzel.fx.view.ResultRow;
-import de.neitzel.fx.view.RowSelectionMode;
+import de.neitzel.fx.view.ViewLoader;
+import de.neitzel.fx.view.ViewModelContext;
+import de.neitzel.grid.GridCoordinator;
+import de.neitzel.injection.ApplicationContext;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
@@ -20,24 +26,25 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import javafx.animation.PauseTransition;
+import javafx.beans.Observable;
 import javafx.beans.binding.Bindings;
+import javafx.beans.binding.BooleanBinding;
+import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.SimpleBooleanProperty;
+import javafx.beans.property.SimpleObjectProperty;
+import javafx.beans.value.ChangeListener;
 import javafx.collections.FXCollections;
 import javafx.concurrent.Task;
-import javafx.geometry.Insets;
-import javafx.scene.control.CheckBox;
-import javafx.scene.control.ChoiceBox;
-import javafx.scene.control.Label;
-import javafx.scene.control.TextField;
-import javafx.scene.control.ToolBar;
-import javafx.scene.control.Tooltip;
 import javafx.scene.control.ContextMenu;
+import javafx.scene.control.Label;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.control.Tooltip;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
@@ -56,19 +63,11 @@ public final class FolderContents extends VBox implements AutoCloseable {
         void delete(List<Row> rows);
         boolean busy();
         default boolean editsBlocked() { return busy(); }
+        default List<Observable> availabilityDependencies() { return List.of(); }
         default void slideshow(Row row) { }
     }
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
             .withZone(ZoneId.systemDefault());
-
-    private enum View {
-        FOLDERS("Ordner anzeigen"), RECURSIVE("Dateien rekursiv anzeigen");
-
-        private final String label;
-
-        View(String label) { this.label = label; }
-        @Override public String toString() { return label; }
-    }
 
     public record Row(Entry entry, Folder directory, String path, String folder, String type, String tags,
                       String status, String seen, String rule, String snippet) {
@@ -78,27 +77,31 @@ public final class FolderContents extends VBox implements AutoCloseable {
         String archivePath() { return directory != null ? directory.path() : entry.path(); }
     }
 
-    private final DataGrid<String, Row> grid = new DataGrid<>();
+    private static final ApplicationContext CONTROLLERS = new ApplicationContext(FolderTab.class);
+
+    private final ViewModelContext models = new ViewModelContext();
+    private FolderTab tab;
+    private FolderTab.State state;
+    private DataGrid<String, Row> grid;
+    private final DataGridSelection<String, Row> selectedRows;
     private final ReadOnlyObjectWrapper<Row> singleSelection = new ReadOnlyObjectWrapper<>();
     private final javafx.collections.ObservableList<Row> rows = FXCollections.observableArrayList();
-    private final TextField search = new TextField();
-    private final TextField tags = new TextField();
-    private final CheckBox entire = new CheckBox("Gesamtes Archiv");
-    private final CheckBox includeDeleted = new CheckBox("Gelöschte Dateien einbeziehen");
-    private final CheckBox onlyDisallowed = new CheckBox("Nur unzulässige Formate");
-    private final ToolBarPane searchBar = new ToolBarPane();
-    private final ChoiceBox<View> view = new ChoiceBox<>();
-    private final SimpleBooleanProperty searching = new SimpleBooleanProperty();
     private final PauseTransition delay = new PauseTransition(Duration.millis(220));
     private final Consumer<Entry> open;
     private final BiConsumer<FolderContents, Folder> navigate;
+    private final Runnable places;
     private final Runnable statusChanged;
     private final RowActions actions;
+    private final BooleanBinding canBrowse;
+    private final ChangeListener<GridCoordinator.State<String, Row>> gridChanged =
+            (property, previous, current) -> syncGroup();
+    private final ChangeListener<Number> groupingChanged = (property, previous, current) -> syncGroup();
     private FolderViewControls viewControls;
-    private final ChoiceBox<String> group = new ChoiceBox<>();
-    private final ToolBar viewBar;
+    private ContextMenu currentMenu;
+    private final List<CommandBindings.Registration> menuBindings = new ArrayList<>();
+    private final ObjectProperty<Snapshot> snapshot = new SimpleObjectProperty<>();
+    private final SimpleBooleanProperty writable = new SimpleBooleanProperty();
     private LocalArchive archive;
-    private Snapshot snapshot;
     private Set<String> hidden = Set.of();
     private Map<String, SearchResult> results = Map.of();
     private String folder = "";
@@ -120,105 +123,66 @@ public final class FolderContents extends VBox implements AutoCloseable {
                    Runnable places, Runnable statusChanged, RowActions actions) {
         this.open = open;
         this.navigate = navigate;
+        this.places = places;
         this.statusChanged = statusChanged;
         this.actions = actions;
+        canBrowse = availability(() -> actions != null && !actions.busy());
         getStyleClass().add("archive-folder-contents");
-        setSpacing(10);
-        setPadding(new Insets(12));
-        grid.getColumns().setAll(
-                column("path", "Name / Pfad", 230), column("folder", "Ordner", 145), column("type", "Dateityp", 100),
-                column("tags", "Tags", 130), column("snippet", "Betreff / Textausschnitt", 245),
-                column("seen", "Ersterfassung", 145), column("rule", "Formatregel", 120),
-                column("status", "Volltextstatus", 150));
+        var loaded = ViewLoader.load(FolderTab.class.getResource("FolderTab.fxml"),
+                new FolderTab.Input(this, partial), CONTROLLERS, models);
+        getChildren().setAll(loaded.getRoot());
+        VBox.setVgrow(loaded.getRoot(), Priority.ALWAYS);
+
         grid.setKeyFactory(Row::key);
         grid.setRowFactory(this::row);
-        grid.setGroupingEnabled(true);
-        grid.setSelectionMode(RowSelectionMode.MULTIPLE);
-        singleSelection.bind(Bindings.createObjectBinding(() ->
-                grid.selectedKeysProperty().size() == 1 && grid.selectedElementsProperty().size() == 1
-                        && !LocalArchive.isDeleted(grid.selectedElementsProperty().getFirst().entry())
-                        ? grid.selectedElementsProperty().getFirst() : null,
-                grid.selectedKeysProperty(), grid.selectedElementsProperty()));
-        grid.selectedKeysProperty().addListener((javafx.beans.InvalidationListener) property -> statusChanged.run());
-        grid.setSetupId("archive-folder");
+        selectedRows = grid.observeSelection();
+        singleSelection.bind(selectedRows.selectionProperty().map(current -> {
+            if (current.selectedKeys().size() != 1 || current.selectedElements().size() != 1) return null;
+            var row = current.selectedElements().getFirst();
+            return LocalArchive.isDeleted(row.entry()) ? null : row;
+        }));
+        selectedRows.selectionProperty().addListener((property, previous, current) -> statusChanged.run());
         grid.setItems(rows);
         grid.loadAsync();
 
-        var placesButton = ArchiveIcons.LOCATION.button("Zur Fundstelle …");
-        placesButton.disableProperty().bind(Bindings.createBooleanBinding(() -> {
-            var row = singleSelection.get();
-            return row == null || row.entry() == null;
-        }, singleSelection));
-        placesButton.setOnAction(event -> places.run());
-        search.setPromptText("Volltext oder Dateiname");
-        search.setAccessibleText("Volltextsuche");
-        tags.setPromptText("Tags, durch Kommas getrennt");
-        tags.setAccessibleText("Tag-Filter");
-        search.textProperty().addListener((property, old, value) -> {
+        state.searchTextProperty().addListener((property, old, value) -> {
             updateSearchMode();
             requestSearch();
         });
-        search.setOnAction(event -> searchNow());
-        tags.textProperty().addListener((property, old, value) -> searchFiltersChanged());
-        entire.selectedProperty().addListener((property, old, value) -> searchFiltersChanged());
-        includeDeleted.selectedProperty().addListener((property, old, value) -> {
+        state.tagsProperty().addListener((property, old, value) -> searchFiltersChanged());
+        state.entireArchiveProperty().addListener((property, old, value) -> searchFiltersChanged());
+        state.includeDeletedProperty().addListener((property, old, value) -> {
             updateSearchMode();
             requestSearch();
         });
-        onlyDisallowed.selectedProperty().addListener((property, old, value) -> render());
+        state.onlyDisallowedProperty().addListener((property, old, value) -> render());
         delay.setOnFinished(event -> searchNow());
-        view.setId("folder-view");
-        view.getItems().setAll(View.values());
-        view.setValue(View.FOLDERS);
-        view.setAccessibleText("Ansicht");
-        view.disableProperty().bind(searching.or(partial));
-        view.valueProperty().addListener((property, old, value) -> render());
-
-        group.getItems().setAll("Keine Gruppierung", "Nach Ordner", "Nach Dateityp");
-        group.getSelectionModel().selectFirst();
-        group.setAccessibleText("Gruppierung der aktuellen Seite");
-        group.setOnAction(event -> {
-            if (group.getSelectionModel().isEmpty()) return;
-            var columns = switch (group.getSelectionModel().getSelectedIndex()) {
-                case 1 -> List.of("folder");
-                case 2 -> List.of("type");
-                default -> List.<String>of();
-            };
-            if (!columns.equals(grid.groupingColumns())) grid.setGroupingColumns(columns);
-        });
-        grid.stateProperty().addListener((property, previous, current) -> syncGroup());
-        grid.committedRevisionProperty().addListener((property, previous, current) -> syncGroup());
-        viewBar = new ToolBar(new Label("Ansicht"), view, group, onlyDisallowed);
-        viewBar.setId("view-toolbar");
-        search.setPrefColumnCount(19);
-        tags.setPrefColumnCount(14);
-        searchBar.setId("search-toolbar");
-        searchBar.setDismissible(true);
-        searchBar.setDismissText("Suchleiste schließen");
-        searchBar.setOnDismiss(event -> closeFind());
-        searchBar.getItems().addAll(search, tags, entire, includeDeleted, placesButton);
-        searchBar.setVisible(false);
-        searchBar.managedProperty().bind(searchBar.visibleProperty());
-        searchBar.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
-            if (event.getCode() == KeyCode.ESCAPE) {
-                closeFind();
-                event.consume();
+        state.viewProperty().addListener((property, old, value) -> render());
+        state.groupingProperty().addListener((property, old, grouping) -> {
+            if (grouping != null && !grouping.columns.equals(grid.groupingColumns())) {
+                grid.setGroupingColumns(grouping.columns);
             }
         });
-        getChildren().setAll(viewBar, searchBar, grid);
-        VBox.setVgrow(grid, Priority.ALWAYS);
+        grid.stateProperty().addListener(gridChanged);
+        grid.committedRevisionProperty().addListener(groupingChanged);
+    }
+
+    void attach(FolderTab form, FolderTab.State state) {
+        tab = form;
+        this.state = state;
+        grid = form.grid;
     }
 
     void configureViews(FolderViewSettings settings, Consumer<Throwable> failure) {
-        viewControls = new FolderViewControls(grid, settings, viewBar, failure);
+        viewControls = new FolderViewControls(grid, settings, tab.profiles, tab.saveProfile, tab.clearLayout, failure);
     }
 
     private void syncGroup() {
-        var columns = grid.groupingColumns();
-        if (columns.equals(List.of("folder"))) group.getSelectionModel().select(1);
-        else if (columns.equals(List.of("type"))) group.getSelectionModel().select(2);
-        else if (columns.isEmpty()) group.getSelectionModel().select(0);
-        else group.getSelectionModel().clearSelection();
+        state.groupingProperty().set(Grouping.of(grid.groupingColumns()));
+    }
+
+    void showPlaces() {
+        places.run();
     }
 
     private void showFolderView() {
@@ -226,24 +190,25 @@ public final class FolderContents extends VBox implements AutoCloseable {
     }
 
     void showFind() {
-        searchBar.setVisible(true);
+        state.findVisibleProperty().set(true);
+        var search = tab.search;
         applyCss();
         layout();
         search.requestFocus();
         search.selectAll();
         if (!search.isFocused()) {
             javafx.application.Platform.runLater(() -> {
-                if (searchBar.isVisible() && search.getScene() != null) search.requestFocus();
+                if (!closed && state.findVisibleProperty().get() && search.getScene() != null) search.requestFocus();
             });
         }
     }
 
     void closeFind() {
-        searchBar.setVisible(false);
-        search.clear();
-        tags.clear();
-        entire.setSelected(false);
-        includeDeleted.setSelected(false);
+        state.findVisibleProperty().set(false);
+        state.searchTextProperty().set("");
+        state.tagsProperty().set("");
+        state.entireArchiveProperty().set(false);
+        state.includeDeletedProperty().set(false);
     }
 
     private void searchFiltersChanged() {
@@ -252,15 +217,15 @@ public final class FolderContents extends VBox implements AutoCloseable {
     }
 
     private void updateSearchMode() {
-        boolean active = !search.getText().isBlank() || !ImportDialog.splitTags(tags.getText()).isEmpty()
-                || entire.isSelected() || includeDeleted.isSelected();
-        if (active == searching.get()) return;
-        searching.set(active);
+        boolean active = !state.searchTextProperty().get().isBlank() || !ImportDialog.splitTags(state.tagsProperty().get()).isEmpty()
+                || state.entireArchiveProperty().get() || state.includeDeletedProperty().get();
+        if (active == state.searching().get()) return;
+        state.searching().set(active);
         if (active) {
-            previousView = view.getValue();
-            view.setValue(View.RECURSIVE);
+            previousView = state.viewProperty().get();
+            state.viewProperty().set(View.RECURSIVE);
         } else {
-            view.setValue(previousView);
+            state.viewProperty().set(previousView);
         }
     }
 
@@ -275,8 +240,11 @@ public final class FolderContents extends VBox implements AutoCloseable {
     }
 
     void update(LocalArchive source, Snapshot snapshot, Set<String> hidden) {
+        if (closed) return;
+        if (this.archive != source) clearSelection();
         this.archive = source;
-        this.snapshot = snapshot;
+        this.snapshot.set(snapshot);
+        writable.set(source != null && !source.isReadOnly());
         this.hidden = hidden;
         while (!folder.isEmpty() && !hasFolder(folder)) {
             int slash = folder.lastIndexOf('/');
@@ -286,7 +254,7 @@ public final class FolderContents extends VBox implements AutoCloseable {
         requestSearch();
     }
 
-    private boolean hasFolder(String path) { return snapshot.folders().stream().anyMatch(f -> f.path().equals(path)); }
+    private boolean hasFolder(String path) { return snapshot.get().folders().stream().anyMatch(f -> f.path().equals(path)); }
 
     String folderPath() { return folder; }
 
@@ -299,7 +267,9 @@ public final class FolderContents extends VBox implements AutoCloseable {
                 });
     }
 
-    void clearSelection() { grid.select(null); }
+    void clearSelection() {
+        if (!closed) selectedRows.select(null);
+    }
 
     /** Explicit reload after a completed archive edit, independent of list-change delivery. */
     void reload() {
@@ -307,41 +277,64 @@ public final class FolderContents extends VBox implements AutoCloseable {
     }
 
     ContextMenu contextMenu(Row row) {
-        if (!grid.selectedKeysProperty().contains(row.key())) grid.select(row.key());
-        var selected = List.copyOf(grid.selectedElementsProperty());
-        boolean unavailable = actions == null || actions.busy();
-        var open = new MenuItem("Öffnen");
-        var newTab = new MenuItem("Öffnen in neuem Tab");
-        var external = new MenuItem("Öffnen in externer Anwendung");
-        var move = new MenuItem("Verschieben …");
-        var delete = new MenuItem("Löschen …");
-        open.setDisable(unavailable);
-        newTab.setDisable(unavailable || row.entry() != null
-                && !DocumentViews.supported(row.entry().extension()));
-        external.setDisable(unavailable);
-        boolean writable = !unavailable && !actions.editsBlocked() && archive != null && !archive.isReadOnly()
-                && !selected.isEmpty() && selected.size() == grid.selectedKeysProperty().size()
-                && selected.stream().noneMatch(item -> LocalArchive.isDeleted(item.entry()));
-        boolean locked = !writable || snapshot == null
-                || selected.stream().anyMatch(item -> !snapshot.canMove(item.archivePath()));
-        move.setDisable(locked);
-        delete.setDisable(locked);
-        if (actions != null) {
-            open.setOnAction(event -> actions.open(this, row, false));
-            newTab.setOnAction(event -> actions.open(this, row, true));
-            external.setOnAction(event -> actions.external(row));
-            move.setOnAction(event -> actions.move(selected));
-            delete.setOnAction(event -> actions.delete(selected));
-        }
-        var menu = new ContextMenu(open, newTab, external, new SeparatorMenuItem(), move, delete);
+        return contextMenu(row, rowCommand(() -> actions.open(this, row, false)));
+    }
+
+    private ContextMenu contextMenu(Row row, Command open) {
+        releaseMenu(currentMenu);
+        if (!selectedRows.getSelection().selectedKeys().contains(row.key())) selectedRows.select(row.key());
+
+        var canEdit = availability(this::canEditSelection, selectedRows.selectionProperty(), writable, snapshot);
+        var move = new Command(canEdit, () -> actions.move(selectedRows.getSelection().selectedElements()));
+        var delete = new Command(canEdit, () -> actions.delete(selectedRows.getSelection().selectedElements()));
+        var newTab = new Command(availability(() -> actions != null && !actions.busy()
+                && (row.entry() == null || DocumentViews.supported(row.entry().extension()))),
+                () -> actions.open(this, row, true));
+        var menu = new ContextMenu(item("Öffnen", open), item("Öffnen in neuem Tab", newTab),
+                item("Öffnen in externer Anwendung", rowCommand(() -> actions.external(row))),
+                new SeparatorMenuItem(), item("Verschieben …", move), item("Löschen …", delete));
         if (actions != null && (row.directory() != null || row.entry() != null
                 && !LocalArchive.isDeleted(row.entry()) && ArchiveImages.supports(row.entry().extension()))) {
-            var slideshow = new MenuItem("Diashow starten");
-            slideshow.setDisable(unavailable);
-            slideshow.setOnAction(event -> actions.slideshow(row));
-            menu.getItems().add(slideshow);
+            menu.getItems().add(item("Diashow starten", rowCommand(() -> actions.slideshow(row))));
         }
+        currentMenu = menu;
+        menu.setOnHidden(event -> releaseMenu(menu));
         return menu;
+    }
+
+    private boolean canEditSelection() {
+        var current = selectedRows.getSelection();
+        var selected = current.selectedElements();
+        var currentSnapshot = snapshot.get();
+        return actions != null && !actions.busy() && !actions.editsBlocked() && writable.get()
+                && currentSnapshot != null && !selected.isEmpty() && selected.size() == current.selectedKeys().size()
+                && selected.stream().noneMatch(row -> LocalArchive.isDeleted(row.entry())
+                        || !currentSnapshot.canMove(row.archivePath()));
+    }
+
+    private Command rowCommand(Runnable operation) {
+        return new Command(canBrowse, operation);
+    }
+
+    private BooleanBinding availability(BooleanSupplier rule, Observable... dependencies) {
+        var inputs = new ArrayList<>(List.of(dependencies));
+        if (actions != null) inputs.addAll(actions.availabilityDependencies());
+        return Bindings.createBooleanBinding(rule::getAsBoolean, inputs.toArray(Observable[]::new));
+    }
+
+    private MenuItem item(String label, Command command) {
+        var item = new MenuItem(label);
+        menuBindings.add(CommandBindings.bind(item, command));
+        return item;
+    }
+
+    private void releaseMenu(ContextMenu menu) {
+        if (menu == null || currentMenu != menu) return;
+        currentMenu = null;
+        menu.setOnHidden(null);
+        menuBindings.forEach(CommandBindings.Registration::close);
+        menuBindings.clear();
+        menu.hide();
     }
 
     ReadOnlyObjectProperty<Row> selection() {
@@ -349,13 +342,13 @@ public final class FolderContents extends VBox implements AutoCloseable {
     }
 
     SearchResult result(Entry entry) {
-        return search.getText().strip().equals(searched) ? results.get(entry.id()) : null;
+        return state.searchTextProperty().get().strip().equals(searched) ? results.get(entry.id()) : null;
     }
 
     String resultSummary() {
         int visibleFiles = rows.size() - visibleFolders;
-        return (partial.get() || view.getValue() == View.FOLDERS ? visibleFolders + " Ordner · " : "")
-                + visibleFiles + " Dateien · " + grid.selectedKeysProperty().size() + " ausgewählt";
+        return (partial.get() || state.viewProperty().get() == View.FOLDERS ? visibleFolders + " Ordner · " : "")
+                + visibleFiles + " Dateien · " + selectedRows.getSelection().selectedKeys().size() + " ausgewählt";
     }
 
     String searchError() {
@@ -364,11 +357,11 @@ public final class FolderContents extends VBox implements AutoCloseable {
 
     private void requestSearch() {
         cancelSearch();
-        String query = search.getText().strip();
+        String query = state.searchTextProperty().get().strip();
         searchError = "";
         if (archive == null || query.isEmpty()) {
             searched = "";
-            searchedIncludesDeleted = includeDeleted.isSelected();
+            searchedIncludesDeleted = state.includeDeletedProperty().get();
             results = Map.of();
             render();
         } else {
@@ -377,12 +370,13 @@ public final class FolderContents extends VBox implements AutoCloseable {
         }
     }
 
-    private void searchNow() {
+    void searchNow() {
+        if (closed) return;
         cancelSearch();
-        String query = search.getText().strip();
+        String query = state.searchTextProperty().get().strip();
         if (archive == null || query.isEmpty()) return;
         var source = archive;
-        boolean deleted = includeDeleted.isSelected();
+        boolean deleted = state.includeDeletedProperty().get();
         var task = new Task<Map<String, SearchResult>>() {
             @Override protected Map<String, SearchResult> call() throws Exception {
                 return source.search(query, deleted);
@@ -416,17 +410,18 @@ public final class FolderContents extends VBox implements AutoCloseable {
     }
 
     private void render() {
+        var snapshot = this.snapshot.get();
         if (snapshot == null) return;
-        if (!search.getText().strip().equals(searched)
-                || !searched.isEmpty() && searchedIncludesDeleted != includeDeleted.isSelected()) {
+        if (!state.searchTextProperty().get().strip().equals(searched)
+                || !searched.isEmpty() && searchedIncludesDeleted != state.includeDeletedProperty().get()) {
             visibleFolders = 0;
             rows.clear();
             statusChanged.run();
             return;
         }
-        boolean recursive = !partial.get() && view.getValue() == View.RECURSIVE;
-        String prefix = entire.isSelected() ? "" : folder;
-        var requested = ImportDialog.splitTags(tags.getText());
+        boolean recursive = !partial.get() && state.viewProperty().get() == View.RECURSIVE;
+        String prefix = state.entireArchiveProperty().get() ? "" : folder;
+        var requested = ImportDialog.splitTags(state.tagsProperty().get());
         var visible = new ArrayList<Row>();
         if (!recursive) {
             snapshot.folders().stream().filter(directory -> prefix.equals(directory.parent()))
@@ -434,12 +429,12 @@ public final class FolderContents extends VBox implements AutoCloseable {
                     .map(this::describeFolder).forEach(visible::add);
         }
         visibleFolders = visible.size();
-        java.util.stream.Stream.concat(snapshot.entries().stream(), includeDeleted.isSelected()
+        java.util.stream.Stream.concat(snapshot.entries().stream(), state.includeDeletedProperty().get()
                         ? snapshot.deletedEntries().stream() : java.util.stream.Stream.empty())
                 .filter(entry -> entry.folder().equals(prefix)
                         || recursive && (prefix.isEmpty() || entry.folder().startsWith(prefix + "/")))
                 .filter(entry -> !hidden.contains(entry.id()))
-                .filter(entry -> !onlyDisallowed.isSelected() || !entry.allowed())
+                .filter(entry -> !state.onlyDisallowedProperty().get() || !entry.allowed())
                 .filter(entry -> entry.tags().containsAll(requested))
                 .filter(entry -> searched.isEmpty() || results.containsKey(entry.id()))
                 .sorted(Comparator.comparing(Entry::path, String.CASE_INSENSITIVE_ORDER))
@@ -474,29 +469,35 @@ public final class FolderContents extends VBox implements AutoCloseable {
             fields.put(column.getId(), label);
         }
         var content = new HBox();
+        var open = actions == null
+                ? new Command(availability(() -> !closed), () -> activate(row))
+                : rowCommand(() -> actions.open(this, row, false));
         content.getChildren().setAll(fields.values());
         content.setFocusTraversable(true);
         content.setOnMousePressed(event -> {
             if (event.getButton() == MouseButton.PRIMARY) content.requestFocus();
         });
         content.setOnMouseClicked(event -> {
-            if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 2) activate(row);
+            if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 2) open.execute();
         });
         content.setOnKeyPressed(event -> {
             if (event.getCode() == KeyCode.ENTER) {
-                activate(row);
+                open.execute();
                 event.consume();
             }
         });
         var context = new ContextMenu[1];
         content.setOnContextMenuRequested(event -> {
-            if (context[0] != null) context[0].hide();
-            context[0] = contextMenu(row);
+            context[0] = contextMenu(row, actions == null ? rowCommand(() -> {}) : open);
             context[0].show(content, event.getScreenX(), event.getScreenY());
             event.consume();
         });
         return new ResultRow(content, fields, () -> {
-            if (context[0] != null) context[0].hide();
+            releaseMenu(context[0]);
+            content.setOnContextMenuRequested(null);
+            content.setOnMousePressed(null);
+            content.setOnMouseClicked(null);
+            content.setOnKeyPressed(null);
         });
     }
 
@@ -505,19 +506,17 @@ public final class FolderContents extends VBox implements AutoCloseable {
         else open.accept(row.entry());
     }
 
-    private static DataGridColumn column(String id, String title, double width) {
-        var column = new DataGridColumn();
-        column.setId(id);
-        column.setHeader(title);
-        column.setWidth(width);
-        return column;
-    }
-
     @Override public void close() {
+        if (closed) return;
         closed = true;
-        if (viewControls != null) viewControls.close();
         cancelSearch();
-        grid.close();
+        releaseMenu(currentMenu);
+        if (viewControls != null) viewControls.close();
+        grid.stateProperty().removeListener(gridChanged);
+        grid.committedRevisionProperty().removeListener(groupingChanged);
         singleSelection.unbind();
+        selectedRows.close();
+        models.close();
+        grid.close();
     }
 }

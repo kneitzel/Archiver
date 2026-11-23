@@ -85,7 +85,7 @@ class ArchiveBrowserRefreshTest {
             if (subfolder) {
                 fx(() -> {
                     var table = tableRef.get();
-                    ((FolderContents) table.getParent()).contextMenu(table.stateProperty().get().result().rows().getFirst().model())
+                    FolderContentsSelectionTest.ownerOf(table).contextMenu(table.stateProperty().get().result().rows().getFirst().model())
                             .getItems().getFirst().fire();
                 });
                 var opened = new AtomicBoolean();
@@ -99,7 +99,7 @@ class ArchiveBrowserRefreshTest {
             if (readFirst) {
                 fx(() -> {
                     var table = tableRef.get();
-                    var contents = (FolderContents) table.getParent();
+                    var contents = FolderContentsSelectionTest.ownerOf(table);
                     contents.contextMenu(table.stateProperty().get().result().rows().getFirst().model())
                             .getItems().getFirst().fire();
                 });
@@ -121,7 +121,7 @@ class ArchiveBrowserRefreshTest {
                 var table = tableRef.get();
                 var row = table.stateProperty().get().result().rows().stream().map(r -> r.model())
                         .filter(r -> r.entry() != null && r.entry().name().equals("Mail.eml")).findFirst().orElseThrow();
-                var contents = (FolderContents) table.getParent();
+                var contents = FolderContentsSelectionTest.ownerOf(table);
                 window.get().getScene().getRoot().applyCss();
                 window.get().getScene().getRoot().layout();
                 var rowRoot = table.lookupAll(".result-row").stream().filter(node -> node.lookupAll(".label").stream()

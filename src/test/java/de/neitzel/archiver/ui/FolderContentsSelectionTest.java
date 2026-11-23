@@ -30,6 +30,13 @@ class FolderContentsSelectionTest {
         task.get(10, TimeUnit.SECONDS);
     }
 
+    static FolderContents ownerOf(DataGrid<?, ?> grid) {
+        for (var parent = grid.getParent(); parent != null; parent = parent.getParent()) {
+            if (parent instanceof FolderContents contents) return contents;
+        }
+        throw new AssertionError("DataGrid is outside its folder tab");
+    }
+
     @Test void multiSelectionDisablesSingleFileActionsAndReportsCount() throws Exception {
         Files.writeString(directory.resolve("a.txt"), "A");
         Files.writeString(directory.resolve("b.txt"), "B");
