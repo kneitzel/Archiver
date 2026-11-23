@@ -3,6 +3,8 @@ package de.neitzel.archiver.ui;
 import de.neitzel.archiver.core.LocalArchive;
 import de.neitzel.fx.view.DataGrid;
 import javafx.application.Platform;
+import javafx.beans.Observable;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.scene.control.SeparatorMenuItem;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
@@ -40,7 +42,7 @@ class FolderContentsContextMenuTest {
             var gridRef = new AtomicReference<DataGrid<String, FolderContents.Row>>();
             var loaded = new CountDownLatch(1);
             var calls = new ArrayList<String>();
-            var busy = new AtomicBoolean();
+            var busy = new SimpleBooleanProperty();
             fx(() -> {
                 var contents = new FolderContents(entry -> {}, (owner, folder) -> {}, () -> {}, () -> {},
                         new FolderContents.RowActions() {
@@ -51,6 +53,7 @@ class FolderContentsContextMenuTest {
                             public void move(List<FolderContents.Row> rows) { calls.add("move:" + rows.size()); }
                             public void delete(List<FolderContents.Row> rows) { calls.add("delete:" + rows.size()); }
                             public boolean busy() { return busy.get(); }
+                            public List<Observable> availabilityDependencies() { return List.of(busy); }
                         });
                 ref.set(contents);
                 @SuppressWarnings("unchecked")
@@ -98,9 +101,26 @@ class FolderContentsContextMenuTest {
                     menu = contents.contextMenu(a);
                     assertTrue(menu.getItems().get(4).isDisable());
                     assertTrue(menu.getItems().get(5).isDisable());
+                    grid.select(a.key());
+                    menu = contents.contextMenu(a);
+                    var open = menu.getItems().getFirst();
+                    var move = menu.getItems().get(4);
+                    assertFalse(open.isDisable());
+                    assertFalse(move.isDisable());
+                    int beforeBusy = calls.size();
                     busy.set(true);
-                    assertTrue(contents.contextMenu(a).getItems().getFirst().isDisable());
+                    assertTrue(open.isDisable());
+                    assertTrue(move.isDisable());
+                    open.fire();
+                    move.fire();
+                    assertEquals(beforeBusy, calls.size());
                     busy.set(false);
+                    assertFalse(open.isDisable());
+                    assertFalse(move.isDisable());
+                    grid.select(null);
+                    assertTrue(move.isDisable());
+                    move.fire();
+                    assertEquals(beforeBusy, calls.size());
                     contents.update(readonly, snapshot, Set.of());
                     menu = contents.contextMenu(a);
                     assertTrue(menu.getItems().get(4).isDisable());

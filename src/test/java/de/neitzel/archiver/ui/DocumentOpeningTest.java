@@ -100,7 +100,7 @@ class DocumentOpeningTest {
                     opener.set(() -> pane.itemContextMenu(item).getItems().getFirst().fire());
                 } else {
                     @SuppressWarnings("unchecked") var grid = (DataGrid<String, FolderContents.Row>) stageRef.get().getScene().lookup(".data-grid");
-                    var contents = (FolderContents) grid.getParent();
+                    var contents = FolderContentsSelectionTest.ownerOf(grid);
                     var row = grid.stateProperty().get().result().rows().stream().map(item -> item.model())
                             .filter(item -> item.entry() != null && item.entry().name().equals(file.getFileName().toString()))
                             .findFirst().orElseThrow();

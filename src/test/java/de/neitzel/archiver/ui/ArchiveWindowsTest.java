@@ -81,7 +81,7 @@ class ArchiveWindowsTest {
             fx(() -> {
                 var grid = (DataGrid<?, ?>) stages[1].getScene().lookup(".data-grid");
                 var row = (FolderContents.Row) grid.stateProperty().get().result().rows().getFirst().model();
-                ((FolderContents) grid.getParent()).contextMenu(row).getItems().getFirst().fire();
+                FolderContentsSelectionTest.ownerOf(grid).contextMenu(row).getItems().getFirst().fire();
             });
             await(() -> stages[1].getScene().lookup("#document-details") != null);
             fx(() -> item(stages[1], "Archiv schließen").fire());

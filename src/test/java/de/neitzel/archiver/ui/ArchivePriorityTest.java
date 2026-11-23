@@ -164,7 +164,7 @@ class ArchivePriorityTest {
         var grid = grid(stage);
         var row = grid.stateProperty().get().result().rows().stream().map(item -> item.model())
                 .filter(item -> item.path().equals(path)).findFirst().orElseThrow();
-        ((FolderContents) grid.getParent()).contextMenu(row).getItems().getFirst().fire();
+        FolderContentsSelectionTest.ownerOf(grid).contextMenu(row).getItems().getFirst().fire();
     }
 
     @SuppressWarnings("unchecked")

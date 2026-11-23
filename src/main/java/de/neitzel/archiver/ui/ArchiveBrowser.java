@@ -41,6 +41,7 @@ import de.neitzel.fx.view.ViewLoader;
 import de.neitzel.fx.view.ViewModel;
 import de.neitzel.fx.view.ViewModelContext;
 import de.neitzel.injection.ApplicationContext;
+import javafx.beans.Observable;
 import javafx.beans.binding.Bindings;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleObjectProperty;
@@ -960,6 +961,9 @@ public final class ArchiveBrowser extends Application {
             @Override public void delete(List<FolderContents.Row> rows) { deleteRows(rows); }
             @Override public boolean busy() { return busy.get() && !browsingDuringScan.get(); }
             @Override public boolean editsBlocked() { return busy.get() || initialScan.get(); }
+            @Override public List<Observable> availabilityDependencies() {
+                return List.of(busy, browsingDuringScan, initialScan);
+            }
             @Override public void slideshow(FolderContents.Row row) {
                 if (row.directory() != null) showSlideshow(row.directory().path(), null);
                 else showSlideshow(row.entry().folder(), row.entry().path());
