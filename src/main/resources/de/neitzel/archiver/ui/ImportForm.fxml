@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import de.neitzel.fx.view.BindingList?>
+<?import de.neitzel.fx.view.DirectBinding?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.CheckBox?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.GridPane?>
+
+<GridPane fx:id="form" xmlns:fx="http://javafx.com/fxml/1"
+          fx:controller="de.neitzel.archiver.ui.ImportForm" hgap="12" vgap="9" minWidth="560">
+    <padding><Insets top="8" right="8" bottom="8" left="8"/></padding>
+    <fx:define>
+        <BindingList>
+            <DirectBinding control="folders" property="value" path="folder" direction="both"/>
+            <DirectBinding control="suggestion" property="selected" path="suggestion" direction="both"/>
+            <DirectBinding control="name" property="text" path="name" direction="both"/>
+            <DirectBinding control="tags" property="text" path="tags" direction="both"/>
+            <DirectBinding control="target" property="text" path="target" direction="view"/>
+            <DirectBinding control="status" property="text" path="status" direction="view"/>
+            <DirectBinding control="useFreeName" property="visible" path="freeNameVisible" direction="view"/>
+            <DirectBinding control="useFreeName" property="managed" path="freeNameVisible" direction="view"/>
+            <DirectBinding control="form" property="disable" path="busy" direction="view"/>
+        </BindingList>
+    </fx:define>
+    <Label text="Ordner" GridPane.rowIndex="0"/>
+    <ComboBox fx:id="folders" GridPane.columnIndex="1" GridPane.rowIndex="0" GridPane.hgrow="ALWAYS"/>
+    <CheckBox fx:id="suggestion" text="Unterordnervorschlag aus Namensregeln anwenden"
+              GridPane.columnIndex="1" GridPane.rowIndex="1"/>
+    <Label text="Endgültiges Ziel" GridPane.rowIndex="2"/>
+    <Label fx:id="target" GridPane.columnIndex="1" GridPane.rowIndex="2"/>
+    <Label text="Dateiname" GridPane.rowIndex="3"/>
+    <TextField fx:id="name" GridPane.columnIndex="1" GridPane.rowIndex="3"/>
+    <Button fx:id="useFreeName" text="Freien Namen übernehmen" onAction="#acceptFreeName"
+            GridPane.columnIndex="1" GridPane.rowIndex="4"/>
+    <Label text="Tags" GridPane.rowIndex="5"/>
+    <TextField fx:id="tags" promptText="Tags, durch Kommas getrennt" GridPane.columnIndex="1" GridPane.rowIndex="5"/>
+    <Label fx:id="status" wrapText="true" maxWidth="455" GridPane.columnIndex="1" GridPane.rowIndex="6"/>
+</GridPane>
