@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import de.neitzel.fx.control.AutoCompleteTextField?>
+<?import de.neitzel.fx.view.BindingList?>
+<?import de.neitzel.fx.view.CommandBinding?>
+<?import de.neitzel.fx.view.DirectBinding?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.control.Tab?>
+<?import javafx.scene.control.TabPane?>
+<?import javafx.scene.layout.FlowPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+
+<TabPane xmlns:fx="http://javafx.com/fxml/1" fx:controller="de.neitzel.archiver.ui.DocumentDetailsForm"
+         side="BOTTOM" tabClosingPolicy="UNAVAILABLE">
+    <fx:define>
+        <BindingList>
+            <DirectBinding control="input" property="text" path="tag" direction="both"/>
+            <DirectBinding control="input" property="disable" path="editBlocked" direction="view"/>
+            <DirectBinding control="path" property="text" path="path" direction="view"/>
+            <DirectBinding control="state" property="text" path="fileState" direction="view"/>
+            <CommandBinding control="add" path="addTag"/>
+        </BindingList>
+    </fx:define>
+    <Tab text="Tags">
+        <HBox spacing="6" alignment="CENTER_LEFT">
+            <padding><Insets top="6" right="10" bottom="4" left="10"/></padding>
+            <AutoCompleteTextField fx:id="input" id="tag-input" promptText="Tag eingeben"
+                                   accessibleText="Neuen Tag eingeben" prefColumnCount="12"
+                                   minWidth="100" maxWidth="160" onAction="#addTag"/>
+            <Button fx:id="add" style="-fx-text-fill: #16803c; -fx-padding: 0;" minWidth="28" minHeight="28"
+                    prefWidth="28" prefHeight="28" maxWidth="28" maxHeight="28"/>
+            <ScrollPane fitToWidth="true" hbarPolicy="NEVER" prefViewportHeight="34" minHeight="38"
+                        maxHeight="72" minWidth="0" HBox.hgrow="ALWAYS">
+                <content><FlowPane fx:id="tags" hgap="6" vgap="5"/></content>
+            </ScrollPane>
+        </HBox>
+    </Tab>
+    <Tab text="Datei">
+        <VBox spacing="4">
+            <padding><Insets top="6" right="10" bottom="4" left="10"/></padding>
+            <Label fx:id="path" wrapText="true"/>
+            <Label fx:id="state" wrapText="true"/>
+        </VBox>
+    </Tab>
+</TabPane>

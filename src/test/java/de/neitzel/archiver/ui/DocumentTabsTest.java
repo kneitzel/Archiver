@@ -5,7 +5,7 @@ import de.neitzel.fx.docking.*;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.scene.Scene;
-import javafx.scene.control.MenuBar;
+import javafx.scene.control.TextField;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,19 +35,18 @@ class DocumentTabsTest {
             var entry = archive.refresh().entries().getFirst();
             var prepared = DocumentViews.prepare(archive, entry, null);
             var closed = new AtomicInteger();
-            var workspace = new AtomicReference<ArchiveWorkspace>();
+            var workspace = new AtomicReference<DockingManager>();
             var window = new AtomicReference<Stage>();
             var tabs = new ArrayList<Dockable>();
             fx(() -> {
-                var layout = new DockLayout();
-                layout.setCenter(new DockGroupDefinition("messages"));
-                var host = new ArchiveWorkspace(layout);
-                workspace.set(host);
+                var pane = new DockPane();
+                pane.getInitialLayout().setCenter(new DockGroupDefinition("messages"));
                 var stage = new Stage();
                 window.set(stage);
-                stage.setScene(new Scene(host.pane, 650, 400));
+                stage.setScene(new Scene(pane, 650, 400));
                 stage.show();
-                host.attach(stage, owner -> new MenuBar());
+                var host = DockingManager.attach(stage, pane, new DockingOptions());
+                workspace.set(host);
                 for (int i = 0; i < 2; i++) {
                     var details = new DocumentDetails(archive, entry, new SimpleBooleanProperty(), (editor, tag, add) -> {});
                     details.update(entry, List.of(), true, new SimpleBooleanProperty());
@@ -55,20 +54,33 @@ class DocumentTabsTest {
                     var tab = new Dockable(new DockableId("document-" + i), view.content());
                     tab.setOnClosed(() -> { view.close().run(); closed.incrementAndGet(); });
                     tabs.add(tab);
-                    host.show(tab, "messages");
+                    assertInstanceOf(ActionResult.Applied.class, host.open(tab, DockTarget.area("messages")));
                 }
                 assertNotSame(tabs.get(0).getContent(), tabs.get(1).getContent());
-                assertTrue(host.activate("document-0"));
-                assertTrue(host.activate("document-1"));
-                host.close(tabs.getFirst());
+                var tab = tabs.getFirst();
+                host.activate(tab.getId());
+                pane.applyCss();
+                pane.layout();
+                var input = (TextField) tab.getContent().lookup("#tag-input");
+                assertNotNull(input);
+                input.setText("Entwurf");
+                assertInstanceOf(ActionResult.Applied.class, host.move(tab.getId(), DockTarget.floating()));
+                assertNotSame(stage, input.getScene().getWindow());
+                assertEquals("Entwurf", input.getText());
+                assertInstanceOf(ActionResult.Applied.class, host.move(tab.getId(), DockTarget.returnToMain()));
+                assertSame(stage, input.getScene().getWindow());
+                assertEquals("Entwurf", input.getText());
+                host.activate(tabs.getLast().getId());
+                assertNotEquals("Entwurf", ((TextField) tabs.getLast().getContent().lookup("#tag-input")).getText());
+                host.requestTabClose(tab.getId());
             });
             try {
                 for (int i = 0; i < 4; i++) fx(() -> {});
                 fx(() -> {
                     assertEquals(1, closed.get());
-                    assertFalse(workspace.get().activate("document-0"));
-                    assertTrue(workspace.get().activate("document-1"));
-                    workspace.get().close(tabs.getLast());
+                    assertTrue(workspace.get().findDockable(tabs.getFirst().getId()).isEmpty());
+                    assertTrue(workspace.get().findDockable(tabs.getLast().getId()).isPresent());
+                    workspace.get().requestTabClose(tabs.getLast().getId());
                 });
                 for (int i = 0; i < 4; i++) fx(() -> {});
                 assertEquals(2, closed.get());

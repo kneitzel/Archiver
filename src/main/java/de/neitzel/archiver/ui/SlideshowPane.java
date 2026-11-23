@@ -1,8 +1,10 @@
 package de.neitzel.archiver.ui;
 
 import de.neitzel.archiver.core.LocalArchive;
+import de.neitzel.fx.view.Command;
 import java.util.List;
 import javafx.animation.PauseTransition;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.concurrent.Task;
 import javafx.geometry.Insets;
 import javafx.scene.control.Button;
@@ -11,7 +13,6 @@ import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.HBox;
 import javafx.util.Duration;
 
 final class SlideshowPane extends BorderPane implements AutoCloseable {
@@ -20,7 +21,9 @@ final class SlideshowPane extends BorderPane implements AutoCloseable {
     private final ImageView picture = new ImageView();
     private final Label status = new Label();
     private final PauseTransition timer = new PauseTransition(Duration.seconds(4));
-    private final Button playback = ArchiveIcons.PAUSE.button("Pause");
+    private final DocumentFxml toolbar;
+    private final Button playback;
+    private final SimpleBooleanProperty canNavigate;
     private boolean playing;
     private int current;
     private Task<Image> loading;
@@ -30,30 +33,30 @@ final class SlideshowPane extends BorderPane implements AutoCloseable {
         this.images = List.copyOf(images);
         setId("archive-slideshow");
         playing = images.size() > 1;
-        var previous = ArchiveIcons.PREVIOUS.button("Zurück");
-        previous.setOnAction(event -> show(current - 1));
-        var next = ArchiveIcons.NEXT.button("Weiter");
-        next.setOnAction(event -> show(current + 1));
-        previous.setDisable(images.size() == 1);
-        next.setDisable(images.size() == 1);
-        playback.setDisable(images.size() == 1);
+        canNavigate = new SimpleBooleanProperty(images.size() > 1);
+        var previous = new Command(canNavigate, () -> show(current - 1));
+        var next = new Command(canNavigate, () -> show(current + 1));
+        toolbar = DocumentFxml.load("SlideshowToolbar.fxml",
+                new ReaderToolbar.Navigation(previous, next, "Zurück", "Weiter"));
+        playback = (Button) toolbar.view().getRoot().lookup("#playback");
+        playback.disableProperty().bind(canNavigate.not());
         playback.setOnAction(event -> {
             playing = !playing;
             updatePlayback();
             if (playing && loading == null) timer.playFromStart();
         });
         updatePlayback();
-        setTop(new HBox(8, previous, playback, next));
+        setTop(toolbar.view().getRoot());
         setCenter(ArchiveImages.canvas(picture));
         status.setPadding(new Insets(6));
         setBottom(status);
         setOnKeyPressed(event -> {
-            if (event.getCode() == KeyCode.LEFT) show(current - 1);
-            else if (event.getCode() == KeyCode.RIGHT) show(current + 1);
+            if (event.getCode() == KeyCode.LEFT) previous.execute();
+            else if (event.getCode() == KeyCode.RIGHT) next.execute();
             else return;
             event.consume();
         });
-        timer.setOnFinished(event -> show(current + 1));
+        timer.setOnFinished(event -> next.execute());
         show(start);
     }
 
@@ -94,6 +97,10 @@ final class SlideshowPane extends BorderPane implements AutoCloseable {
     }
 
     @Override public void close() {
+        canNavigate.set(false);
+        playback.disableProperty().unbind();
+        playback.setOnAction(null);
+        toolbar.close();
         timer.stop();
         if (loading != null) {
             loading.cancel();

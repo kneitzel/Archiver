@@ -2,11 +2,12 @@ package de.neitzel.archiver.ui;
 
 import de.neitzel.archiver.core.ReadingProgress.Anchor;
 import de.neitzel.archiver.document.PdfFile;
+import de.neitzel.fx.view.Command;
 import java.awt.image.BufferedImage;
 import javafx.application.Platform;
 import javafx.concurrent.Task;
-import javafx.geometry.Insets;
-import javafx.scene.control.Button;
+import javafx.beans.property.SimpleBooleanProperty;
+import javafx.beans.property.SimpleIntegerProperty;
 import javafx.scene.control.ChoiceBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
@@ -19,7 +20,6 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.HBox;
 
 final class PdfPane extends BorderPane {
     private final PdfFile pdf;
@@ -27,16 +27,16 @@ final class PdfPane extends BorderPane {
     private final Label status;
     private final ImageView image = new ImageView();
     private final ScrollPane scroll = new ScrollPane(image);
-    private final Button previous = ArchiveIcons.PREVIOUS.button("Vorige Seite");
-    private final Button next = ArchiveIcons.NEXT.button("Nächste Seite");
-    private final TextField pageNumber = new TextField();
-    private int page = -1;
+    private final DocumentFxml toolbar;
+    private final TextField pageNumber;
+    private final SimpleIntegerProperty page = new SimpleIntegerProperty(-1);
+    private final SimpleBooleanProperty rendering = new SimpleBooleanProperty();
+    private final SimpleBooleanProperty closed = new SimpleBooleanProperty();
     private double x;
     private double y;
     private double zoom = 1;
     private String anchor = "";
     private Task<Rendered> loading;
-    private boolean closed;
 
     private record Rendered(BufferedImage image, String anchor) {}
 
@@ -49,19 +49,26 @@ final class PdfPane extends BorderPane {
         scroll.setPannable(true);
         scroll.viewportBoundsProperty().addListener((value, before, after) -> layoutPage());
 
-        previous.setOnAction(event -> go(page - 1));
-        next.setOnAction(event -> go(page + 1));
-        pageNumber.setAccessibleText("Seite");
-        pageNumber.setPrefColumnCount(4);
+        var available = closed.not().and(rendering.not());
+        var previous = new Command(available.and(page.greaterThan(0)), () -> go(page.get() - 1));
+        var next = new Command(available.and(page.lessThan(pdf.pages() - 1)), () -> go(page.get() + 1));
+        toolbar = DocumentFxml.load("PdfToolbar.fxml",
+                new ReaderToolbar.Navigation(previous, next, "Vorige Seite", "Nächste Seite"));
+        var actions = toolbar.view().getRoot();
+        pageNumber = (TextField) actions.lookup("#page-number");
+        if (pdf.pages() == 0) pageNumber.setDisable(true);
+        else pageNumber.disableProperty().bind(available.not());
+        ((Label) actions.lookup("#page-count")).setText("von " + pdf.pages());
+        ReaderToolbar.installReaderShortcuts(this, previous, next);
         pageNumber.setOnAction(event -> {
             try {
                 go(Integer.parseInt(pageNumber.getText().strip()) - 1);
             } catch (NumberFormatException e) {
-                pageNumber.setText(Integer.toString(page + 1));
+                pageNumber.setText(Integer.toString(page.get() + 1));
             }
         });
-        var zoomChoice = new ChoiceBox<String>();
-        zoomChoice.setAccessibleText("PDF-Zoom");
+        @SuppressWarnings("unchecked")
+        var zoomChoice = (ChoiceBox<String>) actions.lookup("#page-zoom");
         zoomChoice.getItems().setAll("75 %", "100 %", "125 %", "150 %", "200 %", "250 %");
         zoomChoice.setValue("100 %");
         zoomChoice.valueProperty().addListener((value, before, after) -> {
@@ -80,33 +87,25 @@ final class PdfPane extends BorderPane {
                 Platform.runLater(this::observeScroll);
             }
         });
-        var actions = new HBox(9, previous, next, new Label("Seite"), pageNumber,
-                new Label("von " + pdf.pages()), new Label("Zoom"), zoomChoice);
-        actions.setPadding(new Insets(8));
         setTop(actions);
         setCenter(scroll);
         if (pdf.pages() > 0) {
             load(Math.clamp(start.unit(), 0, pdf.pages() - 1), start.x(), start.y(), false);
         } else {
-            previous.setDisable(true);
-            next.setDisable(true);
-            pageNumber.setDisable(true);
             status.setText("Das PDF enthält keine Seiten.");
         }
     }
 
     private void go(int target) {
-        if (target != page && target >= 0 && target < pdf.pages() && loading == null) {
+        if (!closed.get() && target != page.get() && target >= 0 && target < pdf.pages() && !rendering.get()) {
             load(target, 0, 0, true);
         } else {
-            pageNumber.setText(Integer.toString(page + 1));
+            pageNumber.setText(Integer.toString(page.get() + 1));
         }
     }
 
     private void load(int target, double requestedX, double requestedY, boolean userNavigated) {
-        previous.setDisable(true);
-        next.setDisable(true);
-        pageNumber.setDisable(true);
+        rendering.set(true);
         var task = new Task<Rendered>() {
             @Override protected Rendered call() throws Exception {
                 var pixels = pdf.render(target);
@@ -121,11 +120,10 @@ final class PdfPane extends BorderPane {
         };
         loading = task;
         task.setOnSucceeded(event -> {
+            if (loading != task || closed.get()) return;
             loading = null;
-            if (closed) {
-                return;
-            }
-            page = target;
+            page.set(target);
+            rendering.set(false);
             x = requestedX;
             y = requestedY;
             anchor = task.getValue().anchor();
@@ -137,7 +135,9 @@ final class PdfPane extends BorderPane {
             }
         });
         task.setOnFailed(event -> {
+            if (loading != task || closed.get()) return;
             loading = null;
+            rendering.set(false);
             navigationState();
             status.setText("PDF-Seite konnte nicht angezeigt werden: " + task.getException().getMessage());
         });
@@ -145,10 +145,7 @@ final class PdfPane extends BorderPane {
     }
 
     private void navigationState() {
-        previous.setDisable(page <= 0);
-        next.setDisable(page + 1 >= pdf.pages());
-        pageNumber.setDisable(false);
-        pageNumber.setText(Integer.toString(page + 1));
+        pageNumber.setText(Integer.toString(page.get() + 1));
     }
 
     private void layoutPage() {
@@ -157,7 +154,7 @@ final class PdfPane extends BorderPane {
         }
         image.setFitWidth(Math.max(1, (scroll.getViewportBounds().getWidth() - 16) * zoom));
         Platform.runLater(() -> {
-            if (closed) {
+            if (closed.get()) {
                 return;
             }
             scroll.layout();
@@ -167,7 +164,7 @@ final class PdfPane extends BorderPane {
     }
 
     private void observeScroll() {
-        if (closed || loading != null || page < 0) {
+        if (closed.get() || loading != null || page.get() < 0) {
             return;
         }
         double width = image.getBoundsInLocal().getWidth();
@@ -184,7 +181,7 @@ final class PdfPane extends BorderPane {
     }
 
     private void record() {
-        tracker.moved(new Anchor(page, -1, x, y, anchor));
+        tracker.moved(new Anchor(page.get(), -1, x, y, anchor));
     }
 
     private static double toScroll(double fraction, double size, double visible) {
@@ -204,7 +201,11 @@ final class PdfPane extends BorderPane {
     }
 
     void close() {
-        closed = true;
+        if (closed.get()) return;
+        closed.set(true);
+        pageNumber.disableProperty().unbind();
+        pageNumber.setOnAction(null);
+        toolbar.close();
         if (loading != null) {
             loading.cancel();
         }

@@ -2,10 +2,12 @@ package de.neitzel.archiver.ui;
 
 import de.neitzel.archiver.core.ReadingProgress.Anchor;
 import de.neitzel.archiver.document.EpubBook;
+import de.neitzel.fx.view.Command;
 import java.util.stream.IntStream;
 import javafx.application.Platform;
 import javafx.concurrent.Worker;
-import javafx.geometry.Insets;
+import javafx.beans.property.SimpleBooleanProperty;
+import javafx.beans.property.SimpleIntegerProperty;
 import javafx.scene.control.Button;
 import javafx.scene.control.ChoiceBox;
 import javafx.scene.control.Label;
@@ -13,7 +15,6 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.HBox;
 import javafx.scene.web.WebView;
 import javafx.util.StringConverter;
 
@@ -29,16 +30,15 @@ final class EpubPane extends BorderPane {
     private final WebView view = new WebView();
     private final EpubBook book;
     private final ReadingTracker tracker;
-    private final Button previous = ArchiveIcons.PREVIOUS.button("Voriges Kapitel");
-    private final Button next = ArchiveIcons.NEXT.button("Nächstes Kapitel");
-    private final ChoiceBox<Integer> chapters = new ChoiceBox<>();
-    private int unit;
+    private final DocumentFxml toolbar;
+    private final ChoiceBox<Integer> chapters;
+    private final SimpleIntegerProperty unit = new SimpleIntegerProperty();
+    private final SimpleBooleanProperty closed = new SimpleBooleanProperty();
     private int block;
     private int fontSize = 18;
     private boolean userNavigated;
     private boolean updatingChapter;
     private boolean loading;
-    private boolean closed;
 
     EpubPane(EpubBook book, Anchor start, ReadingTracker tracker, Label status) {
         this.book = book;
@@ -46,13 +46,13 @@ final class EpubPane extends BorderPane {
         view.setContextMenuEnabled(false);
         view.getEngine().setCreatePopupHandler(options -> null);
         view.getEngine().getLoadWorker().stateProperty().addListener((value, before, after) -> {
-            if (after == Worker.State.SUCCEEDED && !closed) {
+            if (after == Worker.State.SUCCEEDED && !closed.get()) {
                 loading = false;
                 applyLayout();
                 if (userNavigated) {
                     record();
                 }
-            } else if (after == Worker.State.FAILED) {
+            } else if (after == Worker.State.FAILED && !closed.get()) {
                 status.setText("EPUB-Kapitel konnte nicht angezeigt werden.");
             }
         });
@@ -61,7 +61,15 @@ final class EpubPane extends BorderPane {
         view.addEventFilter(KeyEvent.KEY_RELEASED, event -> Platform.runLater(this::observeScroll));
         view.widthProperty().addListener((value, before, after) -> Platform.runLater(this::applyLayout));
 
-        chapters.setAccessibleText("Kapitel");
+        var previous = new Command(closed.not().and(unit.greaterThan(0)), () -> show(unit.get() - 1, 0, true));
+        var next = new Command(closed.not().and(unit.lessThan(book.chapters().size() - 1)),
+                () -> show(unit.get() + 1, 0, true));
+        toolbar = DocumentFxml.load("EpubToolbar.fxml",
+                new ReaderToolbar.Navigation(previous, next, "Voriges Kapitel", "Nächstes Kapitel"));
+        var actions = toolbar.view().getRoot();
+        @SuppressWarnings("unchecked")
+        var chapterChoice = (ChoiceBox<Integer>) actions.lookup("#chapters");
+        chapters = chapterChoice;
         chapters.getItems().setAll(IntStream.range(0, book.chapters().size()).boxed().toList());
         chapters.setConverter(new StringConverter<>() {
             @Override public String toString(Integer value) {
@@ -76,21 +84,21 @@ final class EpubPane extends BorderPane {
                 show(after, 0, true);
             }
         });
-        previous.setOnAction(event -> show(unit - 1, 0, true));
-        next.setOnAction(event -> show(unit + 1, 0, true));
-        var smaller = ArchiveIcons.SMALLER_TEXT.button("Kleinere Schrift");
+        var smaller = (Button) actions.lookup("#smaller");
+        var larger = (Button) actions.lookup("#larger");
+        ArchiveIcons.SMALLER_TEXT.install(smaller, "Kleinere Schrift");
+        ArchiveIcons.LARGER_TEXT.install(larger, "Größere Schrift");
         smaller.setOnAction(event -> resize(-2));
-        var larger = ArchiveIcons.LARGER_TEXT.button("Größere Schrift");
         larger.setOnAction(event -> resize(2));
-        var actions = new HBox(8, previous, next, chapters, smaller, larger);
-        actions.setPadding(new Insets(8));
+        ReaderToolbar.installReaderShortcuts(this, previous, next);
         setTop(actions);
         setCenter(view);
         show(Math.clamp(start.unit(), 0, book.chapters().size() - 1), start.block(), false);
     }
 
     private void show(int unit, int requestedBlock, boolean deliberate) {
-        this.unit = unit;
+        if (closed.get()) return;
+        this.unit.set(unit);
         int count = book.chapters().get(unit).paragraphs().size();
         block = count == 0 ? -1 : Math.clamp(requestedBlock, 0, count - 1);
         userNavigated = deliberate;
@@ -98,8 +106,6 @@ final class EpubPane extends BorderPane {
         updatingChapter = true;
         chapters.setValue(unit);
         updatingChapter = false;
-        previous.setDisable(unit == 0);
-        next.setDisable(unit + 1 == book.chapters().size());
         view.getEngine().loadContent(DocumentViews.html(book.chapters().get(unit).html()));
     }
 
@@ -109,7 +115,7 @@ final class EpubPane extends BorderPane {
     }
 
     private void applyLayout() {
-        if (loading || closed) {
+        if (loading || closed.get()) {
             return;
         }
         view.getEngine().executeScript("""
@@ -123,7 +129,7 @@ final class EpubPane extends BorderPane {
     }
 
     private void observeScroll() {
-        if (loading || closed) {
+        if (loading || closed.get()) {
             return;
         }
         Object value = view.getEngine().executeScript(VISIBLE_BLOCK);
@@ -134,13 +140,15 @@ final class EpubPane extends BorderPane {
     }
 
     private void record() {
-        var fragments = book.chapters().get(unit).paragraphs();
+        var fragments = book.chapters().get(unit.get()).paragraphs();
         String fingerprint = block < 0 ? "" : fragments.get(block).anchor();
-        tracker.moved(new Anchor(unit, block, 0, 0, fingerprint));
+        tracker.moved(new Anchor(unit.get(), block, 0, 0, fingerprint));
     }
 
     void close() {
-        closed = true;
+        if (closed.get()) return;
+        closed.set(true);
+        toolbar.close();
         view.getEngine().getLoadWorker().cancel();
         view.getEngine().loadContent("");
     }

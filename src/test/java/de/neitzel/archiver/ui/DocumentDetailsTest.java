@@ -98,7 +98,10 @@ class DocumentDetailsTest {
                     details.update(details.entry(), List.of(), false, busy);
                     assertTrue(input.isDisabled());
                     assertTrue(add.isDisabled());
-                } finally { stage.close(); }
+                } finally {
+                    details.close();
+                    stage.close();
+                }
             });
         }
     }

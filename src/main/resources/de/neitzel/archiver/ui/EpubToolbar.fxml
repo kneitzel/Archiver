@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import de.neitzel.fx.view.BindingList?>
+<?import de.neitzel.fx.view.CommandBinding?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ChoiceBox?>
+<?import javafx.scene.layout.HBox?>
+
+<HBox xmlns:fx="http://javafx.com/fxml/1" fx:controller="de.neitzel.archiver.ui.ReaderToolbar" spacing="8">
+    <padding><Insets top="8" right="8" bottom="8" left="8"/></padding>
+    <fx:define>
+        <BindingList>
+            <CommandBinding control="previous" path="previous"/>
+            <CommandBinding control="next" path="next"/>
+        </BindingList>
+    </fx:define>
+    <Button fx:id="previous" id="previous-chapter"/>
+    <Button fx:id="next" id="next-chapter"/>
+    <ChoiceBox fx:id="chapters" accessibleText="Kapitel"/>
+    <Button fx:id="smaller"/>
+    <Button fx:id="larger"/>
+</HBox>
