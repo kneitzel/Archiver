@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import de.neitzel.fx.view.BindingList?>
+<?import de.neitzel.fx.view.DirectBinding?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.GridPane?>
+<GridPane xmlns:fx="http://javafx.com/fxml/1" fx:controller="de.neitzel.archiver.ui.ConnectionForm" hgap="10" vgap="7">
+    <fx:define>
+        <BindingList>
+            <DirectBinding control="security" property="items" path="securityChoices" direction="view"/>
+            <DirectBinding control="protocol" property="value" path="protocol" direction="both"/>
+            <DirectBinding control="endpoint" property="text" path="endpoint" direction="both"/>
+            <DirectBinding control="security" property="value" path="security" direction="both"/>
+            <DirectBinding control="port" property="text" path="port" direction="both"/>
+            <DirectBinding control="user" property="text" path="user" direction="both"/>
+            <DirectBinding control="account" property="text" path="account" direction="both"/>
+            <DirectBinding control="secret" property="text" path="secret" direction="both"/>
+            <DirectBinding control="remember" property="selected" path="remember" direction="both"/>
+            <DirectBinding control="folders" property="text" path="folders" direction="both"/>
+            <DirectBinding control="days" property="text" path="days" direction="both"/>
+            <DirectBinding control="port" property="disable" path="isJmap" direction="view"/>
+            <DirectBinding control="account" property="disable" path="isImap" direction="view"/>
+            <DirectBinding control="secret" property="disable" path="useSavedSecret" direction="view"/>
+            <DirectBinding control="endpoint" property="promptText" path="endpointExample" direction="view"/>
+            <DirectBinding control="error" property="text" path="error" direction="view"/>
+        </BindingList>
+    </fx:define>
+    <Label text="%server.protocol" GridPane.rowIndex="0"/>
+    <ComboBox fx:id="protocol" GridPane.columnIndex="1" GridPane.rowIndex="0"/>
+    <Label text="%server.endpoint" GridPane.rowIndex="1"/>
+    <TextField fx:id="endpoint" GridPane.columnIndex="1" GridPane.rowIndex="1"/>
+    <Label text="%server.tls" GridPane.rowIndex="2"/>
+    <ComboBox fx:id="security" GridPane.columnIndex="1" GridPane.rowIndex="2"/>
+    <Label text="%server.port" GridPane.rowIndex="3"/>
+    <TextField fx:id="port" GridPane.columnIndex="1" GridPane.rowIndex="3"/>
+    <Label text="%server.user" GridPane.rowIndex="4"/>
+    <TextField fx:id="user" GridPane.columnIndex="1" GridPane.rowIndex="4"/>
+    <Label text="%server.jmap" GridPane.rowIndex="5"/>
+    <TextField fx:id="account" promptText="%server.primary" GridPane.columnIndex="1" GridPane.rowIndex="5"/>
+    <Label text="%server.password" GridPane.rowIndex="6"/>
+    <PasswordField fx:id="secret" promptText="%server.newSecret" GridPane.columnIndex="1" GridPane.rowIndex="6"/>
+    <CheckBox fx:id="remember" text="%server.keychain" GridPane.columnIndex="1" GridPane.rowIndex="7"/>
+    <Label text="%server.scope" GridPane.rowIndex="8"/>
+    <TextArea fx:id="folders" prefRowCount="2" promptText="%server.folderHint" GridPane.columnIndex="1" GridPane.rowIndex="8"/>
+    <Label text="%server.retention" GridPane.rowIndex="9"/>
+    <TextField fx:id="days" GridPane.columnIndex="1" GridPane.rowIndex="9"/>
+    <Label text="%server.retentionHelp" GridPane.columnIndex="1" GridPane.rowIndex="10"/>
+    <Label fx:id="error" wrapText="true" GridPane.columnIndex="1" GridPane.rowIndex="11"/>
+</GridPane>
