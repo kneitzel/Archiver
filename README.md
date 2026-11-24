@@ -36,15 +36,11 @@ Unter **Bearbeiten → Suchen …** ergänzt **Gelöschte Dateien einbeziehen** 
 
 Die [lokalen KI-Ablagevorschläge](https://gitea.neitzel.de/konrad/workspace-java/src/branch/main/docs/issues/2026-11-20-mailarchive-universelles-archiv/ki-ablagevorschlaege.md) sind als zukünftiges Feature dokumentiert. Die Umsetzung ist zurückgestellt.
 
-## Mailbestand übernehmen und abgleichen
+## Mailkonto anlegen und abgleichen
 
-Kopiere den Altarchiv-Ordner mitsamt EML-Dateien und geschlossener MailArchive-Datenbank in das Archiver-Archiv. Beim beschreibbaren Öffnen, unter **Archiv → Neu einlesen** und beim Neuaufbau des Volltextindexes fragt Archiver, ob es erkannte Mailkonten übernehmen soll. Dazu gehören MailArchive-Datenbanken mit lokal zuordenbarem EML-Ordner und Altarchive mit `config.yml` und `eml/`. **Später** verschiebt die Frage bis zum nächsten Öffnen. Lose EML-Dateien sind über die normale Archivsuche auffindbar.
+Öffne **Mail → Mailkonten verwalten … → Neues Mailkonto …**. Gib einen Kontonamen und einen Ordnerpfad relativ zum Archiv ein, zum Beispiel `Meine Emails/Privat`. Archiver legt fehlende Ordner an oder verwendet einen vorhandenen EML-Ordner. Jedes Konto braucht einen eigenen Mail-Teilbaum. Ein gemeinsamer Sammelordner kann mehrere Konten enthalten.
 
-Bestätigte Konten erscheinen unter **Mail → Mailkonten verwalten …**. Hat derselbe Ordner bereits ein lokales Konto ohne Serververbindung, ergänzt Archiver dieses Konto. Bei einer kopierten MailArchive-Datenbank ordnet Archiver den alten Pfad anhand der mitkopierten Ordnerstruktur zu. Der kopierte Ordner sollte dafür seinen bisherigen Namen behalten.
-
-Archiver übernimmt bekannte Kontoeinstellungen und Abgleichdaten. Zugangsdaten gibst du beim ersten Abgleich ein oder speicherst sie über **Serververbindung …** im Systemschlüsselbund. Bei Go-Altarchiven werden Teil-Tage in der Aufbewahrungsfrist auf volle Tage aufgerundet. Wenn das Altprofil Port 143 ohne direktes TLS verwendet, verlangt Archiver STARTTLS.
-
-Beim Altarchiv mit separatem Suchindex indiziert Archiver den Bestand neu. Erst danach entfernt es eine eindeutig als alter Volltextindex erkannte `database.search.db`. Originale, Abgleichdatenbanken und unbekannte Altdateien bleiben erhalten. Bei einem Fehler beim Indexaufbau bietet der nächste Scan die Übernahme erneut an.
+Das Konto beginnt als lokaler EML-Bestand. Über **Serververbindung …** kannst du IMAP oder JMAP einrichten und Zugangsdaten im Systemschlüsselbund speichern. Vorhandene EML-Dateien lassen sich wie andere Archivdateien ablegen, anzeigen und durchsuchen. Die automatische Übernahme von Konten aus alten MailArchive-Datenbanken oder aus `config.yml` ist entfallen. Bereits eingerichtete und früher übernommene Konten stehen in der Kontenliste.
 
 1. **Mailabgleich aktivieren** schaltet Abruf und Prüflauf für das gewählte Konto frei.
 2. **Abrufen ohne Löschen** ist jederzeit nach Aktivierung möglich. **Prüflauf ohne Löschen** prüft die Zuordnungen gegen die Servernachrichten und zeigt bestätigte und übersprungene Fälle.
@@ -53,9 +49,17 @@ Beim Altarchiv mit separatem Suchindex indiziert Archiver den Bestand neu. Erst 
 
 ## Ordneransicht und Anzeigeprofile
 
-Archiver speichert Spaltenauswahl, Reihenfolge, Breiten, Sortierung, Gruppierung und Zeilen pro Seite automatisch für den aktuellen Ordner. Such- und Spaltenfilter bleiben tabbezogen. Die Einstellungen liegen in der Benutzerkonfiguration und lassen sich auch in schreibgeschützt geöffneten Archiven ändern.
+Archiver speichert Spaltenauswahl, Reihenfolge, Breiten, Sortierung, Gruppierung und Zeilen pro Seite automatisch für den aktuellen Ordner. Such- und Spaltenfilter bleiben tabbezogen. Individuelle Layoutänderungen liegen in der Benutzerkonfiguration und lassen sich auch in schreibgeschützt geöffneten Archiven speichern.
 
-Im Feld **Anzeigeprofil** kannst du ein Profil auswählen oder einen neuen Namen eingeben. Das Diskettensymbol speichert die aktuelle Ansicht unter diesem Namen. Unterordner ohne eigene Profilauswahl erben das nächstgelegene Profil. Lokale Anpassungen haben Vorrang. Der Rücksetzknopf entfernt sie und zeigt wieder die aktuelle Version des gewählten oder geerbten Profils. Ohne Profil dient die Standardansicht als Ausgangspunkt.
+Das Spaltenmenü bietet zusätzliche Metadaten aus den Dateien. Für EML sind das **Betreff**, **Absender**, **An**, **CC** und **Nachrichtendatum**. EPUB bietet **Buchtitel**, **Autor(en)**, **Verlag** und **Sprache**. Fehlende Angaben bleiben leer. Archiver erfasst die Werte beim Einlesen, auch für bereits katalogisierte Dateien.
+
+Im Feld **Anzeigeprofil** kannst du ein Profil auswählen oder einen neuen Namen eingeben. Das Diskettensymbol speichert die aktuelle Ansicht. **Standard** zeigt die bisherige Ansicht mit ausgeblendeten Metadatenspalten. Ab dem Basisordner eines Mailkontos gilt automatisch **Email** mit Betreff, Absender, CC und Nachrichtendatum. **Sent Emails** kannst du für Gesendet-Ordner auswählen. Es zeigt **An** anstelle von **Absender**.
+
+Unterordner ohne eigene Profilauswahl erben das nächstgelegene Profil innerhalb ihrer Profilgrenze. Am Basisordner eines Mailkontos beginnt die Vererbung mit **Email**, sofern dort kein Profil ausgewählt ist. Lokale Layoutänderungen haben Vorrang. Der Rücksetzknopf neben der Profilauswahl entfernt diese Änderungen für den aktuellen Ordner.
+
+Unter **Profile …** lassen sich eigene Profile löschen. Betroffene Ordner erben anschließend wieder. Gespeicherte Änderungen an einem Standardprofil gehören zum Archiv. **Auf Standard zurücksetzen** stellt die eingebaute Fassung wieder her und erhält die Zuordnungen zum Profil.
+
+Benannte Anzeigeprofile und ihre Ordnerzuordnungen liegen in der Archivdatenbank und ziehen mit dem Archiv um. Ein schreibgeschützt geöffnetes Archiv zeigt die gespeicherten Profile an. Änderungen an Profilen oder Zuordnungen benötigen Schreibzugriff. Beim ersten beschreibbaren Öffnen übernimmt Archiver die bisherigen Profile, die einem Ordner dieses Archivs zugeordnet waren. Globale Profile ohne Zuordnung bleiben in der alten Benutzerkonfiguration.
 
 ## Suchen, anzeigen und weiterlesen
 

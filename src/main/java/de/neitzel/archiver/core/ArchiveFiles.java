@@ -15,6 +15,16 @@ final class ArchiveFiles {
         Relocation(Path source, Path target) { this(source, target, Contents.EMPTY); }
     }
 
+    static Set<String> mailAccountRoots(Connection db) throws SQLException {
+        if (!ArchiveCatalog.hasTable(db, "accounts")) return Set.of();
+        var roots = new HashSet<String>();
+        try (var sql = db.createStatement();
+             var rows = sql.executeQuery("SELECT root FROM accounts WHERE root NOT LIKE '.Trash/%'")) {
+            while (rows.next()) roots.add(rows.getString(1));
+        }
+        return roots;
+    }
+
     static Set<String> serverBoundPaths(Connection db) throws SQLException {
         if (!ArchiveCatalog.hasTable(db, "remote_file") || !ArchiveCatalog.hasTable(db, "accounts")) return Set.of();
         var paths = new HashSet<String>();
@@ -236,7 +246,7 @@ final class ArchiveFiles {
                         for (String table : List.of("jmap_state", "jmap_object", "jmap_account"))
                             if (ArchiveCatalog.hasTable(db, table)) execute(db, "DELETE FROM " + table
                                     + " WHERE source IN (SELECT id FROM sources WHERE owner=?)", account.getKey());
-                    for (String table : List.of("mail", "folder", "placement", "observed_file", "remote_file", "legacy_mail_imports", "sources"))
+                    for (String table : List.of("mail", "folder", "placement", "observed_file", "remote_file", "sources"))
                         if (ArchiveCatalog.hasTable(db, table)) execute(db, "DELETE FROM " + table + " WHERE owner=?", account.getKey());
                     execute(db, "DELETE FROM accounts WHERE id=?", account.getKey());
                 } else try (var update = db.prepareStatement("UPDATE accounts SET root=?,needs_verify=1 WHERE id=?")) {

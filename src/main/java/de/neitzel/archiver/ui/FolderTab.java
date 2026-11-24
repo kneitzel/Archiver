@@ -43,6 +43,7 @@ public final class FolderTab implements HasViewModel, AutoCloseable {
     @FXML ComboBox<String> profiles;
     @FXML Button saveProfile;
     @FXML Button clearLayout;
+    @FXML Button manageProfiles;
     private State state;
 
     enum View {

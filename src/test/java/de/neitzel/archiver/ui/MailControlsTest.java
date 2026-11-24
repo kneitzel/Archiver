@@ -3,11 +3,14 @@ package de.neitzel.archiver.ui;
 import de.neitzel.archiver.archive.ArchiveDatabase.Account;
 import de.neitzel.archiver.archive.ArchiveDatabase.Profile;
 import de.neitzel.archiver.archive.ArchiveDatabase.Source;
+import de.neitzel.archiver.archive.MailAccounts;
 import de.neitzel.archiver.archive.MailAccounts.Phase;
+import de.neitzel.archiver.core.LocalArchive;
 import de.neitzel.fx.i18n.Localizer;
 import de.neitzel.fx.view.ViewLoader;
 import de.neitzel.fx.view.ViewModelContext;
 import de.neitzel.injection.ApplicationContext;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.FutureTask;
@@ -26,15 +29,19 @@ import javafx.stage.Stage;
 import javafx.stage.Window;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MailControlsTest {
+    @TempDir Path temporary;
+
     @BeforeAll
     static void toolkit() throws Exception {
         FolderContentsSelectionTest.toolkit();
+        fx(() -> Platform.setImplicitExit(false));
     }
 
     @Test
@@ -48,6 +55,7 @@ class MailControlsTest {
                 var busy = field(dialog, "busy", SimpleBooleanProperty.class);
                 var source = property(dialog, "source", Source.class);
                 var phase = property(dialog, "phase", Phase.class);
+                assertFalse(root.lookup("#create").isDisabled());
                 assertActions(root, false, false, false, false, false);
                 @SuppressWarnings("unchecked")
                 var accounts = (ListView<Account>) root.lookup("#accounts");
@@ -80,6 +88,7 @@ class MailControlsTest {
                 confirmation.get(4, TimeUnit.SECONDS);
                 assertFalse(dialog.changed());
                 busy.set(true);
+                assertTrue(root.lookup("#create").isDisabled());
                 assertActions(root, false, false, false, false, false);
                 busy.set(false);
                 phase.set(Phase.VERIFIED);
@@ -89,6 +98,63 @@ class MailControlsTest {
                 stage.hide();
             }
         });
+    }
+
+    @Test
+    void createsAndSelectsTheFirstAccount() throws Exception {
+        try (var archive = new LocalArchive(temporary, false)) {
+            archive.refresh();
+            var mail = new MailAccounts(archive);
+            var created = new java.util.concurrent.CompletableFuture<Account>();
+            fx(() -> {
+                var dialog = new MailDialog(null, mail);
+                var stage = field(dialog, "window", Stage.class);
+                var root = stage.getScene().getRoot();
+                @SuppressWarnings("unchecked")
+                var accounts = (ListView<Account>) root.lookup("#accounts");
+                accounts.getSelectionModel().selectedItemProperty().addListener((observable, before, after) -> {
+                    if (after == null) return;
+                    created.complete(after);
+                    Platform.runLater(stage::hide);
+                });
+                var input = new FutureTask<Void>(() -> {
+                    var pane = Window.getWindows().stream()
+                            .filter(window -> window != stage && window.isShowing())
+                            .map(Window::getScene).filter(java.util.Objects::nonNull)
+                            .map(javafx.scene.Scene::getRoot).filter(DialogPane.class::isInstance)
+                            .map(DialogPane.class::cast).findFirst().orElseThrow();
+                    var confirm = pane.getButtonTypes().getFirst();
+                    assertTrue(pane.lookupButton(confirm).isDisabled());
+                    ((TextField) pane.lookup("#mail-account-name")).setText("Privat");
+                    ((TextField) pane.lookup("#mail-account-folder")).setText("Meine Emails/Privat");
+                    ((Button) pane.lookupButton(confirm)).fire();
+                    return null;
+                });
+                Platform.runLater(() -> {
+                    Platform.runLater(input);
+                    ((Button) root.lookup("#create")).fire();
+                });
+                var timeout = new javafx.animation.PauseTransition(javafx.util.Duration.seconds(6));
+                timeout.setOnFinished(event -> {
+                    Window.getWindows().stream().filter(window -> window != stage && window.isShowing())
+                            .filter(window -> window.getScene().getRoot() instanceof DialogPane)
+                            .toList().forEach(Window::hide);
+                    stage.hide();
+                });
+                timeout.play();
+                try {
+                    stage.showAndWait();
+                    input.get(1, TimeUnit.SECONDS);
+                    assertTrue(dialog.changed());
+                } finally {
+                    timeout.stop();
+                }
+            });
+            var account = created.get(1, TimeUnit.SECONDS);
+            assertEquals("Privat", account.name());
+            assertEquals(List.of(account), mail.accounts());
+            assertTrue(Files.isDirectory(temporary.resolve("Meine Emails/Privat")));
+        }
     }
 
     @Test

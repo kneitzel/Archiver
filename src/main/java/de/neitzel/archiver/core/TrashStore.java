@@ -58,17 +58,21 @@ final class TrashStore {
     static List<LocalArchive.Entry> files(Connection db) throws SQLException {
         if (!ArchiveCatalog.hasTable(db, "trash_items")) return List.of();
         var result = new ArrayList<LocalArchive.Entry>();
+        var columns = DocumentIndex.indexColumns(db);
+        var subject = columns.contains("subject") ? "d.subject" : "NULL";
+        var metadata = columns.contains("metadata") ? "d.metadata" : "NULL";
         try (var sql = db.createStatement(); var rows = sql.executeQuery("""
-                SELECT e.metadata,t.original_path,t.storage_path,d.status,d.subject
+                SELECT e.metadata,t.original_path,t.storage_path,d.status,%s,%s
                 FROM trash_entries e JOIN trash_items t ON t.id=e.trash_id
                 LEFT JOIN indexed_documents d ON d.id=e.id
                 WHERE t.state='TRASHED' AND e.retired=0 ORDER BY e.original_path
-                """)) {
+                """.formatted(subject, metadata))) {
             while (rows.next()) {
                 var row = JSON.fromJson(rows.getString(1), ArchiveCatalog.Row.class);
                 String physical = rows.getString(3) + row.path().substring(rows.getString(2).length());
                 var entry = entry(row, physical);
-                result.add(rows.getString(4) == null ? entry : entry.indexed(new DocumentIndex.Info(rows.getString(4), rows.getString(5))));
+                result.add(rows.getString(4) == null ? entry : entry.indexed(new DocumentIndex.Info(
+                        rows.getString(4), rows.getString(5), DocumentIndex.decode(rows.getString(6)))));
             }
         }
         return List.copyOf(result);

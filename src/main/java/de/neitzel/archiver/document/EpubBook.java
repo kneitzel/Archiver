@@ -18,7 +18,11 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.parser.Parser;
 
-public record EpubBook(String text, List<Chapter> chapters, String status) {
+public record EpubBook(String text, List<Chapter> chapters, String status, DocumentMetadata.Book metadata) {
+    public EpubBook(String text, List<Chapter> chapters, String status) {
+        this(text, chapters, status, null);
+    }
+
     private static final String BLOCKS = "p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,dt,dd,td,th,figcaption,div,section,article";
     private static final int MAX_TEXT = 64 * 1024 * 1024;
     private static final int MAX_CHAPTER = 10 * 1024 * 1024;
@@ -54,15 +58,11 @@ public record EpubBook(String text, List<Chapter> chapters, String status) {
     }
 
     private static EpubBook read(ZipFile zip, boolean withImages) throws IOException {
-        var container = parse(bytes(zip, "META-INF/container.xml", MAX_CHAPTER), true);
-        var rootfiles = elements(container, "rootfile");
-        if (rootfiles.isEmpty()) {
-            throw new IOException("EPUB-Paketdatei fehlt.");
-        }
-        String packagePath = resource("", rootfiles.getFirst().attr("full-path"));
-        var opf = parse(bytes(zip, packagePath, MAX_CHAPTER), true);
-        var title = elements(opf, "title");
-        var text = new StringBuilder(title.isEmpty() ? "" : title.getFirst().text());
+        var publication = packageDocument(zip);
+        String packagePath = publication.path();
+        var opf = publication.document();
+        var metadata = publication.metadata();
+        var text = new StringBuilder(metadata.title());
         var files = new HashMap<String, Element>();
         for (var entry : elements(opf, "item")) {
             files.put(entry.attr("id"), entry);
@@ -111,7 +111,36 @@ public record EpubBook(String text, List<Chapter> chapters, String status) {
         String status = protectedChapters > 0 ? "EPUB teilweise verschlüsselt (DRM)"
                 : missingChapters > 0 ? "EPUB-Kapitel fehlen"
                 : text.toString().isBlank() ? "EPUB ohne lesbaren Text" : "";
-        return new EpubBook(text.toString(), List.copyOf(chapters), status);
+        return new EpubBook(text.toString(), List.copyOf(chapters), status, metadata);
+    }
+
+    static DocumentMetadata.Book metadata(Path path) throws IOException {
+        try (var zip = new ZipFile(path.toFile())) {
+            return packageDocument(zip).metadata();
+        }
+    }
+
+    private record PackageDocument(String path, Document document, DocumentMetadata.Book metadata) {}
+
+    private static PackageDocument packageDocument(ZipFile zip) throws IOException {
+        var container = parse(bytes(zip, "META-INF/container.xml", MAX_CHAPTER), true);
+        var rootfiles = elements(container, "rootfile");
+        if (rootfiles.isEmpty()) {
+            throw new IOException("EPUB-Paketdatei fehlt.");
+        }
+        String packagePath = resource("", rootfiles.getFirst().attr("full-path"));
+        var opf = parse(bytes(zip, packagePath, MAX_CHAPTER), true);
+        var section = elements(opf, "metadata").stream().findFirst().orElse(null);
+        var metadata = section == null
+                ? new DocumentMetadata.Book("", "", "", "")
+                : new DocumentMetadata.Book(metadataText(section, "title", true), metadataText(section, "creator", false),
+                        metadataText(section, "publisher", false), metadataText(section, "language", false));
+        return new PackageDocument(packagePath, opf, metadata);
+    }
+
+    private static String metadataText(Element section, String name, boolean firstOnly) {
+        var values = elements(section, name).stream().map(Element::text).filter(value -> !value.isBlank());
+        return (firstOnly ? values.limit(1) : values).distinct().collect(java.util.stream.Collectors.joining(", "));
     }
 
     private static Chapter chapter(Document html, int unit) {

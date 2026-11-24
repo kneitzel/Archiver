@@ -1,6 +1,7 @@
 package de.neitzel.archiver.core;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -19,7 +20,7 @@ import org.sqlite.SQLiteConfig;
 
 final class ArchiveCatalog {
     private static final int APPLICATION_ID = 0x41524348;
-    private static final int VERSION = 7;
+    private static final int VERSION = 9;
     private static final Gson JSON = new Gson();
     private static final TypeToken<List<String>> TAGS = new TypeToken<>() {};
 
@@ -289,6 +290,24 @@ final class ArchiveCatalog {
         }
     }
 
+    static JsonObject displayProfiles(Connection db) throws SQLException {
+        if (!hasTable(db, "display_profiles")) return null;
+        try (var query = db.createStatement();
+             var rows = query.executeQuery("SELECT configuration FROM display_profiles WHERE id=1")) {
+            return rows.next() ? JSON.fromJson(rows.getString(1), JsonObject.class) : null;
+        }
+    }
+
+    static void saveDisplayProfiles(Connection db, JsonObject configuration) throws SQLException {
+        try (var update = db.prepareStatement("""
+                INSERT INTO display_profiles(id,configuration) VALUES (1,?)
+                ON CONFLICT(id) DO UPDATE SET configuration=excluded.configuration
+                """)) {
+            update.setString(1, JSON.toJson(configuration));
+            update.executeUpdate();
+        }
+    }
+
     private static void upgrade(Connection connection) throws SQLException {
         connection.setAutoCommit(false);
         try (var statement = connection.createStatement()) {
@@ -331,6 +350,12 @@ final class ArchiveCatalog {
                         path TEXT PRIMARY KEY NOT NULL, parent TEXT, name TEXT NOT NULL, rules TEXT NOT NULL
                     )
                     """);
+            statement.execute("""
+                    CREATE TABLE IF NOT EXISTS display_profiles (
+                        id INTEGER PRIMARY KEY CHECK (id=1), configuration TEXT NOT NULL
+                    )
+                    """);
+            statement.execute("DROP TABLE IF EXISTS legacy_mail_imports");
             statement.execute("PRAGMA application_id = " + APPLICATION_ID);
             statement.execute("PRAGMA user_version = " + VERSION);
             connection.commit();

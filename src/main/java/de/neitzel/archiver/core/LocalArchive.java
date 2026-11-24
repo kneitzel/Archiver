@@ -1,5 +1,7 @@
 package de.neitzel.archiver.core;
 
+import com.google.gson.JsonObject;
+import de.neitzel.archiver.document.DocumentMetadata;
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
@@ -23,6 +25,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 import lombok.Getter;
@@ -46,17 +49,26 @@ public final class LocalArchive implements AutoCloseable {
 
     public record Entry(String path, String folder, String name, String extension,
                         Instant firstSeen, boolean allowed, String id, List<String> tags,
-                        String position, String positionToResolve, String digest, String searchStatus, String subject) {
+                        String position, String positionToResolve, String digest, String searchStatus, String subject,
+                        DocumentMetadata metadata) {
+        public Entry(String path, String folder, String name, String extension, Instant firstSeen, boolean allowed,
+                     String id, List<String> tags, String position, String positionToResolve, String digest,
+                     String searchStatus, String subject) {
+            this(path, folder, name, extension, firstSeen, allowed, id, tags, position, positionToResolve,
+                    digest, searchStatus, subject, DocumentMetadata.EMPTY);
+        }
+
         public boolean provisional() { return id.startsWith("preview:"); }
 
         Entry indexed(DocumentIndex.Info info) {
             return new Entry(path, folder, name, extension, firstSeen, allowed, id, tags, position,
-                    positionToResolve, digest, info.status(), info.subject() == null ? "" : info.subject());
+                    positionToResolve, digest, info.status(), info.subject() == null ? "" : info.subject(),
+                    info.metadata() == null ? DocumentMetadata.EMPTY : info.metadata());
         }
 
         public Entry withTags(List<String> updated) {
             return new Entry(path, folder, name, extension, firstSeen, allowed, id, List.copyOf(updated), position,
-                    positionToResolve, digest, searchStatus, subject);
+                    positionToResolve, digest, searchStatus, subject, metadata);
         }
     }
 
@@ -70,11 +82,16 @@ public final class LocalArchive implements AutoCloseable {
 
     public record Snapshot(List<Folder> folders, List<Entry> entries, long newViolations,
                            List<Pending> pending, Set<String> serverBoundPaths,
-                           List<Entry> deletedEntries, List<TrashItem> trashItems) {
+                           List<Entry> deletedEntries, List<TrashItem> trashItems, Set<String> mailAccountRoots) {
         public Snapshot {
             serverBoundPaths = Set.copyOf(serverBoundPaths);
             deletedEntries = List.copyOf(deletedEntries);
             trashItems = List.copyOf(trashItems);
+            mailAccountRoots = Set.copyOf(mailAccountRoots);
+        }
+        public Snapshot(List<Folder> folders, List<Entry> entries, long newViolations, List<Pending> pending,
+                        Set<String> serverBoundPaths, List<Entry> deletedEntries, List<TrashItem> trashItems) {
+            this(folders, entries, newViolations, pending, serverBoundPaths, deletedEntries, trashItems, Set.of());
         }
         public Snapshot(List<Folder> folders, List<Entry> entries, long newViolations, List<Pending> pending, Set<String> serverBoundPaths) {
             this(folders, entries, newViolations, pending, serverBoundPaths, List.of(), List.of());
@@ -291,7 +308,8 @@ public final class LocalArchive implements AutoCloseable {
             folders = List.copyOf(saved);
         }
         return new Snapshot(folders, List.copyOf(entries), 0, List.copyOf(pending),
-                ArchiveFiles.serverBoundPaths(connection), TrashStore.files(connection), TrashStore.items(connection));
+                ArchiveFiles.serverBoundPaths(connection), TrashStore.files(connection), TrashStore.items(connection),
+                ArchiveFiles.mailAccountRoots(connection));
     }
 
     private void addInferredFolder(Map<String, Folder> folders, String path) {
@@ -371,13 +389,68 @@ public final class LocalArchive implements AutoCloseable {
         return path;
     }
 
-    public void markMailFolder(Path path) throws IOException {
+    public JsonObject displayProfiles() throws IOException {
+        if (Files.notExists(database, LinkOption.NOFOLLOW_LINKS)) return null;
+        try (var db = ArchiveCatalog.open(database, true)) {
+            return ArchiveCatalog.displayProfiles(db);
+        } catch (SQLException | RuntimeException failure) {
+            throw new IOException("Anzeigeprofile konnten nicht gelesen werden.", failure);
+        }
+    }
+
+    public void updateDisplayProfiles(UnaryOperator<JsonObject> edit) throws IOException {
+        writable();
+        try (var db = ArchiveCatalog.open(database, false)) {
+            db.setAutoCommit(false);
+            var updated = edit.apply(ArchiveCatalog.displayProfiles(db));
+            if (updated != null) ArchiveCatalog.saveDisplayProfiles(db, updated);
+            db.commit();
+        } catch (SQLException | RuntimeException failure) {
+            throw new IOException("Anzeigeprofile konnten nicht gespeichert werden.", failure);
+        }
+    }
+
+    public Path mailAccountPath(String relative) throws IOException {
+        writable();
+        var destination = root;
+        for (String part : relative.strip().split("/", -1)) {
+            destination = Placement.file(root, destination, part);
+        }
+        return destination;
+    }
+
+    @FunctionalInterface
+    public interface MailFolderRegistration {
+        void commit() throws SQLException;
+    }
+
+    public synchronized void registerMailFolder(Path path, MailFolderRegistration registration)
+            throws IOException, SQLException {
         writable();
         var destination = mailDirectory(path);
-        var current = FolderRules.read(destination.directory());
-        if (!current.mail()) {
-            new FolderRules(true, current.description(), current.base(), current.add(), current.remove(), current.hiddenFiles())
-                    .write(destination.directory());
+        requireAllowed(destination, "eml");
+        var directory = destination.directory();
+        var config = directory.resolve(FolderRules.FILE_NAME);
+        var previous = FolderRules.readJson(config);
+        boolean existed = Files.exists(config, LinkOption.NOFOLLOW_LINKS);
+        boolean changed = !FolderRules.string(previous, "type", "general").equals("mail");
+        if (changed) {
+            var data = previous.deepCopy();
+            data.addProperty("type", "mail");
+            FolderRules.writeJson(directory, data);
+        }
+        try {
+            registration.commit();
+        } catch (SQLException | RuntimeException failure) {
+            if (changed) {
+                try {
+                    if (existed) FolderRules.writeJson(directory, previous);
+                    else Files.delete(config);
+                } catch (IOException rollback) {
+                    failure.addSuppressed(rollback);
+                }
+            }
+            throw failure;
         }
     }
 
@@ -859,15 +932,23 @@ public final class LocalArchive implements AutoCloseable {
         var snapshot = snapshot(inventory, observed, result);
         List<Entry> deleted;
         List<TrashItem> trash;
+        Set<String> mailAccountRoots;
         if (readOnly && Files.exists(database)) try (var db = ArchiveCatalog.open(database, true)) {
-            deleted = TrashStore.files(db); trash = TrashStore.items(db);
-        } else { deleted = TrashStore.files(connection); trash = TrashStore.items(connection); }
+            deleted = TrashStore.files(db);
+            trash = TrashStore.items(db);
+            mailAccountRoots = ArchiveFiles.mailAccountRoots(db);
+        } else {
+            deleted = TrashStore.files(connection);
+            trash = TrashStore.items(connection);
+            mailAccountRoots = ArchiveFiles.mailAccountRoots(connection);
+        }
         var indexed = new ArrayList<>(snapshot.entries());
         indexed.addAll(deleted);
         var statuses = DocumentIndex.refresh(connection, root, indexed, progress);
         var entries = snapshot.entries().stream().map(entry -> entry.indexed(statuses.get(entry.id()))).toList();
         return new Snapshot(snapshot.folders(), entries, snapshot.newViolations(), snapshot.pending(),
-                ArchiveFiles.serverBoundPaths(connection), deleted.stream().map(entry -> entry.indexed(statuses.get(entry.id()))).toList(), trash);
+                ArchiveFiles.serverBoundPaths(connection), deleted.stream().map(entry -> entry.indexed(statuses.get(entry.id()))).toList(),
+                trash, mailAccountRoots);
     }
 
     private static Snapshot snapshot(Inventory inventory, List<DocumentIdentity.Observation> observed,

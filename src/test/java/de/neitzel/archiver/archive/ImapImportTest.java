@@ -39,7 +39,6 @@ class ImapImportTest {
     @Test
     void portableArchiveRequiresASeparateGrantForUidExpunge() throws Exception {
         var directory = Files.createDirectory(temporary.resolve("Archiv"));
-        var local = Files.createDirectory(directory.resolve("Konto"));
         try (var archive = new LocalArchive(directory, false);
              var server = new ImapFixture(mail("Gesicherte Mail", "Test", 0))) {
             server.uidPlus = true;
@@ -47,7 +46,7 @@ class ImapImportTest {
             var coordinator = new MailAccounts(archive, (index, source, password, progress, mode, permission) ->
                     MailAccounts.TransportResult.imap(new ImapImport().run(index, source.profile().imap(),
                             password, cleartextFixtureSession(), ignored -> {}, mode, permission)));
-            var account = coordinator.importFolder(local, "", "Konto").account();
+            var account = coordinator.create("Konto", "Konto");
             var config = settings(server);
             coordinator.configure(account, ArchiveDatabase.Profile.imap(new ImapImport.Settings(
                     config.host(), config.port(), config.security(), config.user(), config.folders(), 30)));

@@ -110,7 +110,13 @@ class ArchivePriorityTest {
             browser[0].start(stage[0]);
         });
         try {
-            await(() -> !menuItem(stage[0], "Datei importieren …").isDisable() && visible(stage[0], "Start.md"));
+            await(() -> {
+                if (menuItem(stage[0], "Datei importieren …").isDisable()) return false;
+                var state = grid(stage[0]).stateProperty().get();
+                return state.phase() == de.neitzel.grid.GridCoordinator.Phase.READY
+                        && state.result().rows().stream().map(row -> row.model().entry())
+                                .anyMatch(entry -> entry != null && entry.name().equals("Start.md") && !entry.provisional());
+            });
             fx(() -> {
                 grid(stage[0]).select(grid(stage[0]).stateProperty().get().result().rows().getFirst().key());
                 var move = menuItem(stage[0], "Verschieben oder umbenennen …");

@@ -1,47 +1,20 @@
 package de.neitzel.archiver.archive;
 
 import de.neitzel.archiver.core.LocalArchive;
-import de.neitzel.archiver.document.DocumentContent;
 import java.io.IOException;
-import java.nio.file.DirectoryNotEmptyException;
-import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.SimpleFileVisitor;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.function.Consumer;
 
 public final class MailAccounts {
     public enum Phase { DISABLED, ENABLED, VERIFIED, RELEASED }
-
-    public record ImportCandidate(String name, Path emlRoot, boolean insideArchive, boolean hasConfiguration) {}
-
-    public record Imported(ArchiveDatabase.Account account, String cleanup) {}
-
-    public record LegacyCandidate(Path source, Path emlRoot, String name, Long sourceAccount) {}
-
-    public record LegacyImport(ArchiveDatabase.Account account, LocalArchive.Snapshot snapshot, String cleanup) {}
-
-    private record LegacyState(ArchiveDatabase.Account account, boolean configured, boolean imported, boolean indexed) {
-        boolean blocks(Path root) {
-            Path existing = account.root();
-            if (existing.equals(root)) {
-                return imported ? indexed : configured;
-            }
-            return existing.startsWith(root) || root.startsWith(existing);
-        }
-    }
 
     public record CheckedMessage(String path, String result) {
         @Override public String toString() {
@@ -94,187 +67,6 @@ public final class MailAccounts {
 
     public ArchiveDatabase.Source active(ArchiveDatabase.Account account) throws SQLException {
         return database.active(account.id());
-    }
-
-    public static List<ArchiveDatabase.Account> inspectDatabase(Path file) throws IOException, SQLException {
-        return MailMigration.accounts(file);
-    }
-
-    public ImportCandidate inspectFolder(Path path) throws IOException {
-        var source = MailMigration.folder(path);
-        return new ImportCandidate(source.name(), source.eml(), source.eml().startsWith(archive.getRoot()),
-                source.profile() != null);
-    }
-
-    public List<LegacyCandidate> detectLegacy(LocalArchive.Snapshot snapshot) throws SQLException {
-        var candidates = new ArrayList<LegacyCandidate>();
-        for (var entry : snapshot.entries()) {
-            var file = archive.getRoot().resolve(entry.path());
-            try {
-                if (entry.name().equals("config.yml")) {
-                    var folder = MailMigration.folder(file.getParent());
-                    if (folder.searchIndex() != null) {
-                        candidates.add(new LegacyCandidate(file, folder.eml(), folder.name(), null));
-                    }
-                } else if (!DocumentContent.supported(entry.extension()) && MailMigration.hasMailHeader(file)) {
-                    for (var account : MailMigration.accounts(file)) {
-                        var root = MailMigration.copiedRoot(file, account.root());
-                        if (root != null) {
-                            candidates.add(new LegacyCandidate(file, root, account.name(), account.id()));
-                        }
-                    }
-                }
-            } catch (IOException | SQLException unavailable) {
-                // A source that is incomplete, unavailable or open elsewhere can be checked on the next scan.
-            }
-        }
-        try (var connection = database.connect()) {
-            var states = legacyStates(connection);
-            var byRoot = new HashMap<Path, List<LegacyCandidate>>();
-            for (var candidate : candidates) {
-                if (localLegacyRoot(candidate.emlRoot())
-                        && states.stream().noneMatch(state -> state.blocks(candidate.emlRoot()))) {
-                    byRoot.computeIfAbsent(candidate.emlRoot(), unused -> new ArrayList<>()).add(candidate);
-                }
-            }
-            var detected = new ArrayList<LegacyCandidate>();
-            for (var sameRoot : byRoot.values()) {
-                var javaSources = sameRoot.stream().filter(candidate -> candidate.sourceAccount() != null).toList();
-                var preferred = javaSources.isEmpty() ? sameRoot : javaSources;
-                if (preferred.size() == 1) {
-                    detected.add(preferred.getFirst());
-                }
-            }
-            detected.sort(Comparator.comparing(LegacyCandidate::emlRoot));
-            return List.copyOf(detected);
-        }
-    }
-
-    public synchronized LegacyImport importLegacy(LegacyCandidate candidate) throws IOException, SQLException {
-        var root = candidate.emlRoot();
-        var file = candidate.source();
-        if (!localLegacyRoot(root) || !file.startsWith(archive.getRoot()) || !file.equals(file.toRealPath())) {
-            throw new IOException("Der erkannte Altarchiv-Ordner ist nicht mehr am erwarteten Ort.");
-        }
-        var folder = candidate.sourceAccount() == null ? MailMigration.folder(file.getParent()) : null;
-        if (folder != null && (folder.searchIndex() == null || !folder.eml().equals(root))) {
-            throw new IOException("Der erkannte Altarchiv-Ordner hat sich geändert.");
-        }
-        if (folder == null && MailMigration.accounts(file).stream().noneMatch(old ->
-                old.id() == candidate.sourceAccount() && root.equals(MailMigration.copiedRoot(file, old.root())))) {
-            throw new IOException("Das erkannte MailArchive-Konto hat sich geändert.");
-        }
-        ArchiveDatabase.Account account;
-        try (var connection = database.connect()) {
-            connection.setAutoCommit(false);
-            var states = legacyStates(connection);
-            if (states.stream().anyMatch(state -> state.blocks(root))) {
-                throw new IOException("Der Ordner gehört bereits zu einem konfigurierten Mailkonto.");
-            }
-            var existing = states.stream().filter(state -> state.account().root().equals(root))
-                    .findFirst().orElse(null);
-            account = existing == null ? database.locate(connection, 0, candidate.name(), root) : existing.account();
-            if (existing == null || !existing.imported()) {
-                if (folder == null) {
-                    MailMigration.copyJava(connection, file, candidate.sourceAccount(), account.id());
-                } else {
-                    var source = folder.profile() == null ? null
-                            : database.configure(connection, account.id(), folder.profile());
-                    MailMigration.copyGo(connection, folder, account, source);
-                }
-                try (var insert = connection.prepareStatement("INSERT INTO legacy_mail_imports VALUES (?,0)")) {
-                    insert.setLong(1, account.id());
-                    insert.executeUpdate();
-                }
-            }
-            archive.markMailFolder(root);
-            connection.commit();
-        }
-        sessions.remove(account.id());
-        LocalArchive.Snapshot snapshot = folder == null ? archive.refresh() : archive.rebuildSearchIndex();
-        String cleanup = "";
-        if (folder != null) {
-            cleanup = finishFolder(folder, account, snapshot);
-            if (!cleanup.isEmpty() && Files.notExists(folder.searchIndex(), LinkOption.NOFOLLOW_LINKS)) {
-                snapshot = archive.refresh();
-            }
-        }
-        try (var connection = database.connect();
-             var update = connection.prepareStatement("UPDATE legacy_mail_imports SET indexed=1 WHERE owner=?")) {
-            update.setLong(1, account.id());
-            update.executeUpdate();
-        }
-        return new LegacyImport(account, snapshot, cleanup);
-    }
-
-    private boolean localLegacyRoot(Path root) {
-        try {
-            return !root.equals(archive.getRoot()) && root.startsWith(archive.getRoot())
-                    && root.equals(root.toRealPath()) && Files.isDirectory(root);
-        } catch (IOException unavailable) {
-            return false;
-        }
-    }
-
-    private List<LegacyState> legacyStates(Connection connection) throws SQLException {
-        try (var sql = connection.createStatement(); var rows = sql.executeQuery("""
-                SELECT a.id,a.name,a.root,EXISTS(SELECT 1 FROM sources s WHERE s.owner=a.id),
-                       m.owner IS NOT NULL,COALESCE(m.indexed,0)
-                FROM accounts a LEFT JOIN legacy_mail_imports m ON a.id=m.owner
-                """)) {
-            var states = new ArrayList<LegacyState>();
-            while (rows.next()) {
-                var account = new ArchiveDatabase.Account(rows.getLong(1), rows.getString(2),
-                        ArchiveDatabase.resolveRoot(database.file(), rows.getString(3)));
-                states.add(new LegacyState(account, rows.getBoolean(4), rows.getBoolean(5), rows.getBoolean(6)));
-            }
-            return states;
-        }
-    }
-
-    public synchronized Imported importFolder(Path source, String target, String name)
-            throws IOException, SQLException {
-        var folder = MailMigration.folder(source);
-        var registered = folder.searchIndex() == null ? null : accounts().stream()
-                .filter(account -> account.root().equals(folder.eml()) && account.name().equals(name.strip()))
-                .findFirst().orElse(null);
-        var account = registered != null ? registered : adopt(folder.eml(), target, name, (connection, created) -> {
-            var settings = folder.profile() == null ? null
-                    : database.configure(connection, created.id(), folder.profile());
-            MailMigration.copyGo(connection, folder, created, settings);
-        });
-        // A rebuilt index must be durable before an old index can become redundant.
-        String note = finishFolder(folder, account, archive.rebuildSearchIndex());
-        if (!note.isEmpty() && Files.notExists(folder.searchIndex(), LinkOption.NOFOLLOW_LINKS)) {
-            archive.refresh();
-        }
-        return new Imported(account, note);
-    }
-
-    private String finishFolder(MailMigration.Folder folder, ArchiveDatabase.Account account,
-                                LocalArchive.Snapshot snapshot) throws IOException, SQLException {
-        if (!folder.eml().equals(account.root()) || folder.searchIndex() == null
-                || !Files.exists(folder.searchIndex(), LinkOption.NOFOLLOW_LINKS)) {
-            return "";
-        }
-        String prefix = archive.getRoot().relativize(account.root()).toString()
-                .replace(java.io.File.separatorChar, '/') + "/";
-        if (snapshot.entries().stream().anyMatch(entry -> entry.path().startsWith(prefix)
-                && entry.extension().equals("eml") && (entry.digest() == null
-                || entry.searchStatus().startsWith("Datei unlesbar")
-                || entry.searchStatus().startsWith("Datei wurde")))) {
-            return "Altindex behalten. Einige EML-Dateien konnten nicht vollständig indiziert werden.";
-        }
-        return cleanup(folder.searchIndex());
-    }
-
-    public synchronized Imported importDatabase(Path file, ArchiveDatabase.Account old, Path emlRoot,
-                                                 String target, String name) throws IOException, SQLException {
-        MailMigration.accounts(file);
-        var account = adopt(emlRoot.toRealPath(), target, name,
-                (connection, created) -> MailMigration.copyJava(connection, file, old.id(), created.id()));
-        archive.rebuildSearchIndex();
-        return new Imported(account, "");
     }
 
     public synchronized ArchiveDatabase.Source configure(ArchiveDatabase.Account account,
@@ -460,93 +252,24 @@ public final class MailAccounts {
                 FileIdentity.read(account.root()));
     }
 
-    @FunctionalInterface
-    private interface Transfer {
-        void apply(java.sql.Connection target, ArchiveDatabase.Account account) throws IOException, SQLException;
-    }
-
-    private ArchiveDatabase.Account adopt(Path source, String target, String name, Transfer transfer)
-            throws IOException, SQLException {
-        Path canonical = source.toRealPath();
-        if (!Files.isDirectory(canonical) || name.isBlank()) {
-            throw new IOException("Kontoname und EML-Ordner angeben.");
+    public synchronized ArchiveDatabase.Account create(String name, String folder) throws IOException, SQLException {
+        if (name.isBlank()) {
+            throw new IOException("Bitte einen Kontonamen angeben.");
         }
-        boolean copy = !canonical.startsWith(archive.getRoot());
-        var destination = copy ? destination(target) : canonical;
-        if (destination.equals(archive.getRoot())) {
-            throw new IOException("Ein Mailkonto benötigt einen eigenen Unterordner im Archiv.");
-        }
-        if (accounts().stream().anyMatch(account -> destination.startsWith(account.root())
-                || account.root().startsWith(destination))) {
-            throw new IOException("Der Ordner überschneidet sich mit einem bestehenden Mailkonto.");
-        }
+        var destination = archive.mailAccountPath(folder);
         var created = new ArrayList<Created>();
-        try {
-            if (copy) {
-                copyEml(canonical, destination, created);
-            }
+        synchronized (archive) {
             try (var connection = database.connect()) {
                 connection.setAutoCommit(false);
-                var imported = database.locate(connection, 0, name, destination);
-                transfer.apply(connection, imported);
-                archive.markMailFolder(destination);
-                if (copy) {
-                    created.add(Created.at(destination.resolve(".config")));
-                }
-                connection.commit();
-                return imported;
-            }
-        } catch (IOException | SQLException | RuntimeException failure) {
-            // Remove only paths created by this copy, including its generated folder configuration.
-            if (copy && !created.isEmpty()) {
+                var account = database.locate(connection, 0, name, destination);
+                createDirectories(destination, created);
+                archive.registerMailFolder(destination, connection::commit);
+                return account;
+            } catch (IOException | SQLException | RuntimeException failure) {
                 removeCreated(created, failure);
-            }
-            throw failure;
-        }
-    }
-
-    private Path destination(String path) throws IOException {
-        var relative = Path.of(path.strip());
-        var target = archive.getRoot().resolve(relative).normalize();
-        if (relative.isAbsolute() || target.equals(archive.getRoot()) || !target.startsWith(archive.getRoot())) {
-            throw new IOException("Bitte einen relativen Zielpfad im Archiv angeben.");
-        }
-        Path parent = target;
-        while (!Files.exists(parent, LinkOption.NOFOLLOW_LINKS)) {
-            parent = parent.getParent();
-        }
-        if (!Files.isDirectory(parent, LinkOption.NOFOLLOW_LINKS) || !parent.equals(parent.toRealPath())) {
-            throw new IOException("Zielpfad zeigt auf einen anderen Ort.");
-        }
-        return target;
-    }
-
-    private static void copyEml(Path source, Path destination, List<Created> created) throws IOException {
-        if (Files.exists(destination, LinkOption.NOFOLLOW_LINKS)) {
-            try (var files = Files.list(destination)) {
-                if (files.findAny().isPresent()) {
-                    throw new DirectoryNotEmptyException(destination.toString());
-                }
+                throw failure;
             }
         }
-        createDirectories(destination, created);
-        Files.walkFileTree(source, new SimpleFileVisitor<>() {
-            @Override public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes)
-                    throws IOException {
-                var target = destination.resolve(source.relativize(directory));
-                createDirectories(target, created);
-                return FileVisitResult.CONTINUE;
-            }
-
-            @Override public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException {
-                if (attributes.isRegularFile() && file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".eml")) {
-                    var target = destination.resolve(source.relativize(file));
-                    Files.copy(file, target, StandardCopyOption.COPY_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS);
-                    created.add(Created.at(target));
-                }
-                return FileVisitResult.CONTINUE;
-            }
-        });
     }
 
     private static void createDirectories(Path directory, List<Created> created) throws IOException {
@@ -560,7 +283,7 @@ public final class MailAccounts {
     }
 
     private static void removeCreated(List<Created> created, Exception failure) {
-        // The target was verified empty before copying. Never clean a pre-existing archive folder.
+        // Only remove directories created by this operation, while they still have the same identity.
         for (var file : created.reversed()) {
             try {
                 var path = file.path();
@@ -573,21 +296,5 @@ public final class MailAccounts {
                 failure.addSuppressed(e);
             }
         }
-    }
-
-    private static String cleanup(Path path) {
-        try {
-            var before = FileIdentity.read(path);
-            if (MailMigration.removableSearchIndex(path) && before.equals(FileIdentity.read(path))
-                    && Files.notExists(path.resolveSibling(path.getFileName() + "-wal"), LinkOption.NOFOLLOW_LINKS)
-                    && Files.notExists(path.resolveSibling(path.getFileName() + "-journal"), LinkOption.NOFOLLOW_LINKS)
-                    && Files.notExists(path.resolveSibling(path.getFileName() + "-shm"), LinkOption.NOFOLLOW_LINKS)) {
-                Files.delete(path);
-                return "Der alte Volltextindex wurde entfernt.";
-            }
-        } catch (IOException | SQLException e) {
-            return "Der alte Volltextindex bleibt erhalten: " + e.getMessage();
-        }
-        return "Der alte Volltextindex bleibt erhalten, da seine ausschließliche Nutzung als Suchindex nicht feststeht.";
     }
 }

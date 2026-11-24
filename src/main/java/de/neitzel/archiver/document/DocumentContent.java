@@ -32,9 +32,13 @@ public final class DocumentContent {
 
     public record Fragment(int unit, int block, String label, String text, String anchor) {}
 
-    public record Indexed(String text, List<Fragment> fragments, String status, String subject) {
+    public record Fields(String subject, DocumentMetadata metadata) {
+        public static final Fields EMPTY = new Fields("", DocumentMetadata.EMPTY);
+    }
+
+    public record Indexed(String text, List<Fragment> fragments, String status, Fields fields) {
         public Indexed(String text, List<Fragment> fragments, String status) {
-            this(text, fragments, status, "");
+            this(text, fragments, status, Fields.EMPTY);
         }
         static Indexed text(String text) {
             return new Indexed(text, List.of(), text.isBlank() ? "Kein lesbarer Text" : "");
@@ -57,7 +61,8 @@ public final class DocumentContent {
                 }
                 case "epub" -> {
                     var epub = EpubBook.index(file);
-                    yield new Indexed(epub.text(), epub.fragments(), epub.status());
+                    yield new Indexed(epub.text(), epub.fragments(), epub.status(),
+                            new Fields("", new DocumentMetadata(null, epub.metadata())));
                 }
                 case "html", "htm", "md", "markdown" -> {
                     var html = markup(file, extension);
@@ -66,24 +71,33 @@ public final class DocumentContent {
                 case "eml" -> {
                     var message = new MessageReader().searchContent(file);
                     yield new Indexed(message.text(), List.of(),
-                            message.truncated() ? "Nachrichtentext teilweise indiziert" : "", message.subject());
+                            message.truncated() ? "Nachrichtentext teilweise indiziert" : "", mailFields(message.headers()));
                 }
                 default -> Indexed.unavailable("Kein Volltext für dieses Format");
             };
         } catch (InvalidPasswordException e) {
             return Indexed.unavailable("Passwortgeschütztes PDF");
         } catch (IOException | MessagingException | RuntimeException e) {
-            return Indexed.unavailable(e instanceof EpubBook.ProtectedContent
+            var status = e instanceof EpubBook.ProtectedContent
                     ? "EPUB mit verschlüsseltem Inhalt (DRM)" : "Datei unlesbar oder Inhalt nicht unterstützt"
-                    + (e.getMessage() == null ? "" : " · " + e.getMessage()));
+                    + (e.getMessage() == null ? "" : " · " + e.getMessage());
+            return new Indexed("", List.of(), status, fields(file, extension));
         }
     }
 
-    public static String mailSubject(Path file) {
+    private static Fields mailFields(MessageReader.Headers headers) {
+        return new Fields(headers.subject(), DocumentMetadata.fromMail(headers));
+    }
+
+    public static Fields fields(Path file, String extension) {
         try {
-            return new MessageReader().subject(file);
+            return switch (extension) {
+                case "eml" -> mailFields(new MessageReader().headers(file));
+                case "epub" -> new Fields("", new DocumentMetadata(null, EpubBook.metadata(file)));
+                default -> Fields.EMPTY;
+            };
         } catch (IOException | MessagingException | RuntimeException unavailable) {
-            return "";
+            return Fields.EMPTY;
         }
     }
 

@@ -1,6 +1,8 @@
 package de.neitzel.archiver.core;
 
+import com.google.gson.Gson;
 import de.neitzel.archiver.document.DocumentContent;
+import de.neitzel.archiver.document.DocumentMetadata;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -17,7 +19,8 @@ import java.util.stream.Collectors;
 
 final class DocumentIndex {
     private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{M}\\p{N}]+");
-    record Info(String status, String subject) {}
+    private static final Gson JSON = new Gson();
+    record Info(String status, String subject, DocumentMetadata metadata) {}
 
     private record Indexed(String stamp, String name, Info info) {}
 
@@ -27,14 +30,12 @@ final class DocumentIndex {
             sql.execute("""
                     CREATE TABLE IF NOT EXISTS indexed_documents (
                         id TEXT PRIMARY KEY NOT NULL, stamp TEXT NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL,
-                        subject TEXT
+                        subject TEXT, metadata TEXT
                     )
                     """);
-            boolean hasSubject;
-            try (var columns = sql.executeQuery("SELECT 1 FROM pragma_table_info('indexed_documents') WHERE name='subject'")) {
-                hasSubject = columns.next();
-            }
-            if (!hasSubject) sql.execute("ALTER TABLE indexed_documents ADD COLUMN subject TEXT");
+            var columns = indexColumns(connection);
+            if (!columns.contains("subject")) sql.execute("ALTER TABLE indexed_documents ADD COLUMN subject TEXT");
+            if (!columns.contains("metadata")) sql.execute("ALTER TABLE indexed_documents ADD COLUMN metadata TEXT");
             sql.execute("""
                     CREATE VIRTUAL TABLE IF NOT EXISTS document_text USING fts5(
                         id UNINDEXED, unit UNINDEXED, block UNINDEXED, label UNINDEXED, body,
@@ -69,10 +70,10 @@ final class DocumentIndex {
                                             Consumer<String> progress, boolean complete) throws SQLException {
         var indexed = new HashMap<String, Indexed>();
         if (complete) try (var sql = connection.createStatement(); var rows = sql.executeQuery(
-                "SELECT id, stamp, name, status, subject FROM indexed_documents")) {
+                "SELECT id, stamp, name, status, subject, metadata FROM indexed_documents")) {
             while (rows.next()) {
                 indexed.put(rows.getString(1), new Indexed(rows.getString(2), rows.getString(3),
-                        new Info(rows.getString(4), rows.getString(5))));
+                        new Info(rows.getString(4), rows.getString(5), decode(rows.getString(6)))));
             }
         }
         var statuses = new HashMap<String, Info>();
@@ -86,14 +87,14 @@ final class DocumentIndex {
         try (var sql = connection.createStatement(); var rows = sql.executeQuery("SELECT coalesce(max(text_rowid),0) FROM document_rows")) {
             rowid = rows.getLong(1);
         }
-        try (var subject = connection.prepareStatement("UPDATE indexed_documents SET subject=? WHERE id=?");
+        try (var backfill = connection.prepareStatement("UPDATE indexed_documents SET subject=?, metadata=? WHERE id=?");
                 var insert = connection.prepareStatement(
                         "INSERT INTO document_text(rowid,id,unit,block,label,body) VALUES (?,?,?,?,?,?)");
                 var lookup = connection.prepareStatement("INSERT INTO document_rows(text_rowid,id) VALUES (?,?)");
                 var remember = connection.prepareStatement("""
-                        INSERT INTO indexed_documents(id,stamp,name,status,subject) VALUES (?,?,?,?,?)
+                        INSERT INTO indexed_documents(id,stamp,name,status,subject,metadata) VALUES (?,?,?,?,?,?)
                         ON CONFLICT(id) DO UPDATE SET stamp=excluded.stamp,name=excluded.name,
-                            status=excluded.status,subject=excluded.subject
+                            status=excluded.status,subject=excluded.subject,metadata=excluded.metadata
                         """)) {
             int checked = 0;
             for (var entry : entries) {
@@ -105,12 +106,17 @@ final class DocumentIndex {
                 var old = indexed.get(entry.id());
                 if (unchanged(old, entry)) {
                     var info = old.info();
-                    if (entry.extension().equals("eml") && info.subject() == null) {
-                        String value = stamp.isEmpty() ? "" : DocumentContent.mailSubject(root.resolve(entry.path()));
-                        subject.setString(1, value);
-                        subject.setString(2, entry.id());
-                        subject.executeUpdate();
-                        info = new Info(info.status(), value);
+                    if (hasMetadata(entry.extension()) && (info.metadata() == null
+                            || (entry.extension().equals("eml") && info.subject() == null))) {
+                        var path = root.resolve(entry.path());
+                        var fields = stamp.isEmpty() ? DocumentContent.Fields.EMPTY : DocumentContent.fields(path, entry.extension());
+                        if (stamp.isEmpty() || sameContent(path, stamp)) {
+                            backfill.setString(1, fields.subject());
+                            backfill.setString(2, JSON.toJson(fields.metadata()));
+                            backfill.setString(3, entry.id());
+                            backfill.executeUpdate();
+                            info = new Info(info.status(), fields.subject(), fields.metadata());
+                        }
                     }
                     statuses.put(entry.id(), info);
                     continue;
@@ -132,9 +138,11 @@ final class DocumentIndex {
                 remember.setString(2, stamp);
                 remember.setString(3, entry.name());
                 remember.setString(4, extracted.status());
-                remember.setString(5, extracted.subject());
+                var fields = extracted.fields();
+                remember.setString(5, fields.subject());
+                remember.setString(6, hasMetadata(entry.extension()) ? JSON.toJson(fields.metadata()) : null);
                 remember.executeUpdate();
-                statuses.put(entry.id(), new Info(extracted.status(), extracted.subject()));
+                statuses.put(entry.id(), new Info(extracted.status(), fields.subject(), fields.metadata()));
             }
         }
         return statuses;
@@ -187,18 +195,37 @@ final class DocumentIndex {
         }
     }
 
-    static Map<String, Info> cachedInfo(Connection connection) throws SQLException {
-        var result = new HashMap<String, Info>();
+    private static boolean hasMetadata(String extension) {
+        return extension.equals("eml") || extension.equals("epub");
+    }
+
+    static DocumentMetadata decode(String value) {
+        try {
+            return JSON.fromJson(value, DocumentMetadata.class);
+        } catch (com.google.gson.JsonParseException invalid) {
+            return null;
+        }
+    }
+
+    static Set<String> indexColumns(Connection connection) throws SQLException {
         var names = new HashSet<String>();
         try (var sql = connection.createStatement();
              var columns = sql.executeQuery("SELECT name FROM pragma_table_info('indexed_documents')")) {
             while (columns.next()) names.add(columns.getString(1));
         }
+        return names;
+    }
+
+    static Map<String, Info> cachedInfo(Connection connection) throws SQLException {
+        var result = new HashMap<String, Info>();
+        var names = indexColumns(connection);
         if (!names.contains("status")) return result;
         String subject = names.contains("subject") ? "subject" : "NULL";
+        String metadata = names.contains("metadata") ? "metadata" : "NULL";
         try (var sql = connection.createStatement();
-             var rows = sql.executeQuery("SELECT id,status," + subject + " FROM indexed_documents")) {
-            while (rows.next()) result.put(rows.getString(1), new Info(rows.getString(2), rows.getString(3)));
+             var rows = sql.executeQuery("SELECT id,status," + subject + "," + metadata + " FROM indexed_documents")) {
+            while (rows.next()) result.put(rows.getString(1),
+                    new Info(rows.getString(2), rows.getString(3), decode(rows.getString(4))));
         }
         return result;
     }

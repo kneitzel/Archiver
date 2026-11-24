@@ -1,6 +1,7 @@
 package de.neitzel.archiver.ui;
 
 import de.neitzel.archiver.core.LocalArchive;
+import de.neitzel.archiver.document.DocumentMetadata;
 import de.neitzel.archiver.core.LocalArchive.Entry;
 import de.neitzel.archiver.core.LocalArchive.Folder;
 import de.neitzel.archiver.core.LocalArchive.Snapshot;
@@ -71,6 +72,19 @@ public final class FolderContents extends VBox implements AutoCloseable {
 
     public record Row(Entry entry, Folder directory, String path, String folder, String type, String tags,
                       String status, String seen, String rule, String snippet) {
+        private DocumentMetadata.Mail mail() { return entry == null ? null : entry.metadata().mail(); }
+        private DocumentMetadata.Book book() { return entry == null ? null : entry.metadata().book(); }
+
+        public String mailSubject() { return entry == null ? "" : entry.subject(); }
+        public String mailFrom() { return mail() == null ? "" : mail().sender(); }
+        public String mailTo() { return mail() == null ? "" : mail().recipient(); }
+        public String mailCc() { return mail() == null ? "" : mail().cc(); }
+        public Long mailSent() { return mail() == null ? null : mail().sentEpochSecond(); }
+        public String bookTitle() { return book() == null ? "" : book().title(); }
+        public String bookAuthors() { return book() == null ? "" : book().authors(); }
+        public String bookPublisher() { return book() == null ? "" : book().publisher(); }
+        public String bookLanguage() { return book() == null ? "" : book().language(); }
+
         String key() {
             return directory != null ? "folder:" + directory.path() : "file:" + entry.id();
         }
@@ -144,6 +158,7 @@ public final class FolderContents extends VBox implements AutoCloseable {
         selectedRows.selectionProperty().addListener((property, previous, current) -> statusChanged.run());
         grid.setItems(rows);
         grid.loadAsync();
+        FolderLayout.METADATA_COLUMNS.forEach(id -> grid.setColumnVisible(id, false));
 
         state.searchTextProperty().addListener((property, old, value) -> {
             updateSearchMode();
@@ -174,7 +189,7 @@ public final class FolderContents extends VBox implements AutoCloseable {
     }
 
     void configureViews(FolderViewSettings settings, Consumer<Throwable> failure) {
-        viewControls = new FolderViewControls(grid, settings, tab.profiles, tab.saveProfile, tab.clearLayout, failure);
+        viewControls = new FolderViewControls(grid, settings, tab.profiles, tab.saveProfile, tab.clearLayout, tab.manageProfiles, failure);
     }
 
     private void syncGroup() {
@@ -186,7 +201,11 @@ public final class FolderContents extends VBox implements AutoCloseable {
     }
 
     private void showFolderView() {
-        if (viewControls != null && archive != null) viewControls.show(archive.getRoot(), folder);
+        if (viewControls == null || archive == null) return;
+        var mailRoot = snapshot.get().mailAccountRoots().stream()
+                .filter(root -> folder.equals(root) || folder.startsWith(root + "/"))
+                .max(java.util.Comparator.comparingInt(String::length)).orElse(null);
+        viewControls.show(archive, folder, mailRoot);
     }
 
     void showFind() {
@@ -460,7 +479,10 @@ public final class FolderContents extends VBox implements AutoCloseable {
     private ResultRow row(Row row) {
         var fields = new LinkedHashMap<String, Region>();
         for (var column : grid.getColumns()) {
-            var label = new Label(column.getValue(row).toString());
+            Object value = column.getValue(row);
+            String text = value == null ? "" : column.getId().equals("mailSent")
+                    ? DATE.format(java.time.Instant.ofEpochSecond((Long) value)) : value.toString();
+            var label = new Label(text);
             if (row.directory() != null && column.getId().equals("path")) {
                 label.setStyle("-fx-font-weight: bold;");
             }

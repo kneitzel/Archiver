@@ -42,6 +42,8 @@ class ReadingAndSearchTest {
         Files.writeString(root.resolve("Brief.eml"), """
                 From: sender@example.com
                 To: recipient@example.org
+                Cc: copy@example.org
+                Date: Tue, 24 Nov 2026 09:14:00 +0100
                 Subject: Betreffwort
                 MIME-Version: 1.0
                 Content-Type: multipart/mixed; boundary=x
@@ -60,7 +62,20 @@ class ReadingAndSearchTest {
 
         try (var archive = archive(root, false)) {
             var snapshot = archive.refresh();
-            assertEquals("Betreffwort", find(snapshot, "Brief.eml").subject());
+            var mail = find(snapshot, "Brief.eml");
+            assertEquals("Betreffwort", mail.subject());
+            assertEquals("sender@example.com", mail.metadata().mail().sender());
+            assertEquals("recipient@example.org", mail.metadata().mail().recipient());
+            assertEquals("copy@example.org", mail.metadata().mail().cc());
+            assertEquals(java.time.Instant.parse("2026-11-24T08:14:00Z").getEpochSecond(), mail.metadata().mail().sentEpochSecond());
+            var book = find(snapshot, "Roman.epub").metadata().book();
+            assertEquals("Buchtitel", book.title());
+            assertEquals("Ada Beispiel, Bert Test", book.authors());
+            assertEquals("Testverlag", book.publisher());
+            assertEquals("de", book.language());
+            assertEquals(book, find(snapshot, "Schutz.epub").metadata().book());
+            assertEquals(book, find(archive.cachedSnapshot().orElseThrow(), "Roman.epub").metadata().book());
+            assertEquals(mail.metadata(), find(archive.cachedSnapshot().orElseThrow(), "Brief.eml").metadata());
             assertEquals(Set.of("Belege.pdf", "Roman.epub", "Web.html", "Notiz.md", "Brief.eml"),
                     paths(snapshot, archive.search("Zeilenfund").keySet()));
             var pages = archive.search("Beitrag Jahresende").get(find(snapshot, "Belege.pdf").id()).places();
@@ -100,7 +115,8 @@ class ReadingAndSearchTest {
     @Test
     void restoresMailSubjectWhenAnExistingArchiveHasThePreviousIndexSchema() throws Exception {
         var root = Files.createDirectory(temporary.resolve("Alt"));
-        Files.writeString(root.resolve("Mail.eml"), "Subject: Erhaltener Betreff\r\n\r\nInhalt\r\n");
+        Files.writeString(root.resolve("Mail.eml"),
+                "Subject: Erhaltener Betreff\r\nFrom: alt@example.org\r\n\r\nInhalt\r\n");
         String id;
         try (var archive = archive(root, false)) {
             var entry = find(archive.refresh(), "Mail.eml");
@@ -110,6 +126,7 @@ class ReadingAndSearchTest {
         try (var connection = java.sql.DriverManager.getConnection(
                 "jdbc:sqlite:" + root.resolve(LocalArchive.DATABASE_NAME));
              var statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE indexed_documents DROP COLUMN metadata");
             statement.execute("ALTER TABLE indexed_documents DROP COLUMN subject");
             statement.execute("DROP TABLE catalog_folders");
             statement.execute("UPDATE document_text SET rowid=4711");
@@ -121,6 +138,8 @@ class ReadingAndSearchTest {
             assertEquals(List.of("Altbestand"), cached.tags());
             var entry = find(archive.refresh(), "Mail.eml");
             assertEquals("Erhaltener Betreff", entry.subject());
+            assertEquals("alt@example.org", entry.metadata().mail().sender());
+            assertNull(entry.metadata().mail().sentEpochSecond());
             assertEquals(id, entry.id());
             assertEquals(List.of("Altbestand"), entry.tags());
             assertEquals(Set.of(id), archive.search("Erhaltener").keySet());
@@ -269,7 +288,13 @@ class ReadingAndSearchTest {
                     """);
             put(zip, "OPS/content.opf", """
                     <package xmlns:dc="http://purl.org/dc/elements/1.1/">
-                      <metadata><dc:title>Buchtitel</dc:title></metadata>
+                      <metadata>
+                        <dc:title>Buchtitel</dc:title>
+                        <dc:creator>Ada Beispiel</dc:creator>
+                        <dc:creator>Bert Test</dc:creator>
+                        <dc:publisher>Testverlag</dc:publisher>
+                        <dc:language>de</dc:language>
+                      </metadata>
                       <manifest><item id="kapitel" href="kapitel.xhtml" media-type="application/xhtml+xml"/></manifest>
                       <spine><itemref idref="kapitel"/></spine>
                     </package>

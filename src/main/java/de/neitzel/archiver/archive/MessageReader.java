@@ -89,10 +89,16 @@ public final class MessageReader {
         }
     }
 
-    public record SearchContent(String text, boolean truncated, String subject) {
+    public record SearchContent(String text, boolean truncated, Headers headers) {
+        public SearchContent(String text, boolean truncated, String subject) {
+            this(text, truncated, new Headers(subject, "", "", "", null));
+        }
+
         public SearchContent(String text, boolean truncated) {
             this(text, truncated, "");
         }
+
+        public String subject() { return headers.subject(); }
     }
 
     public SearchContent searchContent(Path file) throws IOException, MessagingException {
@@ -105,13 +111,19 @@ public final class MessageReader {
             var names = parts.attachments.stream().map(part -> part.attachment().name()).toList();
             return new SearchContent(String.join("\n", header.subject(), header.sender(), header.recipient(),
                     header.cc(), addresses(message.getRecipients(Message.RecipientType.BCC)), text,
-                    String.join("\n", names)), parts.truncated, header.subject());
+                    String.join("\n", names)), parts.truncated, header);
         }
     }
 
     public String subject(Path file) throws IOException, MessagingException {
         try (var input = new SharedFileInputStream(file.toString())) {
             return Objects.toString(new MimeMessage(SESSION, input).getSubject(), "");
+        }
+    }
+
+    public Headers headers(Path file) throws IOException, MessagingException {
+        try (var input = new SharedFileInputStream(file.toString())) {
+            return headers(new MimeMessage(SESSION, input));
         }
     }
 

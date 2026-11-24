@@ -23,8 +23,13 @@ import lombok.Getter;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.Dialog;
+import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
+import javafx.scene.control.TextField;
+import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.stage.Window;
@@ -84,6 +89,35 @@ public final class MailDialog {
 
     boolean changed() {
         return changed;
+    }
+
+    private record NewAccount(String name, String folder) {}
+
+    private void create() {
+        var name = new TextField();
+        name.setId("mail-account-name");
+        var folder = new TextField();
+        folder.setId("mail-account-folder");
+        folder.setPromptText("Meine Emails/Privat");
+        var nameLabel = new Label("Kontoname");
+        nameLabel.setLabelFor(name);
+        var folderLabel = new Label("Ordnerpfad relativ zum Archiv");
+        folderLabel.setLabelFor(folder);
+        var prompt = new Dialog<NewAccount>();
+        prompt.initOwner(window);
+        prompt.setTitle("Neues Mailkonto");
+        prompt.getDialogPane().setContent(new VBox(8, nameLabel, name, folderLabel, folder));
+        var create = new ButtonType("Anlegen", ButtonBar.ButtonData.OK_DONE);
+        prompt.getDialogPane().getButtonTypes().setAll(create, ButtonType.CANCEL);
+        prompt.getDialogPane().lookupButton(create).disableProperty().bind(
+                Bindings.createBooleanBinding(() -> name.getText().isBlank() || folder.getText().isBlank(),
+                        name.textProperty(), folder.textProperty()));
+        prompt.setResultConverter(button -> button == create ? new NewAccount(name.getText(), folder.getText()) : null);
+        prompt.showAndWait().ifPresent(draft ->
+                run("Mailkonto wird angelegt …", () -> mail.create(draft.name(), draft.folder()), created -> {
+                    changed = true;
+                    reload(created, "Mailkonto angelegt. Du kannst jetzt eine Serververbindung einrichten.");
+                }));
     }
 
     private void configure() {
@@ -307,6 +341,7 @@ public final class MailDialog {
     @Getter
     public static final class Controls extends ViewModel {
         @Getter(AccessLevel.NONE) private final MailDialog dialog;
+        private final Command create;
         private final Command configure;
         private final Command activate;
         private final Command fetch;
@@ -328,6 +363,7 @@ public final class MailDialog {
                     && dialog.source.get().profile().days() > 0, dialog.source);
             var canRun = idle.and(selected).and(connected).and(disabled.not());
             var canRunDelete = canRun.and(released).and(retention);
+            create = new Command(idle, dialog::create);
             configure = new Command(idle.and(selected), dialog::configure);
             activate = new Command(idle.and(selected).and(connected).and(disabled), dialog::activateAccount);
             fetch = new Command(canRun, () -> dialog.sync(Run.FETCH));
