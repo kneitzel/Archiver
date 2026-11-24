@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?neitzel-model de.neitzel.archiver.preview.SavedDocuments$Model?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.control.*?>
+<?import de.neitzel.fx.control.HtmlViewer?>
+<?import de.neitzel.fx.control.AutoCompleteTextField?>
+<?import de.neitzel.fx.view.BindingList?>
+<?import de.neitzel.fx.view.DirectBinding?>
+<VBox xmlns:fx="http://javafx.com/fxml/1" fx:controller="de.neitzel.archiver.preview.SavedDocumentForm"
+      spacing="8" style="-fx-padding: 12;">
+    <fx:define>
+        <BindingList>
+            <DirectBinding control="source" property="text" path="html" direction="both"/>
+        </BindingList>
+    </fx:define>
+    <Button fx:id="next" text="Dokument wechseln" onAction="#nextDocument"/>
+    <HtmlViewer fx:id="article" VBox.vgrow="ALWAYS" prefHeight="290" minHeight="100"
+                mediaButtonVisible="true" mediaLoadText="Externe Medien laden"
+                mediaReloadText="Externe Medien erneut laden" mediaTooltipText="Bilder dieses Dokuments laden"
+                noExternalMediaText="Dieses Dokument enthält nur lokale Inhalte."/>
+    <TitledPane text="HTML-Quelle" expanded="false" animated="false">
+        <content><TextArea fx:id="source" prefRowCount="4" wrapText="true"/></content>
+    </TitledPane>
+    <HBox spacing="8" alignment="CENTER_LEFT">
+        <Label text="Feste Tags"/>
+        <AutoCompleteTextField fx:id="fixed" promptText="Tag suchen">
+            <suggestions>
+                <java.lang.String fx:value="Archiv"/>
+                <java.lang.String fx:value="Ausgang"/>
+            </suggestions>
+        </AutoCompleteTextField>
+    </HBox>
+    <HBox spacing="8" alignment="CENTER_LEFT">
+        <Label text="Dokument-Tags"/>
+        <AutoCompleteTextField fx:id="dynamic" promptText="Tag suchen"/>
+    </HBox>
+</VBox>

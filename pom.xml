@@ -262,7 +262,10 @@
                                 <phase>generate-test-sources</phase>
                                 <goals><goal>add-test-source</goal><goal>add-test-resource</goal></goals>
                                 <configuration>
-                                    <sources><source>src/designer/java</source></sources>
+                                    <sources>
+                                        <source>src/designer/java</source>
+                                        <source>src/designer/test/java</source>
+                                    </sources>
                                     <resources><resource><directory>src/designer/resources</directory></resource></resources>
                                 </configuration>
                             </execution>
