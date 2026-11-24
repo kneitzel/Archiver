@@ -83,7 +83,7 @@ import javafx.stage.Window;
 import javafx.stage.WindowEvent;
 import javafx.util.StringConverter;
 
-public final class ArchiveBrowser extends Application {
+public final class ArchiveBrowser extends Application implements ArchiveWindowModel {
     private static final String DOCUMENTS = "messages";
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
             .withZone(ZoneId.systemDefault());
@@ -176,7 +176,8 @@ public final class ArchiveBrowser extends Application {
         initializeWorkspace();
     }
 
-    void configureWindow(TreeView<Folder> folders, Button trashButton, de.neitzel.fx.docking.DockPane dockPane) {
+    @Override
+    public void configureWindow(TreeView<Folder> folders, Button trashButton, de.neitzel.fx.docking.DockPane dockPane) {
         this.folders = folders;
         this.trashButton = trashButton;
         archiveVisible.bind(folders.rootProperty().isNotNull());
@@ -194,7 +195,8 @@ public final class ArchiveBrowser extends Application {
         ArchiveIcons.TRASH.install(trashButton, "Papierkorb öffnen");
     }
 
-    void releaseWindowControls() {
+    @Override
+    public void releaseWindowControls() {
         archiveVisible.unbind();
         folderSelected.unbind();
         folders.setCellFactory(null);
@@ -267,7 +269,8 @@ public final class ArchiveBrowser extends Application {
         }
     }
 
-    void populateRecent(Menu recent) {
+    @Override
+    public void populateRecent(Menu recent) {
         recent.getItems().clear();
         try {
             for (var location : settings.archives()) {
@@ -1476,10 +1479,55 @@ public final class ArchiveBrowser extends Application {
         return catalogSnapshot.get();
     }
 
+    @Override
+    public StringProperty statusProperty() { return status; }
+
+    @Override
+    public SimpleBooleanProperty busyProperty() { return busy; }
+
+    @Override
+    public Map<String, Command> windowCommands() {
+        var commands = new java.util.LinkedHashMap<String, Command>();
+        var idle = busy.not();
+        var read = idle.or(browsingDuringScan);
+        var archiveReady = idle.and(archiveVisible);
+        var readEntry = read.and(selectedEntry.isNotNull());
+        var edit = idle.and(canWrite);
+        var editEntry = edit.and(selectedEntry.isNotNull());
+        var moveAllowed = Bindings.createBooleanBinding(() -> {
+            var entry = selectedEntry.get();
+            var snapshot = snapshot();
+            return entry != null && snapshot != null && snapshot.canMove(entry.path());
+        }, selectedEntry, catalogSnapshot);
+        commands.put("open", new Command(idle, () -> chooseArchive(false)));
+        commands.put("openReadOnly", new Command(idle, () -> chooseArchive(true)));
+        commands.put("closeArchive", new Command(archiveReady.and(canCloseArchive), this::closeCurrentArchive));
+        commands.put("overview", new Command(idle, this::showOverview));
+        commands.put("refresh", new Command(archiveReady, () -> scanArchive(false)));
+        commands.put("rebuild", new Command(archiveReady, () -> scanArchive(true)));
+        commands.put("importFile", new Command(edit, () -> chooseImport(false)));
+        commands.put("singleFile", new Command(edit, () -> chooseImport(true)));
+        commands.put("preferences", new Command(idle, this::editPreferences));
+        commands.put("find", new Command(archiveVisible.and(initialScan.not()), () -> findIn(stage)));
+        commands.put("rules", new Command(idle.and(folderSelected), this::editRules));
+        commands.put("naming", new Command(edit, this::editNaming));
+        commands.put("tags", new Command(editEntry, this::editTags));
+        commands.put("move", new Command(editEntry.and(moveAllowed), this::move));
+        commands.put("duplicate", new Command(editEntry, this::duplicateSelected));
+        commands.put("pending", new Command(edit, this::assign));
+        commands.put("showFile", new Command(readEntry, () -> showFile(selectedEntry.get(), null)));
+        commands.put("showPlace", new Command(readEntry, this::showPlace));
+        commands.put("openFile", new Command(readEntry, this::openFile));
+        commands.put("slideshow", new Command(read.and(archiveVisible), this::startFolderSlideshow));
+        commands.put("manageMail", new Command(edit, this::manageMail));
+        commands.put("trash", new Command(archiveReady, this::showTrash));
+        return Map.copyOf(commands);
+    }
+
     /** Commands and derived output for one archive window. */
     @Getter
     public static final class WindowViewModel extends ViewModel {
-        private final ArchiveBrowser browser;
+        private final ArchiveWindowModel window;
         @Getter(lombok.AccessLevel.NONE)
         private final StringProperty status;
         @Getter(lombok.AccessLevel.NONE)
@@ -1508,43 +1556,42 @@ public final class ArchiveBrowser extends Application {
         private final Command trash;
 
         public WindowViewModel(ArchiveBrowser browser) {
-            super(browser);
-            this.browser = browser;
-            status = browser.status;
-            busy = browser.busy;
-            var idle = browser.busy.not();
-            var read = idle.or(browser.browsingDuringScan);
-            var archiveReady = idle.and(browser.archiveVisible);
-            var readEntry = read.and(browser.selectedEntry.isNotNull());
-            var edit = idle.and(browser.canWrite);
-            var editEntry = edit.and(browser.selectedEntry.isNotNull());
-            var moveAllowed = Bindings.createBooleanBinding(() -> {
-                var entry = browser.selectedEntry.get();
-                var snapshot = browser.snapshot();
-                return entry != null && snapshot != null && snapshot.canMove(entry.path());
-            }, browser.selectedEntry, browser.catalogSnapshot);
-            open = new Command(idle, () -> browser.chooseArchive(false));
-            openReadOnly = new Command(idle, () -> browser.chooseArchive(true));
-            closeArchive = new Command(archiveReady.and(browser.canCloseArchive), browser::closeCurrentArchive);
-            overview = new Command(idle, browser::showOverview);
-            refresh = new Command(archiveReady, () -> browser.scanArchive(false));
-            rebuild = new Command(archiveReady, () -> browser.scanArchive(true));
-            importFile = new Command(edit, () -> browser.chooseImport(false));
-            singleFile = new Command(edit, () -> browser.chooseImport(true));
-            preferences = new Command(idle, browser::editPreferences);
-            find = new Command(browser.archiveVisible.and(browser.initialScan.not()), () -> browser.findIn(browser.stage));
-            rules = new Command(idle.and(browser.folderSelected), browser::editRules);
-            naming = new Command(edit, browser::editNaming);
-            tags = new Command(editEntry, browser::editTags);
-            move = new Command(editEntry.and(moveAllowed), browser::move);
-            duplicate = new Command(editEntry, browser::duplicateSelected);
-            pending = new Command(edit, browser::assign);
-            showFile = new Command(readEntry, () -> browser.showFile(browser.selectedEntry.get(), null));
-            showPlace = new Command(readEntry, browser::showPlace);
-            openFile = new Command(readEntry, browser::openFile);
-            slideshow = new Command(read.and(browser.archiveVisible), browser::startFolderSlideshow);
-            manageMail = new Command(edit, browser::manageMail);
-            trash = new Command(archiveReady, browser::showTrash);
+            this((ArchiveWindowModel) browser);
+        }
+
+        public WindowViewModel(ArchiveWindowModel window) {
+            super(window);
+            this.window = window;
+            status = window.statusProperty();
+            busy = window.busyProperty();
+            var commands = window.windowCommands();
+            open = java.util.Objects.requireNonNull(commands.get("open"), "open");
+            openReadOnly = java.util.Objects.requireNonNull(commands.get("openReadOnly"), "openReadOnly");
+            closeArchive = java.util.Objects.requireNonNull(commands.get("closeArchive"), "closeArchive");
+            overview = java.util.Objects.requireNonNull(commands.get("overview"), "overview");
+            refresh = java.util.Objects.requireNonNull(commands.get("refresh"), "refresh");
+            rebuild = java.util.Objects.requireNonNull(commands.get("rebuild"), "rebuild");
+            importFile = java.util.Objects.requireNonNull(commands.get("importFile"), "importFile");
+            singleFile = java.util.Objects.requireNonNull(commands.get("singleFile"), "singleFile");
+            preferences = java.util.Objects.requireNonNull(commands.get("preferences"), "preferences");
+            find = java.util.Objects.requireNonNull(commands.get("find"), "find");
+            rules = java.util.Objects.requireNonNull(commands.get("rules"), "rules");
+            naming = java.util.Objects.requireNonNull(commands.get("naming"), "naming");
+            tags = java.util.Objects.requireNonNull(commands.get("tags"), "tags");
+            move = java.util.Objects.requireNonNull(commands.get("move"), "move");
+            duplicate = java.util.Objects.requireNonNull(commands.get("duplicate"), "duplicate");
+            pending = java.util.Objects.requireNonNull(commands.get("pending"), "pending");
+            showFile = java.util.Objects.requireNonNull(commands.get("showFile"), "showFile");
+            showPlace = java.util.Objects.requireNonNull(commands.get("showPlace"), "showPlace");
+            openFile = java.util.Objects.requireNonNull(commands.get("openFile"), "openFile");
+            slideshow = java.util.Objects.requireNonNull(commands.get("slideshow"), "slideshow");
+            manageMail = java.util.Objects.requireNonNull(commands.get("manageMail"), "manageMail");
+            trash = java.util.Objects.requireNonNull(commands.get("trash"), "trash");
+
+        }
+
+        public ArchiveBrowser getBrowser() {
+            return window instanceof ArchiveBrowser browser ? browser : null;
         }
 
         public SimpleBooleanProperty busyProperty() {

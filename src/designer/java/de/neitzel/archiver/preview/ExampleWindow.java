@@ -1,0 +1,79 @@
+package de.neitzel.archiver.preview;
+
+import de.neitzel.archiver.core.LocalArchive.Folder;
+import de.neitzel.archiver.ui.ArchiveWindowModel;
+import de.neitzel.fx.docking.*;
+import de.neitzel.fx.view.Command;
+import java.util.*;
+import javafx.beans.property.*;
+import javafx.scene.control.*;
+import javafx.stage.Stage;
+import javafx.util.Subscription;
+
+/** Fresh, in-memory state for the production ArchiveWindow.fxml and its controller. */
+public final class ExampleWindow implements ArchiveWindowModel {
+    private final StringProperty status = new SimpleStringProperty("Vorschau · Bereit");
+    private final SimpleBooleanProperty busy = new SimpleBooleanProperty();
+    private final SimpleBooleanProperty opened = new SimpleBooleanProperty();
+    private int actions;
+    private DockingManager manager;
+    private Subscription attachment = Subscription.EMPTY;
+
+    public StringProperty statusProperty() { return status; }
+    public SimpleBooleanProperty busyProperty() { return busy; }
+
+    public Map<String, Command> windowCommands() {
+        var commands = new LinkedHashMap<String, Command>();
+        for (String name : List.of("open", "openReadOnly", "closeArchive", "overview", "refresh", "rebuild", "importFile", "singleFile", "preferences", "find", "rules", "naming", "tags", "move", "duplicate", "pending", "showFile", "showPlace", "openFile", "slideshow", "manageMail", "trash")) {
+            commands.put(name, new Command(name.equals("trash") ? opened : busy.not(), () -> execute(name)));
+        }
+        return commands;
+    }
+
+    private void execute(String name) {
+        String message = switch (name) {
+            case "open" -> "Beispielarchiv geöffnet";
+            case "openReadOnly" -> "Beispielarchiv schreibgeschützt geöffnet";
+            case "trash" -> "Beispielpapierkorb geöffnet";
+            default -> name;
+        };
+        if (name.equals("open") || name.equals("openReadOnly")) opened.set(true);
+        status.set("Vorschau · " + message + " · " + ++actions);
+    }
+
+    public void configureWindow(TreeView<Folder> folders, Button trash, DockPane pane) {
+        folders.setRoot(new TreeItem<>(new Folder("Beispiel", "", "Beispielordner", null)));
+        folders.setCellFactory(tree -> new TreeCell<>() {
+            protected void updateItem(Folder folder, boolean empty) {
+                super.updateItem(folder, empty);
+                setText(empty || folder == null ? null : folder.name());
+            }
+        });
+        trash.setText("Papierkorb");
+        var layout = new DockLayout();
+        layout.setCenter(new DockGroupDefinition("documents"));
+        pane.setInitialLayout(layout);
+        attachment = pane.sceneProperty().flatMap(javafx.scene.Scene::windowProperty).subscribe(window -> {
+            if (window instanceof Stage stage && manager == null) {
+                manager = DockingManager.attach(stage, pane, new DockingOptions());
+                var example = new Dockable(new DockableId("example"), new Label("Dokument im Beispielarchiv"));
+                example.setTitle("Beispieldokument");
+                manager.open(example, DockTarget.area("documents"));
+            }
+        });
+    }
+
+    public void populateRecent(Menu recent) {
+        var entry = new MenuItem("Beispielarchiv");
+        entry.setOnAction(e -> execute("open"));
+        recent.getItems().setAll(entry);
+    }
+
+    public void releaseWindowControls() {
+        attachment.unsubscribe();
+        if (manager != null) {
+            manager.requestManagerClose();
+            manager = null;
+        }
+    }
+}
