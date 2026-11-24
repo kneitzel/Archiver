@@ -32,7 +32,7 @@ import lombok.experimental.Accessors;
 @ViewModelClass(ImportForm.DraftViewModel.class)
 public final class ImportForm implements HasViewModel {
     @FXML private ComboBox<Folder> folders;
-    private DraftViewModel draft;
+    @Getter(lombok.AccessLevel.PACKAGE) private DraftViewModel draft;
 
     @Override
     public void setViewModel(ViewModel viewModel) {

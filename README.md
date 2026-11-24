@@ -79,6 +79,10 @@ HTML-Tabs verwenden `de.neitzel.fx.control.HtmlViewer` aus NeitzelLib; Archiver 
 
 EPUB verwendet eine lokale Darstellung mit Archiver-Typografie und unterstützt lesbare EPUB-2- und EPUB-3-Kapitel und eingebettete Rasterbilder. Geschützte EPUB-Inhalte und Scan-Text ohne Textschicht sind über ihre Metadaten auffindbar. [EPUB-Spezifikation](https://www.w3.org/TR/epub-33/)
 
+## Import im IntelliJ-Designer prüfen
+
+`ImportForm.fxml` im Neitzel Designer öffnen, **Form preview → Build and Refresh** ausführen und **Import · Namenskollision** wählen. In **Interactive preview** steht im Ordner „Belege“ der belegte Name `Rechnung.md`. **Freien Namen übernehmen** setzt `Rechnung (2).md` und blendet die Taste aus. **Import · Freier Name** erlaubt den Wechsel des Zielordners. **Import · Ablage läuft** zeigt das gesperrte Formular, nachdem der Entwurf eine gültige Importanforderung angenommen hat. Jedes Beispiel verwendet eigene temporäre Dateien.
+
 ## Dokument-Tabs im IntelliJ-Designer prüfen
 
 Im Design-Tab von `ArchiveWindow.fxml` **Build and Refresh** ausführen. Unter **Form preview** das Beispiel **Archiver · HTML-Dokumenttabs** wählen und **Interactive preview** öffnen. Zwischen **Rechnung.html** und **Lieferschein.html** wechseln und bei den Tags jeweils **Be** eingeben. Aus demselben Beispielkatalog schlägt die Rechnung „Beleg geprüft“ vor, der Lieferschein „Beleg offen“. Der jeweils andere Tag ist bereits vergeben.
