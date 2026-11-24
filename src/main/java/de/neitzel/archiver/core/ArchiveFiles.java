@@ -15,6 +15,16 @@ final class ArchiveFiles {
         Relocation(Path source, Path target) { this(source, target, Contents.EMPTY); }
     }
 
+    static Set<String> mailAccountRoots(Connection db) throws SQLException {
+        if (!ArchiveCatalog.hasTable(db, "accounts")) return Set.of();
+        var roots = new HashSet<String>();
+        try (var sql = db.createStatement();
+             var rows = sql.executeQuery("SELECT root FROM accounts WHERE root NOT LIKE '.Trash/%'")) {
+            while (rows.next()) roots.add(rows.getString(1));
+        }
+        return roots;
+    }
+
     static Set<String> serverBoundPaths(Connection db) throws SQLException {
         if (!ArchiveCatalog.hasTable(db, "remote_file") || !ArchiveCatalog.hasTable(db, "accounts")) return Set.of();
         var paths = new HashSet<String>();

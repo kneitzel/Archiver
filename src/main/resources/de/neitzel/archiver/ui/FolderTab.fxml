@@ -43,6 +43,8 @@
                   promptText="Anzeigeprofil" accessibleText="Anzeigeprofil auswählen oder einen Namen eingeben"/>
         <Button fx:id="saveProfile" id="save-folder-view-profile" disable="true"/>
         <Button fx:id="clearLayout" id="clear-folder-view-layout" disable="true"/>
+        <Button fx:id="manageProfiles" id="manage-folder-view-profiles" text="Profile …" disable="true"
+                accessibleText="Anzeigeprofile verwalten"/>
     </ToolBar>
     <ToolBarPane fx:id="find" id="search-toolbar" dismissible="true" dismissText="Suchleiste schließen"
                  onDismiss="#closeFind">
@@ -63,5 +65,14 @@
         <DataGridColumn id="seen" header="Ersterfassung" width="145"/>
         <DataGridColumn id="rule" header="Formatregel" width="120"/>
         <DataGridColumn id="status" header="Volltextstatus" width="150"/>
+        <DataGridColumn id="mailSubject" header="Betreff" width="245"/>
+        <DataGridColumn id="mailFrom" header="Absender" width="200"/>
+        <DataGridColumn id="mailTo" header="An" width="200"/>
+        <DataGridColumn id="mailCc" header="CC" width="175"/>
+        <DataGridColumn id="mailSent" header="Nachrichtendatum" kind="INTEGER" filterable="false" width="145"/>
+        <DataGridColumn id="bookTitle" header="Buchtitel" width="230"/>
+        <DataGridColumn id="bookAuthors" header="Autor(en)" width="200"/>
+        <DataGridColumn id="bookPublisher" header="Verlag" width="175"/>
+        <DataGridColumn id="bookLanguage" header="Sprache" width="100"/>
     </DataGrid>
 </VBox>

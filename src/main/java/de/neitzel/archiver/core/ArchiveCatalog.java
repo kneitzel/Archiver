@@ -20,7 +20,7 @@ import org.sqlite.SQLiteConfig;
 
 final class ArchiveCatalog {
     private static final int APPLICATION_ID = 0x41524348;
-    private static final int VERSION = 8;
+    private static final int VERSION = 9;
     private static final Gson JSON = new Gson();
     private static final TypeToken<List<String>> TAGS = new TypeToken<>() {};
 

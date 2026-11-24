@@ -1231,7 +1231,7 @@ public final class ArchiveBrowser extends Application {
                     var entries = snapshot().entries().stream().map(current -> current.id().equals(id)
                             ? current.withTags(updated) : current).toList();
                     catalogSnapshot.set(new Snapshot(snapshot().folders(), entries, snapshot().newViolations(), snapshot().pending(),
-                            snapshot().serverBoundPaths(), snapshot().deletedEntries(), snapshot().trashItems()));
+                            snapshot().serverBoundPaths(), snapshot().deletedEntries(), snapshot().trashItems(), snapshot().mailAccountRoots()));
                     refreshContents();
                     if (add && documentDetails.contains(editor) && editor.entry().id().equals(id)) editor.clearInput();
                 }));

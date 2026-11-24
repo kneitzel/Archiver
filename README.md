@@ -51,7 +51,13 @@ Das Konto beginnt als lokaler EML-Bestand. Über **Serververbindung …** kannst
 
 Archiver speichert Spaltenauswahl, Reihenfolge, Breiten, Sortierung, Gruppierung und Zeilen pro Seite automatisch für den aktuellen Ordner. Such- und Spaltenfilter bleiben tabbezogen. Individuelle Layoutänderungen liegen in der Benutzerkonfiguration und lassen sich auch in schreibgeschützt geöffneten Archiven speichern.
 
-Im Feld **Anzeigeprofil** kannst du ein Profil auswählen oder einen neuen Namen eingeben. Das Diskettensymbol speichert die aktuelle Ansicht unter diesem Namen. Unterordner ohne eigene Profilauswahl erben das nächstgelegene Profil. Lokale Anpassungen haben Vorrang. Der Rücksetzknopf entfernt sie und zeigt wieder die aktuelle Version des gewählten oder geerbten Profils. Ohne Profil dient die Standardansicht als Ausgangspunkt.
+Das Spaltenmenü bietet zusätzliche Metadaten aus den Dateien. Für EML sind das **Betreff**, **Absender**, **An**, **CC** und **Nachrichtendatum**. EPUB bietet **Buchtitel**, **Autor(en)**, **Verlag** und **Sprache**. Fehlende Angaben bleiben leer. Archiver erfasst die Werte beim Einlesen, auch für bereits katalogisierte Dateien.
+
+Im Feld **Anzeigeprofil** kannst du ein Profil auswählen oder einen neuen Namen eingeben. Das Diskettensymbol speichert die aktuelle Ansicht. **Standard** zeigt die bisherige Ansicht mit ausgeblendeten Metadatenspalten. Ab dem Basisordner eines Mailkontos gilt automatisch **Email** mit Betreff, Absender, CC und Nachrichtendatum. **Sent Emails** kannst du für Gesendet-Ordner auswählen. Es zeigt **An** anstelle von **Absender**.
+
+Unterordner ohne eigene Profilauswahl erben das nächstgelegene Profil innerhalb ihrer Profilgrenze. Am Basisordner eines Mailkontos beginnt die Vererbung mit **Email**, sofern dort kein Profil ausgewählt ist. Lokale Layoutänderungen haben Vorrang. Der Rücksetzknopf neben der Profilauswahl entfernt diese Änderungen für den aktuellen Ordner.
+
+Unter **Profile …** lassen sich eigene Profile löschen. Betroffene Ordner erben anschließend wieder. Gespeicherte Änderungen an einem Standardprofil gehören zum Archiv. **Auf Standard zurücksetzen** stellt die eingebaute Fassung wieder her und erhält die Zuordnungen zum Profil.
 
 Benannte Anzeigeprofile und ihre Ordnerzuordnungen liegen in der Archivdatenbank und ziehen mit dem Archiv um. Ein schreibgeschützt geöffnetes Archiv zeigt die gespeicherten Profile an. Änderungen an Profilen oder Zuordnungen benötigen Schreibzugriff. Beim ersten beschreibbaren Öffnen übernimmt Archiver die bisherigen Profile, die einem Ordner dieses Archivs zugeordnet waren. Globale Profile ohne Zuordnung bleiben in der alten Benutzerkonfiguration.
 

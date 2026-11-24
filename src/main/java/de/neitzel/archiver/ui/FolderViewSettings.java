@@ -17,10 +17,31 @@ final class FolderViewSettings {
     private static final String ASSIGNMENTS = "assignments";
     private static final Gson JSON = new Gson();
 
-    record FolderKey(LocalArchive archive, String path) {
+    enum StandardProfile {
+        STANDARD("Standard"), EMAIL("Email"), SENT("Sent Emails");
+
+        final String id;
+        final String title;
+
+        StandardProfile(String title) {
+            this.id = "\0" + name();
+            this.title = title;
+        }
+
+        static StandardProfile of(String id) {
+            for (var profile : values()) if (profile.id.equals(id)) return profile;
+            return null;
+        }
+    }
+
+    record FolderKey(LocalArchive archive, String path, String mailRoot) {
+        FolderKey(LocalArchive archive, String path) {
+            this(archive, path, null);
+        }
+
         FolderKey parent() {
             int slash = path.lastIndexOf('/');
-            return path.isEmpty() ? null : new FolderKey(archive, slash < 0 ? "" : path.substring(0, slash));
+            return path.isEmpty() ? null : new FolderKey(archive, slash < 0 ? "" : path.substring(0, slash), mailRoot);
         }
     }
 
@@ -65,18 +86,26 @@ final class FolderViewSettings {
             var localLayout = JSON.fromJson(object(localFolders(local, key.archive()), key.path()).get("layout"), FolderLayout.class);
             var assignments = object(configuration, ASSIGNMENTS);
             for (var ancestor = key; ancestor != null; ancestor = ancestor.parent()) {
-                if (!assignments.has(ancestor.path())) continue;
-                String name = assignments.get(ancestor.path()).getAsString();
-                if (profiles.containsKey(name)) return new View(profiles, name, localLayout);
+                if (assignments.has(ancestor.path())) {
+                    String id = assignments.get(ancestor.path()).getAsString();
+                    if (profiles.containsKey(id) || StandardProfile.of(id) != null) {
+                        return new View(profiles, id, localLayout);
+                    }
+                }
+                if (ancestor.path().equals(key.mailRoot())) return new View(profiles, StandardProfile.EMAIL.id, localLayout);
             }
-            return new View(profiles, "", localLayout);
+            return new View(profiles, StandardProfile.STANDARD.id, localLayout);
         } catch (RuntimeException invalid) {
             throw new IOException("Ungültige Ordneransichten.", invalid);
         }
     }
 
     void select(FolderKey key, String profile) throws IOException {
-        changeProfiles(key, configuration -> assign(configuration, key.path(), profile));
+        changeProfiles(key, configuration -> {
+            if (profile.isEmpty() || StandardProfile.of(profile) != null || object(configuration, PROFILES).has(profile)) {
+                assign(configuration, key.path(), profile);
+            }
+        });
         changed();
     }
 
@@ -97,6 +126,17 @@ final class FolderViewSettings {
         } finally {
             changed();
         }
+    }
+
+    void delete(FolderKey key, String profile) throws IOException {
+        changeProfiles(key, configuration -> {
+            var profiles = object(configuration, PROFILES);
+            if (profiles.remove(profile) == null) return;
+            if (StandardProfile.of(profile) == null) {
+                object(configuration, ASSIGNMENTS).entrySet().removeIf(entry -> entry.getValue().getAsString().equals(profile));
+            }
+        });
+        changed();
     }
 
     private void changeProfiles(FolderKey key, Consumer<JsonObject> edit) throws IOException {

@@ -9,11 +9,18 @@ import de.neitzel.grid.PageRequest;
 import de.neitzel.grid.SortKey;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /** The part of a grid setup shared by folders and profiles. */
 record FolderLayout(List<Column> columns, List<SortKey> sort, Integer pageSize, List<String> grouping) {
-    record Column(String id, String type, Double width, boolean visible) {}
+    static final Set<String> METADATA_COLUMNS = Set.of(
+            "mailSubject", "mailFrom", "mailTo", "mailCc", "mailSent",
+            "bookTitle", "bookAuthors", "bookPublisher", "bookLanguage");
+
+    record Column(String id, String type, Double width, boolean visible) {
+        Column visible(boolean value) { return new Column(id, type, width, value); }
+    }
 
     FolderLayout {
         columns = List.copyOf(columns);
@@ -28,6 +35,22 @@ record FolderLayout(List<Column> columns, List<SortKey> sort, Integer pageSize, 
                 column.width() instanceof ColumnWidth.Explicit width ? width.value() : null,
                 grid.isColumnVisible(column.id()))).toList(),
                 setup.sort(), pageSize(setup.page()), setup.grouping().columns());
+    }
+
+    FolderLayout mailProfile(String addressColumn) {
+        var leading = List.of("path", "mailSubject", addressColumn, "mailCc", "mailSent");
+        var byId = columns.stream().collect(java.util.stream.Collectors.toMap(Column::id, column -> column));
+        var ordered = Stream.concat(leading.stream().map(id -> byId.get(id).visible(true)),
+                columns.stream().filter(column -> !leading.contains(column.id()))
+                        .map(column -> column.id().equals("snippet") ? column.visible(false) : column)).toList();
+        return new FolderLayout(ordered, sort, pageSize, grouping);
+    }
+
+    FolderLayout withMissingColumns(FolderLayout defaults) {
+        var known = columns.stream().map(Column::id).collect(java.util.stream.Collectors.toSet());
+        var added = defaults.columns.stream().filter(column -> !known.contains(column.id())).toList();
+        return added.isEmpty() ? this
+                : new FolderLayout(Stream.concat(columns.stream(), added.stream()).toList(), sort, pageSize, grouping);
     }
 
     boolean matchesQueryLayout(GridQuery query) {
@@ -53,7 +76,8 @@ record FolderLayout(List<Column> columns, List<SortKey> sort, Integer pageSize, 
     void applyVisibility(DataGrid<?, ?> grid) {
         for (var column : grid.getColumns()) {
             grid.setColumnVisible(column.getId(), columns.stream()
-                    .noneMatch(saved -> saved.id().equals(column.getId()) && !saved.visible()));
+                    .filter(saved -> saved.id().equals(column.getId())).findFirst().map(Column::visible)
+                    .orElse(!METADATA_COLUMNS.contains(column.getId())));
         }
     }
 }

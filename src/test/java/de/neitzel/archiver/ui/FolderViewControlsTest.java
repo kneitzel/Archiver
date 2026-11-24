@@ -1,6 +1,9 @@
 package de.neitzel.archiver.ui;
 
+import de.neitzel.archiver.archive.MailAccounts;
 import de.neitzel.archiver.core.LocalArchive;
+import de.neitzel.archiver.ui.FolderViewSettings.FolderKey;
+import de.neitzel.archiver.ui.FolderViewSettings.StandardProfile;
 import de.neitzel.fx.view.DataGrid;
 import de.neitzel.grid.ColumnWidth;
 import de.neitzel.grid.TextFilter;
@@ -27,6 +30,7 @@ class FolderViewControlsTest {
 
     @BeforeAll static void toolkit() throws Exception {
         FolderContentsSelectionTest.toolkit();
+        fx(() -> { Platform.setImplicitExit(false); return null; });
     }
 
     @Test void profilesAndOverridesSurviveNavigationAndReopening() throws Exception {
@@ -52,7 +56,7 @@ class FolderViewControlsTest {
                 fx(() -> {
                     assertTrue(overview.save.isDisabled());
                     assertTrue(overview.clear.isDisabled());
-                    overview.profiles.getEditor().setText("Standard");
+                    overview.profiles.getEditor().setText("Alltag");
                     assertFalse(overview.save.isDisabled());
                     overview.save.fire();
                     assertTrue(overview.save.isDisabled());
@@ -94,7 +98,7 @@ class FolderViewControlsTest {
                     overview.grid.setColumnWidth("path", new ColumnWidth.Explicit(365));
                     overview.profiles.getEditor().setText("Andere Ansicht");
                     overview.save.fire();
-                    overview.profiles.getSelectionModel().select("Standard");
+                    overview.profiles.getSelectionModel().select("Alltag");
                     return null;
                 });
                 fx(() -> {
@@ -184,6 +188,135 @@ class FolderViewControlsTest {
             assertEquals(secondLayout, otherUser.view(folder).localLayout());
             assertEquals(firstLayout, otherUser.view(folder).profileLayout());
         }
+    }
+
+    @Test void mailDefaultsFollowAccountBoundariesAndSentCanBeSelectedAndReset() throws Exception {
+        var root = Files.createDirectory(home.resolve("mail-archive"));
+        var settings = new FolderViewSettings(new UserSettings(home.resolve("config.json")));
+        var failure = new AtomicReference<Throwable>();
+        try (var archive = new LocalArchive(root, false)) {
+            archive.refresh();
+            new MailAccounts(archive).create("Post", "Post");
+            var sentFolder = Files.createDirectory(root.resolve("Post/Sent Items"));
+            Files.writeString(sentFolder.resolve("A.eml"), """
+                    Subject: Dezember
+                    From: sender@example.org
+                    To: to@example.org
+                    Cc: copy@example.org
+                    Date: Tue, 1 Dec 2026 12:00:00 +0100
+
+                    Inhalt
+                    """);
+            Files.writeString(sentFolder.resolve("Z.eml"), """
+                    Subject: Januar
+                    Date: Thu, 1 Jan 2026 12:00:00 +0100
+
+                    Inhalt
+                    """);
+            var snapshot = archive.refresh();
+            var sent = snapshot.folders().stream().filter(f -> f.path().equals("Post/Sent Items")).findFirst().orElseThrow();
+            var sentKey = new FolderKey(archive, sent.path(), "Post");
+            var overviewKey = new FolderKey(archive, "");
+            var legacyLayout = new FolderLayout(List.of(), List.of(), 50, List.of());
+            settings.save(overviewKey, "Standard", legacyLayout);
+            assertEquals("Standard", settings.view(overviewKey).profile());
+            assertEquals(StandardProfile.EMAIL.id, settings.view(sentKey).profile());
+
+            var controls = fx(() -> open(settings, archive, snapshot, failure));
+            try {
+                await(() -> ready(controls) && controls.grid.getPageSize() == 50);
+                fx(() -> {
+                    assertTrue(FolderLayout.METADATA_COLUMNS.stream().noneMatch(controls.grid::isColumnVisible));
+                    controls.contents.open(sent);
+                    return null;
+                });
+                await(() -> ready(controls) && controls.grid.isColumnVisible("mailFrom"));
+                fx(() -> {
+                    assertEquals("Email", controls.profiles.getEditor().getText());
+                    assertTrue(controls.grid.isColumnVisible("mailCc"));
+                    assertTrue(controls.grid.isColumnVisible("mailSent"));
+                    assertFalse(controls.grid.isColumnVisible("mailTo"));
+                    assertFalse(controls.grid.isColumnVisible("snippet"));
+                    controls.profiles.getSelectionModel().select(StandardProfile.SENT.id);
+                    return null;
+                });
+                await(() -> ready(controls) && controls.grid.isColumnVisible("mailTo"));
+                fx(() -> {
+                    assertFalse(controls.grid.isColumnVisible("mailFrom"));
+                    controls.grid.setSort(new SortKey("mailSent", SortKey.Direction.ASCENDING));
+                    return null;
+                });
+                await(() -> ready(controls) && controls.grid.snapshotSetup().sort().stream().anyMatch(sort ->
+                        sort.columnId().equals("mailSent")));
+                fx(() -> {
+                    var rows = controls.grid.stateProperty().get().result().rows();
+                    assertEquals("Januar", ((FolderContents.Row) rows.getFirst().model()).mailSubject());
+                    var december = (FolderContents.Row) rows.getLast().model();
+                    assertEquals("Dezember", december.mailSubject());
+                    assertEquals("to@example.org", december.mailTo());
+                    controls.grid.setColumnVisible("mailCc", false);
+                    controls.save.fire();
+                    assertTrue(settings.view(sentKey).profiles().containsKey(StandardProfile.SENT.id));
+                    var manage = (Button) controls.contents.lookup("#manage-folder-view-profiles");
+                    assertFalse(manage.isDisabled());
+                    return null;
+                });
+                fx(() -> {
+                    resetSelectedProfile((Button) controls.contents.lookup("#manage-folder-view-profiles"));
+                    return null;
+                });
+                await(() -> ready(controls) && controls.grid.isColumnVisible("mailTo") && controls.grid.isColumnVisible("mailCc"));
+                assertEquals(StandardProfile.SENT.id, settings.view(sentKey).profile());
+
+                fx(() -> { settings.save(sentKey, "Archiviert", legacyLayout); return null; });
+                await(() -> ready(controls) && controls.profiles.getValue().equals("Archiviert"));
+                fx(() -> { settings.delete(sentKey, "Archiviert"); return null; });
+                await(() -> ready(controls) && controls.grid.isColumnVisible("mailFrom"));
+                assertEquals(StandardProfile.EMAIL.id, settings.view(sentKey).profile());
+                settings.save(overviewKey, "Archiviert", legacyLayout);
+                assertEquals(StandardProfile.EMAIL.id, settings.view(sentKey).profile());
+                assertNull(failure.get());
+            } finally {
+                fx(() -> { controls.contents.close(); return null; });
+            }
+        }
+    }
+
+    private static void resetSelectedProfile(Button manage) throws Exception {
+        var interact = new FutureTask<Void>(() -> {
+            var pane = openDialog("Anzeigeprofile verwalten");
+            var action = pane.lookupButton(pane.getButtonTypes().getFirst());
+            assertEquals("Auf Standard zurücksetzen", ((Button) action).getText());
+            assertFalse(action.isDisable());
+            var confirm = new FutureTask<Void>(() -> {
+                var confirmation = javafx.stage.Window.getWindows().stream().filter(javafx.stage.Window::isShowing)
+                        .map(window -> window.getScene().getRoot())
+                        .filter(javafx.scene.control.DialogPane.class::isInstance)
+                        .map(javafx.scene.control.DialogPane.class::cast)
+                        .filter(candidate -> candidate != pane).findFirst().orElseThrow();
+                ((Button) confirmation.lookupButton(javafx.scene.control.ButtonType.OK)).fire();
+                return null;
+            });
+            Platform.runLater(confirm);
+            try {
+                ((Button) action).fire();
+                confirm.get(1, TimeUnit.SECONDS);
+                assertTrue(action.isDisable());
+            } finally {
+                ((Button) pane.lookupButton(javafx.scene.control.ButtonType.CLOSE)).fire();
+            }
+            return null;
+        });
+        Platform.runLater(interact);
+        manage.fire();
+        interact.get(2, TimeUnit.SECONDS);
+    }
+
+    private static javafx.scene.control.DialogPane openDialog(String title) {
+        return javafx.stage.Window.getWindows().stream().filter(javafx.stage.Stage.class::isInstance)
+                .map(javafx.stage.Stage.class::cast).filter(stage -> stage.isShowing() && title.equals(stage.getTitle()))
+                .map(stage -> (javafx.scene.control.DialogPane) stage.getScene().getRoot())
+                .findFirst().orElseThrow();
     }
 
     private record Controls(FolderContents contents, DataGrid<?, ?> grid, ComboBox<String> profiles,
