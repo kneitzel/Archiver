@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<?neitzel-model de.neitzel.archiver.ui.DocumentDetailsForm$Model?>
 <?import de.neitzel.fx.control.AutoCompleteTextField?>
 <?import de.neitzel.fx.view.BindingList?>
 <?import de.neitzel.fx.view.CommandBinding?>
@@ -17,6 +18,7 @@
          side="BOTTOM" tabClosingPolicy="UNAVAILABLE">
     <fx:define>
         <BindingList>
+            <DirectBinding control="input" property="suggestionsSource" path="suggestions" direction="view"/>
             <DirectBinding control="input" property="text" path="tag" direction="both"/>
             <DirectBinding control="input" property="disable" path="editBlocked" direction="view"/>
             <DirectBinding control="path" property="text" path="path" direction="view"/>

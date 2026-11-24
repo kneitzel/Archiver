@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?neitzel-model de.neitzel.archiver.ui.HtmlDocumentForm$Model?>
+<?import de.neitzel.fx.control.HtmlViewer?>
+<?import de.neitzel.fx.view.BindingList?>
+<?import de.neitzel.fx.view.DirectBinding?>
+<HtmlViewer xmlns:fx="http://javafx.com/fxml/1" fx:controller="de.neitzel.archiver.ui.HtmlDocumentForm" fx:id="article" id="html-document" mediaButtonVisible="false">
+    <fx:define>
+        <BindingList>
+            <DirectBinding control="article" property="html" path="html" direction="view"/>
+        </BindingList>
+    </fx:define>
+</HtmlViewer>

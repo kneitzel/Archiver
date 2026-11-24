@@ -19,6 +19,26 @@ public final class ExampleWindow implements ArchiveWindowModel {
     private DockingManager manager;
     private Subscription attachment = Subscription.EMPTY;
 
+    private final java.util.function.BiConsumer<DockingManager, Destinations> openTabs;
+
+    public ExampleWindow() { this(ExampleWindow::overview); }
+    public ExampleWindow(java.util.function.BiConsumer<DockingManager, Destinations> openTabs) {
+        this.openTabs = openTabs;
+    }
+
+    private static void overview(DockingManager manager, Destinations destinations) {
+        var document = new javafx.scene.layout.VBox(8,
+                new Label("Dokument im Beispielarchiv"),
+                new Label("Rechnungen / Musterrechnung.pdf"));
+        document.setPadding(new javafx.geometry.Insets(12));
+        var example = new Dockable(new DockableId("example"), document);
+        example.setTitle("Beispieldokument");
+        var details = new Dockable(new DockableId("example-details"), new Label("Belegnummer RE-2026-042"));
+        details.setTitle("Dokumentdetails");
+        manager.open(details, DockTarget.area(destinations.details()));
+        manager.open(example, DockTarget.area(destinations.documents()));
+    }
+
     public StringProperty statusProperty() { return status; }
     public SimpleBooleanProperty busyProperty() { return busy; }
 
@@ -60,17 +80,7 @@ public final class ExampleWindow implements ArchiveWindowModel {
                 stage.setWidth(Math.min(1330, screen.getWidth()));
                 stage.setHeight(Math.min(690, screen.getHeight()));
                 manager = DockingManager.attach(stage, pane, new DockingOptions());
-                var document = new javafx.scene.layout.VBox(8,
-                        new Label("Dokument im Beispielarchiv"),
-                        new Label("Rechnungen / Musterrechnung.pdf"));
-                document.setPadding(new javafx.geometry.Insets(12));
-                var example = new Dockable(new DockableId("example"), document);
-                example.setTitle("Beispieldokument");
-                var destinations = Destinations.from(pane.getInitialLayout());
-                var details = new Dockable(new DockableId("example-details"), new Label("Belegnummer RE-2026-042"));
-                details.setTitle("Dokumentdetails");
-                manager.open(details, DockTarget.area(destinations.details()));
-                manager.open(example, DockTarget.area(destinations.documents()));
+                openTabs.accept(manager, Destinations.from(pane.getInitialLayout()));
             }
         });
     }

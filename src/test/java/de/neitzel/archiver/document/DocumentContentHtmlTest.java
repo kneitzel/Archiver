@@ -9,6 +9,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class DocumentContentHtmlTest {
     @TempDir Path temporary;
 
+    @Test void viewerSourcePreservesSavedMarkupAndDetectsLegacyCharsetAndBom() throws Exception {
+        String html = "<meta charset='windows-1252'><base href='https://example.test/'><style>p{color:red}</style><p>Beleg · 48 €</p>";
+        var file = temporary.resolve("beleg.htm");
+        Files.writeString(file, html, java.nio.charset.Charset.forName("windows-1252"));
+        assertEquals(html, DocumentContent.savedHtml(file));
+        Files.writeString(file, html, java.nio.charset.StandardCharsets.UTF_16);
+        assertEquals(html, DocumentContent.savedHtml(file));
+    }
+
     @Test void searchIndexingKeepsItsTextOnlyPreparation() throws Exception {
         String source = "<title>Saved title</title><style>.x{background:url(https://example.test/image)}</style>"
                 + "<script>hiddenScriptText()</script><p>Readable article</p>"

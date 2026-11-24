@@ -7,7 +7,6 @@ import de.neitzel.archiver.core.ReadingProgress.Anchor;
 import de.neitzel.archiver.core.ReadingProgress.Restored;
 import de.neitzel.archiver.core.SearchResult;
 import de.neitzel.archiver.document.DocumentContent;
-import de.neitzel.fx.control.HtmlDocument;
 import de.neitzel.fx.control.HtmlViewer;
 import de.neitzel.archiver.document.EpubBook;
 import de.neitzel.archiver.document.PdfFile;
@@ -28,11 +27,10 @@ import javafx.stage.FileChooser;
 import javafx.stage.Window;
 
 final class DocumentViews {
-    sealed interface Content {}
+    sealed interface Content permits Pdf, Epub, Markup, HtmlDocumentForm.Model {}
     record Pdf(PdfFile file, Restored start) implements Content {}
     record Epub(EpubBook book, Restored start) implements Content {}
     record Markup(String body) implements Content {}
-    record Html(HtmlDocument preview) implements Content {}
     record View(Node content, Runnable close) {}
     sealed interface Prepared permits Document, Mail {
         String title();
@@ -63,7 +61,7 @@ final class DocumentViews {
         Content content = switch (entry.extension()) {
             case "pdf" -> pdf(path, progress, place);
             case "epub" -> epub(path, progress, place);
-            case "html", "htm" -> new Html(HtmlDocument.read(path));
+            case "html", "htm" -> HtmlDocumentForm.Model.read(path);
             default -> new Markup(DocumentContent.markup(path, entry.extension()).body().outerHtml());
         };
         return new Document(path, content, progress);
@@ -144,11 +142,10 @@ final class DocumentViews {
                     pane.close();
                 });
             }
-            case Html loaded -> {
-                var pane = new HtmlViewer();
-                pane.setId("html-document");
-                pane.setMediaButtonVisible(false);
-                pane.display(loaded.preview());
+            case HtmlDocumentForm.Model loaded -> {
+                var form = DocumentFxml.load("HtmlDocument.fxml", loaded);
+                var pane = (HtmlViewer) form.view().getRoot();
+                loaded.displayFileIfNeeded(pane);
                 var media = ArchiveIcons.MEDIA.button("Externe Medien laden");
                 media.setId("external-media-load");
                 media.accessibleTextProperty().bind(javafx.beans.binding.Bindings.when(pane.externalImagesAllowedProperty())
@@ -162,7 +159,7 @@ final class DocumentViews {
                 media.setTooltip(hint);
                 media.setOnAction(event -> pane.loadExternalImages());
                 controls.getChildren().add(media);
-                yield new View(pane, pane::close);
+                yield new View(pane, form::close);
             }
             case Markup loaded -> {
                 var pane = new WebView();
