@@ -42,7 +42,11 @@ public final class ExampleWindow implements ArchiveWindowModel {
     }
 
     public void configureWindow(TreeView<Folder> folders, Button trash, DockPane pane) {
-        folders.setRoot(new TreeItem<>(new Folder("Beispiel", "", "Beispielordner", null)));
+        var root = new TreeItem<>(new Folder("Beispiel", "", "Beispielordner", null));
+        root.getChildren().add(new TreeItem<>(new Folder("Rechnungen", "Beispiel", "Rechnungen", null)));
+        root.getChildren().add(new TreeItem<>(new Folder("Schriftverkehr", "Beispiel", "Schriftverkehr", null)));
+        root.setExpanded(true);
+        folders.setRoot(root);
         folders.setCellFactory(tree -> new TreeCell<>() {
             protected void updateItem(Folder folder, boolean empty) {
                 super.updateItem(folder, empty);
@@ -55,8 +59,15 @@ public final class ExampleWindow implements ArchiveWindowModel {
         pane.setInitialLayout(layout);
         attachment = pane.sceneProperty().flatMap(javafx.scene.Scene::windowProperty).subscribe(window -> {
             if (window instanceof Stage stage && manager == null) {
+                var screen = javafx.stage.Screen.getPrimary().getVisualBounds();
+                stage.setWidth(Math.min(1330, screen.getWidth()));
+                stage.setHeight(Math.min(690, screen.getHeight()));
                 manager = DockingManager.attach(stage, pane, new DockingOptions());
-                var example = new Dockable(new DockableId("example"), new Label("Dokument im Beispielarchiv"));
+                var document = new javafx.scene.layout.VBox(8,
+                        new Label("Dokument im Beispielarchiv"),
+                        new Label("Rechnungen / Musterrechnung.pdf"));
+                document.setPadding(new javafx.geometry.Insets(12));
+                var example = new Dockable(new DockableId("example"), document);
                 example.setTitle("Beispieldokument");
                 manager.open(example, DockTarget.area("documents"));
             }
