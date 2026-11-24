@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <?neitzel-model de.neitzel.archiver.ui.ArchiveWindowModel?>
-<?import de.neitzel.fx.docking.DockPane?>
+<?import de.neitzel.fx.docking.*?>
 <?import de.neitzel.fx.view.BindingList?>
 <?import de.neitzel.fx.view.CommandBinding?>
 <?import de.neitzel.fx.view.DirectBinding?>
@@ -81,7 +81,13 @@
     <center>
         <SplitPane dividerPositions="0.19">
             <TreeView fx:id="folders"/>
-            <DockPane fx:id="dockPane"/>
+            <DockPane fx:id="dockPane">
+                <initialLayout><DockLayout>
+                    <center><DockGroupDefinition destinationId="messages"/></center>
+                    <right><DockGroupDefinition destinationId="details" visibleWhenEmpty="false"
+                            releaseSpaceWhenEmpty="true" preferredWidth="240"/></right>
+                </DockLayout></initialLayout>
+            </DockPane>
         </SplitPane>
     </center>
     <bottom>

@@ -8,8 +8,6 @@ import de.neitzel.archiver.core.LocalArchive.Folder;
 import de.neitzel.archiver.core.LocalArchive.Pending;
 import de.neitzel.archiver.core.LocalArchive.Snapshot;
 import de.neitzel.archiver.core.SearchResult;
-import de.neitzel.fx.docking.DockGroupDefinition;
-import de.neitzel.fx.docking.DockLayout;
 import de.neitzel.fx.docking.Dockable;
 import de.neitzel.fx.docking.DockableId;
 import java.io.IOException;
@@ -84,7 +82,6 @@ import javafx.stage.WindowEvent;
 import javafx.util.StringConverter;
 
 public final class ArchiveBrowser extends Application implements ArchiveWindowModel {
-    private static final String DOCUMENTS = "messages";
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
             .withZone(ZoneId.systemDefault());
 
@@ -189,9 +186,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
                 event.consume();
             }
         });
-        var dockLayout = new DockLayout();
-        dockLayout.setCenter(new DockGroupDefinition(DOCUMENTS));
-        workspace = new ArchiveWorkspace(dockPane, dockLayout);
+        workspace = new ArchiveWorkspace(dockPane, dockPane.getInitialLayout());
         ArchiveIcons.TRASH.install(trashButton, "Papierkorb öffnen");
     }
 
@@ -215,7 +210,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         workspace.onActivation(this::activateContents);
         overview.setTitle("Archiv");
         overview.setMainWindowOnly(true);
-        workspace.show(overview, DOCUMENTS);
+        workspace.showDocument(overview);
     }
 
     private void startArguments() {
@@ -321,7 +316,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
 
     private void showOverview() {
         if (!workspace.activate(overview.getId().value())) {
-            workspace.show(overview, DOCUMENTS);
+            workspace.showDocument(overview);
         }
     }
 
@@ -788,7 +783,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
             });
         }
         trashPane.update(snapshot(), !archive.isReadOnly());
-        if (!workspace.activate(trashTab.getId().value())) workspace.show(trashTab, DOCUMENTS);
+        if (!workspace.activate(trashTab.getId().value())) workspace.showDocument(trashTab);
     }
 
     private void restoreNext(java.util.ArrayDeque<LocalArchive.TrashItem> remaining) {
@@ -1015,7 +1010,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
             contents.open(folder);
             contents.setPartial(initialScan.get());
             contents.update(archive, snapshot(), hiddenEntries);
-            workspace.show(tab, DOCUMENTS);
+            workspace.showDocument(tab);
         } else {
             if (activeContents == null) showOverview();
             var target = activeContents == null ? folderTabs.get(overview) : activeContents;
@@ -1129,7 +1124,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
             var tab = new Dockable(new DockableId(tabKey), view.content());
             tab.setTitle(prepared.title());
             tab.setOnClosed(() -> { documentDetails.remove(details); view.close().run(); });
-            workspace.show(tab, DOCUMENTS);
+            workspace.showDocument(tab);
         }, failure -> {
             openingDocuments.remove(tabKey);
             reportFailure(failure);
@@ -1175,7 +1170,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
                 documentDetails.remove(details);
                 pane.close();
             });
-            workspace.show(tab, DOCUMENTS);
+            workspace.showDocument(tab);
         }, failure -> {
             openingDocuments.remove(requestKey);
             reportFailure(failure);
@@ -1199,7 +1194,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
             var tab = new Dockable(new DockableId("slideshow:" + ++documentTabSequence), pane);
             tab.setTitle("Diashow · " + slides.name());
             tab.setOnClosed(pane::close);
-            workspace.show(tab, DOCUMENTS);
+            workspace.showDocument(tab);
         }, this::reportFailure);
     }
 

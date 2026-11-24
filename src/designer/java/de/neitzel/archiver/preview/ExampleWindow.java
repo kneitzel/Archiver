@@ -54,9 +54,6 @@ public final class ExampleWindow implements ArchiveWindowModel {
             }
         });
         trash.setText("Papierkorb");
-        var layout = new DockLayout();
-        layout.setCenter(new DockGroupDefinition("documents"));
-        pane.setInitialLayout(layout);
         attachment = pane.sceneProperty().flatMap(javafx.scene.Scene::windowProperty).subscribe(window -> {
             if (window instanceof Stage stage && manager == null) {
                 var screen = javafx.stage.Screen.getPrimary().getVisualBounds();
@@ -69,7 +66,11 @@ public final class ExampleWindow implements ArchiveWindowModel {
                 document.setPadding(new javafx.geometry.Insets(12));
                 var example = new Dockable(new DockableId("example"), document);
                 example.setTitle("Beispieldokument");
-                manager.open(example, DockTarget.area("documents"));
+                var destinations = Destinations.from(pane.getInitialLayout());
+                var details = new Dockable(new DockableId("example-details"), new Label("Belegnummer RE-2026-042"));
+                details.setTitle("Dokumentdetails");
+                manager.open(details, DockTarget.area(destinations.details()));
+                manager.open(example, DockTarget.area(destinations.documents()));
             }
         });
     }

@@ -56,7 +56,7 @@ import javafx.scene.layout.VBox;
 import javafx.util.Duration;
 
 /** One folder document with independent filters, grouping and selection. */
-public final class FolderContents extends VBox implements AutoCloseable {
+public final class FolderContents extends VBox implements FolderTab.Owner, AutoCloseable {
     interface RowActions {
         void open(FolderContents owner, Row row, boolean newTab);
         void external(Row row);
@@ -85,7 +85,7 @@ public final class FolderContents extends VBox implements AutoCloseable {
         public String bookPublisher() { return book() == null ? "" : book().publisher(); }
         public String bookLanguage() { return book() == null ? "" : book().language(); }
 
-        String key() {
+        public String key() {
             return directory != null ? "folder:" + directory.path() : "file:" + entry.id();
         }
         String archivePath() { return directory != null ? directory.path() : entry.path(); }
@@ -147,7 +147,6 @@ public final class FolderContents extends VBox implements AutoCloseable {
         getChildren().setAll(loaded.getRoot());
         VBox.setVgrow(loaded.getRoot(), Priority.ALWAYS);
 
-        grid.setKeyFactory(Row::key);
         grid.setRowFactory(this::row);
         selectedRows = grid.observeSelection();
         singleSelection.bind(selectedRows.selectionProperty().map(current -> {
@@ -156,9 +155,9 @@ public final class FolderContents extends VBox implements AutoCloseable {
             return LocalArchive.isDeleted(row.entry()) ? null : row;
         }));
         selectedRows.selectionProperty().addListener((property, previous, current) -> statusChanged.run());
-        grid.setItems(rows);
         grid.loadAsync();
-        FolderLayout.METADATA_COLUMNS.forEach(id -> grid.setColumnVisible(id, false));
+        grid.getColumns().stream().map(de.neitzel.fx.view.DataGridColumn::getId)
+                .filter(FolderLayout.METADATA_COLUMNS::contains).forEach(id -> grid.setColumnVisible(id, false));
 
         state.searchTextProperty().addListener((property, old, value) -> {
             updateSearchMode();
@@ -182,7 +181,11 @@ public final class FolderContents extends VBox implements AutoCloseable {
         grid.committedRevisionProperty().addListener(groupingChanged);
     }
 
-    void attach(FolderTab form, FolderTab.State state) {
+    @Override
+    public javafx.collections.ObservableList<Row> rows() { return rows; }
+
+    @Override
+    public void attach(FolderTab form, FolderTab.State state) {
         tab = form;
         this.state = state;
         grid = form.grid;
@@ -196,7 +199,8 @@ public final class FolderContents extends VBox implements AutoCloseable {
         state.groupingProperty().set(Grouping.of(grid.groupingColumns()));
     }
 
-    void showPlaces() {
+    @Override
+    public void showPlaces() {
         places.run();
     }
 
@@ -222,7 +226,8 @@ public final class FolderContents extends VBox implements AutoCloseable {
         }
     }
 
-    void closeFind() {
+    @Override
+    public void closeFind() {
         state.findVisibleProperty().set(false);
         state.searchTextProperty().set("");
         state.tagsProperty().set("");
@@ -301,7 +306,11 @@ public final class FolderContents extends VBox implements AutoCloseable {
 
     private ContextMenu contextMenu(Row row, Command open) {
         releaseMenu(currentMenu);
-        if (!selectedRows.getSelection().selectedKeys().contains(row.key())) selectedRows.select(row.key());
+        var page = grid.stateProperty().get().result();
+        if (page != null && !selectedRows.getSelection().selectedElements().contains(row)) {
+            page.rows().stream().filter(item -> item.model().equals(row)).findFirst()
+                    .ifPresent(item -> selectedRows.select(item.key()));
+        }
 
         var canEdit = availability(this::canEditSelection, selectedRows.selectionProperty(), writable, snapshot);
         var move = new Command(canEdit, () -> actions.move(selectedRows.getSelection().selectedElements()));
@@ -356,7 +365,8 @@ public final class FolderContents extends VBox implements AutoCloseable {
         menu.hide();
     }
 
-    ReadOnlyObjectProperty<Row> selection() {
+    @Override
+    public ReadOnlyObjectProperty<Row> selection() {
         return singleSelection.getReadOnlyProperty();
     }
 
@@ -389,7 +399,8 @@ public final class FolderContents extends VBox implements AutoCloseable {
         }
     }
 
-    void searchNow() {
+    @Override
+    public void searchNow() {
         if (closed) return;
         cancelSearch();
         String query = state.searchTextProperty().get().strip();
