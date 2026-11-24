@@ -18,6 +18,9 @@ import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.property.StringProperty;
 import javafx.beans.value.ObservableBooleanValue;
+import javafx.collections.ObservableList;
+import javafx.beans.property.ReadOnlyObjectProperty;
+import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.event.EventHandler;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
@@ -78,7 +81,16 @@ public final class FolderTab implements HasViewModel, AutoCloseable {
         @Override public String toString() { return label; }
     }
 
-    record Input(FolderContents owner, ObservableBooleanValue partial) {}
+    interface Owner {
+        ReadOnlyObjectProperty<Row> selection();
+        ObservableList<Row> rows();
+        void attach(FolderTab form, State state);
+        void showPlaces();
+        void searchNow();
+        void closeFind();
+    }
+
+    public record Input(Owner owner, ObservableBooleanValue partial) {}
 
     @FXML
     private void initialize() {
@@ -134,12 +146,16 @@ public final class FolderTab implements HasViewModel, AutoCloseable {
         @Getter private final ObjectProperty<View> viewProperty = new SimpleObjectProperty<>(View.FOLDERS);
         @Getter private final ObjectProperty<Grouping> groupingProperty = new SimpleObjectProperty<>(Grouping.NONE);
         @Getter private final BooleanBinding viewDisabledProperty;
-        private final FolderContents owner;
+        private final Owner owner;
+        private final ReadOnlyObjectWrapper<ObservableList<Row>> rows;
+
+        public ReadOnlyObjectProperty<ObservableList<Row>> rowsProperty() { return rows.getReadOnlyProperty(); }
         private final Command places;
 
-        State(Input input) {
+        public State(Input input) {
             super(input);
             owner = input.owner();
+            rows = new ReadOnlyObjectWrapper<>(owner.rows());
             viewDisabledProperty = searching.or(input.partial());
             var selection = owner.selection();
             var canOpenPlace = Bindings.createBooleanBinding(() -> {

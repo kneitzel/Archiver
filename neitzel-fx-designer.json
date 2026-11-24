@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "1.0",
+  "contexts": {
+    "archiver": {
+      "applicationModule": ".",
+      "mavenProfiles": [
+        "designer-preview"
+      ],
+      "launchMode": "classpath",
+      "buildRuntime": "java25",
+      "targetRuntime": "java25",
+      "buildJava": 25,
+      "targetJava": 25,
+      "preview": {
+        "sourceSet": "test",
+        "provider": "de.neitzel.archiver.preview.ArchivePreviewProvider",
+        "defaultExample": "archive-window"
+      }
+    }
+  }
+}

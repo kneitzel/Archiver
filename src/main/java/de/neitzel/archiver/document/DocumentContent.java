@@ -113,16 +113,34 @@ public final class DocumentContent {
     }
 
     private static Document markupSource(Path file, String extension) throws IOException {
+        var bytes = markupBytes(file);
+        if (extension.equals("md") || extension.equals("markdown")) {
+            return Jsoup.parse(HTML.render(MARKDOWN.parse(new String(bytes, StandardCharsets.UTF_8))));
+        }
+        return Jsoup.parse(new java.io.ByteArrayInputStream(bytes), null, "");
+    }
+
+    private static byte[] markupBytes(Path file) throws IOException {
         try (var input = Files.newInputStream(file)) {
             var bytes = input.readNBytes(MAX_MARKUP + 1);
-            if (bytes.length > MAX_MARKUP) {
-                throw new IOException("Dokument überschreitet die Größe für die Textanzeige.");
-            }
-            if (extension.equals("md") || extension.equals("markdown")) {
-                return Jsoup.parse(HTML.render(MARKDOWN.parse(new String(bytes, StandardCharsets.UTF_8))));
-            }
-            return Jsoup.parse(new java.io.ByteArrayInputStream(bytes), null, "");
+            if (bytes.length > MAX_MARKUP) throw new IOException("Dokument überschreitet die Größe für die Textanzeige.");
+            return bytes;
         }
+    }
+
+    /** Original saved markup for the viewer, including styles, embedded images and the saved base URI. */
+    public static String savedHtml(Path file) throws IOException {
+        var bytes = markupBytes(file);
+        // jsoup detects BOM and HTML charset declarations from the beginning of the byte stream.
+        var head = new java.io.ByteArrayInputStream(bytes, 0, Math.min(8192, bytes.length));
+        var charset = Jsoup.parse(head, null, "").charset();
+        String text = new String(bytes, charset);
+        return text.startsWith("\uFEFF") ? text.substring(1) : text;
+    }
+
+    /** A valid legacy-encoded file can expand beyond the viewer's UTF-8 string input limit. */
+    public static boolean fitsHtmlTextInput(String text) {
+        return text.length() <= MAX_MARKUP / 3 || text.getBytes(StandardCharsets.UTF_8).length <= MAX_MARKUP;
     }
 
     static Document clean(Document source) {

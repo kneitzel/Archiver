@@ -21,6 +21,7 @@ final class ArchiveWorkspace {
     private static final Messages TEXTS = MailLanguage.LANGUAGES.forClass(ArchiveWorkspace.class);
 
     final DockPane pane;
+    private final String documents;
     private record View(String name, Runnable show) {}
     private DockingManager manager;
     private final Map<String, View> standardViews = new LinkedHashMap<>();
@@ -36,6 +37,7 @@ final class ArchiveWorkspace {
     ArchiveWorkspace(DockPane pane, DockLayout layout) {
         this.pane = pane;
         pane.setInitialLayout(layout);
+        documents = ArchiveWindowModel.Destinations.from(layout).documents();
     }
 
     private static DockLayout mailLayout() {
@@ -55,7 +57,7 @@ final class ArchiveWorkspace {
     void attach(Stage stage, Function<Window, MenuBar> menuFactory) {
         var options = new DockingOptions();
         options.setResourceBundle(TEXTS);
-        options.setFallbackTarget(DockTarget.area("messages"));
+        options.setFallbackTarget(DockTarget.area(documents));
         options.setFloatingWindowCustomizer(window -> {
             window.setTitle(TEXTS.text("app.title"));
             window.setMenuBarFactory(menuFactory);
@@ -90,6 +92,8 @@ final class ArchiveWorkspace {
 
         show(tab, area);
     }
+
+    void showDocument(Dockable tab) { show(tab, documents); }
 
     void show(Dockable tab, String area) {
         var result = manager.open(tab, DockTarget.area(area));

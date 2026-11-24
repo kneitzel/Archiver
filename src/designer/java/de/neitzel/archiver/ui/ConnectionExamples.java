@@ -1,0 +1,35 @@
+package de.neitzel.archiver.ui;
+
+import de.neitzel.archiver.archive.ArchiveDatabase.Profile;
+import de.neitzel.fx.i18n.Localizer;
+import de.neitzel.fxdesigner.preview.PreviewProvider;
+import de.neitzel.fxdesigner.preview.PreviewSession;
+import de.neitzel.injection.ApplicationContext;
+import java.util.List;
+import java.util.Locale;
+
+/** Localized forms backed by a fresh draft. Opening the sample needs no mail connection. */
+public final class ConnectionExamples implements PreviewProvider<ConnectionForm.Draft, ApplicationContext> {
+    public Class<ConnectionForm.Draft> modelType() {
+        return ConnectionForm.Draft.class;
+    }
+
+    public PreviewSession<ConnectionForm.Draft, ApplicationContext> open(String id) {
+        var profile = switch (id) {
+            case "connection-imap" -> new Profile("IMAP", "imap.example.org", "anna@example.org",
+                    "", 993, "TLS", List.of("INBOX", "Rechnungen"), 30);
+            case "connection-jmap" -> new Profile("JMAP", "https://mail.example.org/.well-known/jmap",
+                    "ben@example.org", "team-archiv", 0, "Bearer", List.of("Team"), 7);
+            default -> throw new IllegalArgumentException("Unknown connection example " + id);
+        };
+        var services = new ApplicationContext(ConnectionForm.class);
+        services.addSingleton(Localizer.class, new Localizer(Locale.GERMAN, Locale.GERMAN,
+                new Localizer.Catalog(ArchiverApp.class, "Archiver", "de.neitzel.archiver")));
+        return new Session(new ConnectionForm.Draft(profile), services);
+    }
+
+    private record Session(ConnectionForm.Draft model, ApplicationContext context)
+            implements PreviewSession<ConnectionForm.Draft, ApplicationContext> {
+        public void close() {}
+    }
+}

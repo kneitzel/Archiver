@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<?neitzel-model de.neitzel.archiver.ui.FolderTab$Input?>
 <?import de.neitzel.fx.control.ToolBarPane?>
 <?import de.neitzel.fx.view.BindingList?>
 <?import de.neitzel.fx.view.CommandBinding?>
@@ -20,6 +21,7 @@
     <padding><Insets top="12" right="12" bottom="12" left="12"/></padding>
     <fx:define>
         <BindingList>
+            <DirectBinding control="grid" property="items" path="rows" direction="view"/>
             <DirectBinding control="search" property="text" path="searchText" direction="both"/>
             <DirectBinding control="tags" property="text" path="tags" direction="both"/>
             <DirectBinding control="entire" property="selected" path="entireArchive" direction="both"/>
@@ -56,7 +58,7 @@
         <CheckBox fx:id="includeDeleted" text="Gelöschte Dateien einbeziehen"/>
         <Button fx:id="places"/>
     </ToolBarPane>
-    <DataGrid fx:id="grid" setupId="archive-folder" selectionMode="MULTIPLE" groupingEnabled="true" VBox.vgrow="ALWAYS">
+    <DataGrid fx:id="grid" setupId="archive-folder" keyAttribute="key" selectionMode="MULTIPLE" groupingEnabled="true" VBox.vgrow="ALWAYS">
         <DataGridColumn id="path" header="Name / Pfad" width="230"/>
         <DataGridColumn id="folder" header="Ordner" width="145"/>
         <DataGridColumn id="type" header="Dateityp" width="100"/>

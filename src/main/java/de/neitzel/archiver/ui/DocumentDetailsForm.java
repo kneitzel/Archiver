@@ -2,17 +2,21 @@ package de.neitzel.archiver.ui;
 
 import de.neitzel.archiver.core.LocalArchive;
 import de.neitzel.archiver.core.LocalArchive.Entry;
-import de.neitzel.fx.control.AutoCompleteTextField;
 import de.neitzel.fx.control.TagChip;
 import de.neitzel.fx.view.Command;
 import de.neitzel.fx.view.HasViewModel;
 import de.neitzel.fx.view.ViewModel;
 import de.neitzel.fx.view.ViewModelClass;
 import jakarta.inject.Singleton;
+import java.util.Collection;
+import java.util.List;
 import java.util.function.BiConsumer;
+import javafx.beans.binding.Bindings;
 import javafx.beans.binding.BooleanBinding;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.ReadOnlyListProperty;
+import javafx.beans.property.ReadOnlyListWrapper;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
@@ -21,8 +25,6 @@ import javafx.beans.value.ChangeListener;
 import javafx.beans.value.ObservableBooleanValue;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
-import javafx.collections.ListChangeListener;
-import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.layout.FlowPane;
@@ -32,21 +34,17 @@ import lombok.experimental.Accessors;
 @Singleton
 @ViewModelClass(DocumentDetailsForm.State.class)
 public final class DocumentDetailsForm implements HasViewModel, AutoCloseable {
-    @FXML private AutoCompleteTextField input;
     @FXML private Button add;
     @FXML private FlowPane tags;
     private State state;
 
     private final ChangeListener<Entry> entryChanged = (obs, before, after) -> showTags(after);
-    private final ListChangeListener<String> suggestionsChanged =
-            change -> input.getSuggestions().setAll(change.getList());
 
     @Override
     public void setViewModel(ViewModel viewModel) {
         state = (State) viewModel;
         ArchiveIcons.ADD.install(add, "Tag hinzufügen");
         state.entryProperty().addListener(entryChanged);
-        state.suggestions().addListener(suggestionsChanged);
         showTags(state.entryProperty().get());
     }
 
@@ -81,7 +79,6 @@ public final class DocumentDetailsForm implements HasViewModel, AutoCloseable {
     public void close() {
         if (state == null) return;
         state.entryProperty().removeListener(entryChanged);
-        state.suggestions().removeListener(suggestionsChanged);
         clearTags();
     }
 
@@ -93,7 +90,8 @@ public final class DocumentDetailsForm implements HasViewModel, AutoCloseable {
         @Getter private final ObjectProperty<Entry> entryProperty;
         @Getter private final StringProperty tagProperty = new SimpleStringProperty("");
         @Getter private final BooleanProperty editableProperty = new SimpleBooleanProperty();
-        @Getter private final ObservableList<String> suggestions = FXCollections.observableArrayList();
+        private final ReadOnlyListWrapper<String> suggestions = new ReadOnlyListWrapper<>();
+        private final ObjectProperty<List<String>> knownTags = new SimpleObjectProperty<>(List.of());
         @Getter private final BooleanBinding editBlockedProperty;
         private final Command addTag;
 
@@ -101,12 +99,21 @@ public final class DocumentDetailsForm implements HasViewModel, AutoCloseable {
             super(model);
             this.model = model;
             entryProperty = new SimpleObjectProperty<>(model.entry());
+            suggestions.bind(Bindings.createObjectBinding(() -> {
+                var assigned = entryProperty.get().tags();
+                return FXCollections.observableArrayList(knownTags.get().stream()
+                        .filter(tag -> assigned.stream().noneMatch(tag::equalsIgnoreCase)).toList());
+            }, entryProperty, knownTags));
             editBlockedProperty = editableProperty.not().or(model.busy());
-            var filled = javafx.beans.binding.Bindings.createBooleanBinding(
+            var filled = Bindings.createBooleanBinding(
                     () -> !tagProperty.get().isBlank(), tagProperty);
             addTag = new Command(editBlockedProperty.not().and(filled),
                     () -> model.changeTag().accept(tagProperty.get().strip(), true));
         }
+
+        public ReadOnlyListProperty<String> suggestionsProperty() { return suggestions.getReadOnlyProperty(); }
+
+        void updateSuggestions(Collection<String> known) { knownTags.set(List.copyOf(known)); }
 
         public Command getAddTag() {
             return addTag;

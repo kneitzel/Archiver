@@ -14,7 +14,7 @@ import javafx.scene.control.TreeView;
 @Named
 @ViewModelClass(ArchiveBrowser.WindowViewModel.class)
 public final class ArchiveWindowController implements HasViewModel, AutoCloseable {
-    private ArchiveBrowser browser;
+    private ArchiveWindowModel window;
 
     @FXML private TreeView<Folder> folders;
     @FXML private DockPane dockPane;
@@ -23,19 +23,19 @@ public final class ArchiveWindowController implements HasViewModel, AutoCloseabl
 
     @Override
     public void setViewModel(ViewModel viewModel) {
-        browser = ((ArchiveBrowser.WindowViewModel) viewModel).getBrowser();
-        browser.configureWindow(folders, trash, dockPane);
+        window = ((ArchiveBrowser.WindowViewModel) viewModel).getWindow();
+        window.configureWindow(folders, trash, dockPane);
     }
 
     @FXML
     private void populateRecent() {
-        browser.populateRecent(recent);
+        window.populateRecent(recent);
     }
 
     @Override
     public void close() {
-        if (browser != null) {
-            browser.releaseWindowControls();
+        if (window != null) {
+            window.releaseWindowControls();
         }
     }
 }

@@ -79,6 +79,12 @@ HTML-Tabs verwenden `de.neitzel.fx.control.HtmlViewer` aus NeitzelLib; Archiver 
 
 EPUB verwendet eine lokale Darstellung mit Archiver-Typografie und unterstützt lesbare EPUB-2- und EPUB-3-Kapitel und eingebettete Rasterbilder. Geschützte EPUB-Inhalte und Scan-Text ohne Textschicht sind über ihre Metadaten auffindbar. [EPUB-Spezifikation](https://www.w3.org/TR/epub-33/)
 
+## Dokument-Tabs im IntelliJ-Designer prüfen
+
+Im Design-Tab von `ArchiveWindow.fxml` **Build and Refresh** ausführen. Unter **Form preview** das Beispiel **Archiver · HTML-Dokumenttabs** wählen und **Interactive preview** öffnen. Zwischen **Rechnung.html** und **Lieferschein.html** wechseln und bei den Tags jeweils **Be** eingeben. Aus demselben Beispielkatalog schlägt die Rechnung „Beleg geprüft“ vor, der Lieferschein „Beleg offen“. Der jeweils andere Tag ist bereits vergeben.
+
+Das Beispiel verwendet die produktiven Ansichten [HtmlDocument.fxml](src/main/resources/de/neitzel/archiver/ui/HtmlDocument.fxml) und [DocumentDetails.fxml](src/main/resources/de/neitzel/archiver/ui/DocumentDetails.fxml). Dafür muss der Build den NeitzelLib-FX-Snapshot `1.0.6-SNAPSHOT` mit `HtmlViewer.htmlProperty()` und `AutoCompleteTextField.suggestionsSourceProperty()` auflösen. Die Beispieldateien liegen in einem temporären Verzeichnis, Tagänderungen gelten für die Vorschau-Sitzung.
+
 ## Dateien ablegen und zuordnen
 
 - **Archiv → Datei importieren …** und **SingleFile-Datei übernehmen …** öffnen denselben Ablagedialog. Dort wählst du den Zielordner, prüfst den endgültigen Pfad und kannst Tags oder den Dateinamen ändern. **Ablegen** kopiert die Datei. Bei Namenskollisionen bietet Archiver einen freien Namen wie `Rechnung (2).pdf` an.

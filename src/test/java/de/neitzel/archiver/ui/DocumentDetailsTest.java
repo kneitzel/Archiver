@@ -62,6 +62,14 @@ class DocumentDetailsTest {
                     root.layout();
                     var input = (AutoCompleteTextField) details.lookup(".text-field");
                     assertNotNull(input);
+                    var catalogue = List.of("Beleg offen", "Beleg geprüft");
+                    details.update(entry.withTags(List.of("BELEG OFFEN")), catalogue, true, busy);
+                    var firstSource = input.getSuggestionsSource();
+                    assertEquals(List.of("Beleg geprüft"), firstSource);
+                    details.showEntry(entry.withTags(List.of("Beleg geprüft")));
+                    assertNotSame(firstSource, input.getSuggestionsSource());
+                    assertEquals(List.of("Beleg offen"), input.getSuggestionsSource());
+                    details.update(entry, List.of(), true, busy);
                     for (String tag : List.of("Erstes Tag", "Zweites Tag")) {
                         input.setText(tag);
                         input.fireEvent(new ActionEvent());

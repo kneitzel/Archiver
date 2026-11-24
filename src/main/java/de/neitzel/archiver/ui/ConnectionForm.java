@@ -40,7 +40,9 @@ public final class ConnectionForm implements HasViewModel {
     @Getter
     @Accessors(fluent = true)
     public static final class Fields extends ViewModel {
-        private static final Messages TEXTS = MailLanguage.LANGUAGES.forClass(ConnectionDialog.class);
+        private Messages messages() {
+            return MailLanguage.LANGUAGES.forClass(ConnectionDialog.class);
+        }
 
         private final StringProperty protocolProperty = new SimpleStringProperty("IMAP");
         private final StringProperty endpointProperty = new SimpleStringProperty("");
@@ -99,7 +101,7 @@ public final class ConnectionForm implements HasViewModel {
 
         ConnectionDialog.Login login() {
             if (rememberProperty.get() && secretProperty.get().isEmpty()) {
-                throw new IllegalArgumentException(TEXTS.text("validation.token"));
+                throw new IllegalArgumentException(messages().text("validation.token"));
             }
             var days = daysProperty.get().isBlank() ? 0 : Integer.parseInt(daysProperty.get().strip());
             var folders = foldersProperty.get().lines().map(String::strip)
@@ -116,7 +118,7 @@ public final class ConnectionForm implements HasViewModel {
         private Profile jmap(List<String> folders, int days) {
             var uri = URI.create(endpointProperty.get().strip());
             if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null) {
-                throw new IllegalArgumentException(TEXTS.text("validation.url"));
+                throw new IllegalArgumentException(messages().text("validation.url"));
             }
             return new Profile("JMAP", uri.toString(), userProperty.get().strip(), accountProperty.get().strip(),
                     0, securityProperty.get(), folders, days);
