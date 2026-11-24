@@ -12,6 +12,8 @@
     <fx:define>
         <BindingList>
             <DirectBinding control="source" property="text" path="html" direction="both"/>
+            <DirectBinding control="article" property="html" path="html" direction="view"/>
+            <DirectBinding control="dynamic" property="suggestionsSource" path="tags" direction="view"/>
         </BindingList>
     </fx:define>
     <Button fx:id="next" text="Dokument wechseln" onAction="#nextDocument"/>
