@@ -32,7 +32,7 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
             var receipts = Files.createDirectory(root.resolve("Belege"));
             Files.writeString(receipts.resolve("Rechnung.md"), "Bereits archiviert");
             var source = Files.writeString(directory.resolve("Rechnung.md"), "Neuer Beleg");
-            archive = LocalArchive.openForBrowsing(root, true);
+            archive = LocalArchive.openForBrowsing(root, !id.equals("import-retry"));
             var listing = archive.readFolder("");
             var folders = List.of(listing.folder(), listing.directories().getFirst());
             var initial = folders.get((id.equals("import-collision") || id.equals("import-retry")) ? 1 : 0);
