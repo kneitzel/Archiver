@@ -113,6 +113,8 @@ Für Gruppenbeschriftungen in `FolderTab.fxml` unter **Bindings → DataGrid / D
 
 `ImportForm.fxml` im Neitzel Designer öffnen, **Form preview → Build and Refresh** ausführen und **Import · Namenskollision** wählen. In **Interactive preview** steht im Ordner „Belege“ der belegte Name `Rechnung.md`. **Freien Namen übernehmen** setzt `Rechnung (2).md` und blendet die Taste aus. **Import · Freier Name** erlaubt den Wechsel des Zielordners. **Import · Ablage läuft** zeigt das gesperrte Formular, nachdem der Entwurf eine gültige Importanforderung angenommen hat. Jedes Beispiel verwendet eigene temporäre Dateien.
 
+**Dateiablage · Fehler und Wiederholung** öffnet über **Ablagedialog öffnen** den produktiven Dialog mit einem eigenen Beispielarchiv. Gib im Dialog einen freien Dateinamen und Tags ein und klicke **Ablegen**. Solange der Auftrag wartet, sind Ablegen, Abbrechen und Schließen gesperrt. **Quelldatei für Auftrag ausblenden** lässt den Import mit einem Dateifehler enden. Der Entwurf bleibt erhalten. Klicke erneut **Ablegen**, dann **Auftrag ausführen**. Die Vorschau stellt die Quelldatei wieder bereit und zeigt nach dem Schließen den Bestand mit dem hinzugekommenen Beleg.
+
 ## Dokument-Tabs im IntelliJ-Designer prüfen
 
 Im Design-Tab von `ArchiveWindow.fxml` **Build and Refresh** ausführen. Unter **Form preview** das Beispiel **Archiver · HTML-Dokumenttabs** wählen und **Interactive preview** öffnen. Zwischen **Rechnung.html** und **Lieferschein.html** wechseln und bei den Tags jeweils **Be** eingeben. Aus demselben Beispielkatalog schlägt die Rechnung „Beleg geprüft“ vor, der Lieferschein „Beleg offen“. Der jeweils andere Tag ist bereits vergeben.
@@ -125,6 +127,8 @@ Die Dokumentdetails verwenden für jeden vergebenen Tag die Component `DocumentT
 
 
 Das Beispiel verwendet die produktiven Ansichten [HtmlDocument.fxml](src/main/resources/de/neitzel/archiver/ui/HtmlDocument.fxml) und [DocumentDetails.fxml](src/main/resources/de/neitzel/archiver/ui/DocumentDetails.fxml). Dafür muss der Build den NeitzelLib-FX-Snapshot `1.0.6-SNAPSHOT` mit `HtmlViewer.htmlProperty()` und `AutoCompleteTextField.suggestionsSourceProperty()` auflösen. Die Beispieldateien liegen in einem temporären Verzeichnis, Tagänderungen gelten für die Vorschau-Sitzung.
+
+Das Beispiel **HTML · Viewer-Zuordnung mit lokalen Medien** zeigt die Bildabrufe für Rechnung und Lieferschein getrennt. Einen zweiten HtmlViewer vor dem Medienbutton einfügen, damit seine `fx:id` beim Laden der FXML bereits verfügbar ist. Unter **Form controls** den **HtmlMediaButton** wählen, bei **viewer** das Ziel auswählen und **Set property** klicken. **Reset property** entfernt die Zuordnung. Das Beispiel liefert nur Bilder vom eigenen lokalen Server.
 
 ## Dateien ablegen und zuordnen
 

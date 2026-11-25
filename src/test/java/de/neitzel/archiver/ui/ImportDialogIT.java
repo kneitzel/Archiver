@@ -16,6 +16,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.stage.Stage;
 import javafx.stage.Window;
+import javafx.stage.WindowEvent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -75,6 +76,9 @@ class ImportDialogIT {
                     assertTrue(button.isDisabled());
                     assertTrue(dialog.getDialogPane().lookupButton(ButtonType.CANCEL).isDisabled());
                     dialog.close();
+                    assertTrue(dialog.isShowing());
+                    var window = dialog.getDialogPane().getScene().getWindow();
+                    window.fireEvent(new WindowEvent(window, WindowEvent.WINDOW_CLOSE_REQUEST));
                     assertTrue(dialog.isShowing());
                 });
                 jobs.remove().run();

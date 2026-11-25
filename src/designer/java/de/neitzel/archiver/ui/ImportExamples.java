@@ -10,6 +10,11 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.layout.HBox;
 import java.util.concurrent.CompletionStage;
 
 /** Each import draft sees its own real source, archive folders and occupied destination name. */
@@ -17,7 +22,7 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
     public Class<ImportForm.Draft> modelType() { return ImportForm.Draft.class; }
 
     public PreviewSession<ImportForm.Draft, ApplicationContext> open(String id) throws Exception {
-        if (!List.of("import-free", "import-collision", "import-busy").contains(id)) {
+        if (!List.of("import-free", "import-collision", "import-busy", "import-retry").contains(id)) {
             throw new IllegalArgumentException("Unknown import example " + id);
         }
         Path directory = Files.createTempDirectory("archiver-import-preview-");
@@ -30,7 +35,7 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
             archive = LocalArchive.openForBrowsing(root, true);
             var listing = archive.readFolder("");
             var folders = List.of(listing.folder(), listing.directories().getFirst());
-            var initial = folders.get(id.equals("import-collision") ? 1 : 0);
+            var initial = folders.get((id.equals("import-collision") || id.equals("import-retry")) ? 1 : 0);
             return new Session(id, directory, new ImportForm.Draft(archive, source, folders, initial),
                     new ImportContext());
         } catch (Exception failure) {
@@ -49,18 +54,22 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
 
     private record Session(String id, Path directory, ImportForm.Draft model, ImportContext context)
             implements PreviewSession<ImportForm.Draft, ApplicationContext> {
+        private Session {
+            if (id.equals("import-retry")) context.retry = new RetryScenario(model);
+        }
         public CompletionStage<Void> ready() {
             var draft = context.form.getDraft();
             if (id.equals("import-collision")) draft.nameProperty().set("Rechnung.md");
             if (id.equals("import-busy") && draft.beginImport() == null) {
                 throw new IllegalStateException("Expected an available import destination");
             }
+            if (context.retry != null) context.retry.attach(context.form);
             return CompletableFuture.completedFuture(null);
         }
 
         public void close() throws Exception {
-            try {
-                model.archive().close();
+            try (var archive = model.archive(); var retry = context.retry) {
+                // Close the dialog and worker while the sample archive is still open.
             } finally {
                 deleteDirectory(directory);
             }
@@ -70,6 +79,7 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
     /** The managed View creates a fresh controller in this session's context. */
     private static final class ImportContext extends ApplicationContext {
         private ImportForm form;
+        private RetryScenario retry;
 
         ImportContext() { super(ImportForm.class); }
 
@@ -78,6 +88,96 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
             T component = super.createComponent(type);
             if (component instanceof ImportForm created) form = created;
             return component;
+        }
+    }
+
+    /** Pauses the real import task until the preview operator chooses how to continue. */
+    private static final class RetryScenario implements AutoCloseable {
+        private final ImportForm.Draft model;
+        private final ExecutorService worker = Executors.newVirtualThreadPerTaskExecutor();
+        private final Label inventory = new Label();
+        private final Button launch = new Button("Ablagedialog öffnen");
+        private final Button fail = new Button("Quelldatei für Auftrag ausblenden");
+        private final Button run = new Button("Auftrag ausführen");
+        private ImportDialog dialog;
+        private Runnable queued;
+
+        RetryScenario(ImportForm.Draft model) {
+            this.model = model;
+        }
+
+        void attach(ImportForm form) {
+            launch.setId("example-import-open");
+            inventory.setId("example-import-inventory");
+            fail.setId("example-import-fail");
+            run.setId("example-import-run");
+            launch.setOnAction(event -> openDialog(form));
+            form.getForm().add(new HBox(8, launch, inventory), 0, 7, 2, 1);
+            updateInventory();
+        }
+
+        private void openDialog(ImportForm form) {
+            if (dialog != null && dialog.isShowing()) return;
+            dialog = new ImportDialog(form.getForm().getScene().getWindow(), model.archive(), model.source(),
+                    false, model.folders(), model.initial(), task -> {
+                        queued = task;
+                        setReleaseDisabled(false);
+                    });
+            setReleaseDisabled(true);
+            fail.setOnAction(event -> release(true));
+            run.setOnAction(event -> release(false));
+            dialog.getDialogPane().setHeader(new HBox(8, fail, run));
+            dialog.getDialogPane().getContent().disableProperty().addListener((property, before, busy) -> {
+                if (!busy) updateInventory();
+            });
+            dialog.resultProperty().addListener((property, before, after) -> {
+                if (Boolean.TRUE.equals(after)) launch.setDisable(true);
+            });
+            dialog.show();
+        }
+
+        private void updateInventory() {
+            try {
+                var entries = model.archive().refresh().entries();
+                String names = String.join(" · ", entries.stream()
+                        .map(entry -> entry.path() + (entry.tags().isEmpty() ? "" : " [" + String.join(", ", entry.tags()) + "]"))
+                        .sorted().toList());
+                inventory.setText(entries.size() + (entries.size() == 1 ? " Beleg · " : " Belege · ") + names);
+            } catch (Exception failure) {
+                inventory.setText(failure.getMessage());
+            }
+        }
+
+        private void setReleaseDisabled(boolean disabled) {
+            fail.setDisable(disabled);
+            run.setDisable(disabled);
+        }
+
+        private void release(boolean failImport) {
+            var task = queued;
+            if (task == null) return;
+            queued = null;
+            setReleaseDisabled(true);
+            try {
+                var source = model.source();
+                var held = source.resolveSibling("Ausgeblendete Rechnung.md");
+                if (failImport && Files.exists(source)) Files.move(source, held);
+                else if (!failImport && Files.exists(held)) Files.move(held, source);
+            } catch (IOException failure) {
+                queued = task;
+                setReleaseDisabled(false);
+                throw new java.io.UncheckedIOException(failure);
+            }
+            worker.execute(task);
+        }
+
+        @Override public void close() {
+            queued = null;
+            if (dialog != null && dialog.isShowing()) {
+                dialog.setOnCloseRequest(null);
+                dialog.close();
+            }
+            worker.close();
         }
     }
 
