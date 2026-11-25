@@ -40,7 +40,7 @@ record FolderLayout(List<Column> columns, List<SortKey> sort, Integer pageSize, 
     FolderLayout mailProfile(String addressColumn) {
         var leading = List.of("path", "mailSubject", addressColumn, "mailCc", "mailSent");
         var byId = columns.stream().collect(java.util.stream.Collectors.toMap(Column::id, column -> column));
-        var ordered = Stream.concat(leading.stream().map(id -> byId.get(id).visible(true)),
+        var ordered = Stream.concat(leading.stream().filter(byId::containsKey).map(id -> byId.get(id).visible(true)),
                 columns.stream().filter(column -> !leading.contains(column.id()))
                         .map(column -> column.id().equals("snippet") ? column.visible(false) : column)).toList();
         return new FolderLayout(ordered, sort, pageSize, grouping);

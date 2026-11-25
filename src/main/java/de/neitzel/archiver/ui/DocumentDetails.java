@@ -41,9 +41,7 @@ final class DocumentDetails extends BorderPane implements AutoCloseable {
     }
 
     void update(Entry current, Collection<String> known, boolean canEdit, ObservableBooleanValue busy) {
-        if (current != null) state.entryProperty().set(current);
-        state.editableProperty().set(current != null && canEdit);
-        state.updateSuggestions(known);
+        state.update(current, known, canEdit);
     }
 
     void clearInput() {

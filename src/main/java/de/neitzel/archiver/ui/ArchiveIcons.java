@@ -3,7 +3,7 @@ package de.neitzel.archiver.ui;
 import de.neitzel.fx.control.ActionIcon;
 import javafx.scene.control.Button;
 
-enum ArchiveIcons {
+public enum ArchiveIcons {
     PREVIOUS("M10.5 2.5 L5 8 L10.5 13.5"),
     NEXT("M5.5 2.5 L11 8 L5.5 13.5"),
     SAVE("M2 2 H11 L14 5 V14 H2 Z M5 2 V6 H10 V2 M5 14 V9 H11 V14"),

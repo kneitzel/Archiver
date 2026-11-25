@@ -97,7 +97,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
     private FolderTab tab;
     private FolderTab.State state;
     private DataGrid<String, Row> grid;
-    private final DataGridSelection<String, Row> selectedRows;
+    private DataGridSelection<String, Row> selectedRows;
     private final ReadOnlyObjectWrapper<Row> singleSelection = new ReadOnlyObjectWrapper<>();
     private final javafx.collections.ObservableList<Row> rows = FXCollections.observableArrayList();
     private final PauseTransition delay = new PauseTransition(Duration.millis(220));
@@ -135,6 +135,16 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
 
     FolderContents(Consumer<Entry> open, BiConsumer<FolderContents, Folder> navigate,
                    Runnable places, Runnable statusChanged, RowActions actions) {
+        this(open, navigate, places, statusChanged, actions, true);
+    }
+
+    // A managed loader can supply the same FolderTab itself and connect it after FXML binding.
+    static FolderContents managed(Runnable places, Runnable statusChanged, RowActions actions) {
+        return new FolderContents(null, null, places, statusChanged, java.util.Objects.requireNonNull(actions), false);
+    }
+
+    private FolderContents(Consumer<Entry> open, BiConsumer<FolderContents, Folder> navigate,
+                           Runnable places, Runnable statusChanged, RowActions actions, boolean loadView) {
         this.open = open;
         this.navigate = navigate;
         this.places = places;
@@ -142,11 +152,17 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         this.actions = actions;
         canBrowse = availability(() -> actions != null && !actions.busy());
         getStyleClass().add("archive-folder-contents");
-        var loaded = ViewLoader.load(FolderTab.class.getResource("FolderTab.fxml"),
-                new FolderTab.Input(this, partial), CONTROLLERS, models);
-        getChildren().setAll(loaded.getRoot());
-        VBox.setVgrow(loaded.getRoot(), Priority.ALWAYS);
+        if (loadView) {
+            var loaded = ViewLoader.load(FolderTab.class.getResource("FolderTab.fxml"), input(), CONTROLLERS, models);
+            getChildren().setAll(loaded.getRoot());
+            VBox.setVgrow(loaded.getRoot(), Priority.ALWAYS);
+            connect();
+        }
+    }
 
+    FolderTab.Input input() { return new FolderTab.Input(this, partial); }
+
+    FolderTab connect() {
         grid.setRowFactory(this::row);
         selectedRows = grid.observeSelection();
         singleSelection.bind(selectedRows.selectionProperty().map(current -> {
@@ -179,6 +195,8 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         });
         grid.stateProperty().addListener(gridChanged);
         grid.committedRevisionProperty().addListener(groupingChanged);
+        syncGroup();
+        return tab;
     }
 
     @Override
@@ -444,6 +462,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         if (snapshot == null) return;
         if (!state.searchTextProperty().get().strip().equals(searched)
                 || !searched.isEmpty() && searchedIncludesDeleted != state.includeDeletedProperty().get()) {
+            clearSelection();
             visibleFolders = 0;
             rows.clear();
             statusChanged.run();
@@ -545,11 +564,13 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         cancelSearch();
         releaseMenu(currentMenu);
         if (viewControls != null) viewControls.close();
-        grid.stateProperty().removeListener(gridChanged);
-        grid.committedRevisionProperty().removeListener(groupingChanged);
+        if (grid != null) {
+            grid.stateProperty().removeListener(gridChanged);
+            grid.committedRevisionProperty().removeListener(groupingChanged);
+        }
         singleSelection.unbind();
-        selectedRows.close();
+        if (selectedRows != null) selectedRows.close();
         models.close();
-        grid.close();
+        if (grid != null) grid.close();
     }
 }

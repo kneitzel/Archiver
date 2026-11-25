@@ -13,7 +13,9 @@ import lombok.Setter;
 /** Owns the viewer and its asynchronous loads for the lifetime of one HTML document tab. */
 @Singleton
 public final class HtmlDocumentForm implements AutoCloseable {
-    @FXML private HtmlViewer article;
+    @FXML @Getter(lombok.AccessLevel.PACKAGE) private HtmlViewer article;
+
+    @FXML private HtmlMediaButton media;
 
     public static final class Model implements DocumentViews.Content {
         @Getter @Setter private String html;
@@ -37,6 +39,7 @@ public final class HtmlDocumentForm implements AutoCloseable {
     }
 
     @Override public void close() {
+        if (media != null) media.setViewer(null);
         if (article != null) article.close();
     }
 }

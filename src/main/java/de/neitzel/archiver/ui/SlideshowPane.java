@@ -1,13 +1,12 @@
 package de.neitzel.archiver.ui;
 
 import de.neitzel.archiver.core.LocalArchive;
-import de.neitzel.fx.view.Command;
 import java.util.List;
 import javafx.animation.PauseTransition;
 import javafx.beans.property.SimpleBooleanProperty;
+import javafx.beans.property.SimpleIntegerProperty;
 import javafx.concurrent.Task;
 import javafx.geometry.Insets;
-import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
@@ -22,50 +21,43 @@ final class SlideshowPane extends BorderPane implements AutoCloseable {
     private final Label status = new Label();
     private final PauseTransition timer = new PauseTransition(Duration.seconds(4));
     private final DocumentFxml toolbar;
-    private final Button playback;
     private final SimpleBooleanProperty canNavigate;
-    private boolean playing;
-    private int current;
+    private final SimpleBooleanProperty playing = new SimpleBooleanProperty();
+    private final SimpleIntegerProperty current = new SimpleIntegerProperty();
     private Task<Image> loading;
 
     SlideshowPane(LocalArchive archive, List<LocalArchive.Entry> images, int start) {
         this.archive = archive;
         this.images = List.copyOf(images);
         setId("archive-slideshow");
-        playing = images.size() > 1;
+        playing.set(images.size() > 1);
         canNavigate = new SimpleBooleanProperty(images.size() > 1);
-        var previous = new Command(canNavigate, () -> show(current - 1));
-        var next = new Command(canNavigate, () -> show(current + 1));
-        toolbar = DocumentFxml.load("SlideshowToolbar.fxml",
-                new ReaderToolbar.Navigation(previous, next, "Zurück", "Weiter"));
-        playback = (Button) toolbar.view().getRoot().lookup("#playback");
-        playback.disableProperty().bind(canNavigate.not());
-        playback.setOnAction(event -> {
-            playing = !playing;
-            updatePlayback();
-            if (playing && loading == null) timer.playFromStart();
+        var actions = ReaderToolbar.slideshow(current, images.size(), canNavigate, this::show, playing);
+        toolbar = DocumentFxml.load("SlideshowToolbar.fxml", actions);
+        playing.addListener((property, old, active) -> {
+            if (!active) timer.stop();
+            else if (loading == null) timer.playFromStart();
         });
-        updatePlayback();
         setTop(toolbar.view().getRoot());
         setCenter(ArchiveImages.canvas(picture));
         status.setPadding(new Insets(6));
         setBottom(status);
         setOnKeyPressed(event -> {
-            if (event.getCode() == KeyCode.LEFT) previous.execute();
-            else if (event.getCode() == KeyCode.RIGHT) next.execute();
+            if (event.getCode() == KeyCode.LEFT) actions.previous().execute();
+            else if (event.getCode() == KeyCode.RIGHT) actions.next().execute();
             else return;
             event.consume();
         });
-        timer.setOnFinished(event -> next.execute());
+        timer.setOnFinished(event -> show((current.get() + 1) % images.size()));
         show(start);
     }
 
     private void show(int index) {
         timer.stop();
         if (loading != null) loading.cancel();
-        current = Math.floorMod(index, images.size());
-        var entry = images.get(current);
-        String caption = (current + 1) + " / " + images.size() + " · " + entry.name();
+        current.set(Math.floorMod(index, images.size()));
+        var entry = images.get(current.get());
+        String caption = (current.get() + 1) + " / " + images.size() + " · " + entry.name();
         picture.setImage(null);
         status.setText(caption + " · Lädt …");
         var task = new Task<Image>() {
@@ -88,18 +80,11 @@ final class SlideshowPane extends BorderPane implements AutoCloseable {
     private void finish(String caption) {
         loading = null;
         status.setText(caption);
-        if (playing) timer.playFromStart();
-    }
-
-    private void updatePlayback() {
-        (playing ? ArchiveIcons.PAUSE : ArchiveIcons.PLAY).install(playback, playing ? "Pause" : "Abspielen");
-        if (!playing) timer.stop();
+        if (playing.get()) timer.playFromStart();
     }
 
     @Override public void close() {
         canNavigate.set(false);
-        playback.disableProperty().unbind();
-        playback.setOnAction(null);
         toolbar.close();
         timer.stop();
         if (loading != null) {

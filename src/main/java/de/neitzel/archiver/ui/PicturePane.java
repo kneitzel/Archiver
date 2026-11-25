@@ -1,9 +1,9 @@
 package de.neitzel.archiver.ui;
 
 import de.neitzel.archiver.core.LocalArchive.Entry;
-import de.neitzel.fx.view.Command;
 import java.util.function.Consumer;
 import javafx.beans.property.SimpleBooleanProperty;
+import javafx.beans.property.SimpleIntegerProperty;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.concurrent.Task;
 import javafx.scene.Node;
@@ -22,22 +22,21 @@ final class PicturePane extends BorderPane implements AutoCloseable {
     private final SimpleStringProperty position = new SimpleStringProperty();
     private final SimpleBooleanProperty canNavigate;
     private final DocumentFxml navigation;
-    private int requested;
+    private final SimpleIntegerProperty requested = new SimpleIntegerProperty();
     private Task<Image> loading;
 
     PicturePane(DocumentDetails details, ArchiveImages.Gallery gallery, Image initial, Consumer<Entry> selected) {
         this.details = details;
         this.gallery = gallery;
         this.selected = selected;
-        requested = gallery.position(details.entry().path());
+        requested.set(gallery.position(details.entry().path()));
         setId("archive-picture");
         setFocusTraversable(true);
 
         canNavigate = new SimpleBooleanProperty(gallery.pictures().size() > 1);
-        var previous = new Command(canNavigate, () -> move(-1));
-        var next = new Command(canNavigate, () -> move(1));
-        navigation = DocumentFxml.load("ReaderNavigation.fxml", new ReaderToolbar.Navigation(previous, next,
-                "Vorheriges Bild", "Nächstes Bild", position));
+        var actions = ReaderToolbar.pictures(requested, gallery.pictures().size(), canNavigate,
+                this::move, position);
+        navigation = DocumentFxml.load("ReaderNavigation.fxml", actions);
 
         var controls = DocumentViews.controls(details, () -> getScene().getWindow());
         controls.getChildren().add(navigation.view().getRoot());
@@ -45,13 +44,13 @@ final class PicturePane extends BorderPane implements AutoCloseable {
         setCenter(ArchiveImages.canvas(image));
         setBottom(details);
         image.setImage(initial);
-        position.set(caption(requested));
+        position.set(caption(requested.get()));
 
         addEventFilter(KeyEvent.KEY_PRESSED, event -> {
             if (event.isAltDown() || event.isControlDown() || event.isMetaDown() || event.isShiftDown()
                     || isTextInput(event.getTarget())) return;
-            if (event.getCode() == KeyCode.LEFT) previous.execute();
-            else if (event.getCode() == KeyCode.RIGHT) next.execute();
+            if (event.getCode() == KeyCode.LEFT) actions.previous().execute();
+            else if (event.getCode() == KeyCode.RIGHT) actions.next().execute();
             else return;
             event.consume();
         });
@@ -64,11 +63,11 @@ final class PicturePane extends BorderPane implements AutoCloseable {
         return false;
     }
 
-    private void move(int direction) {
+    private void move(int target) {
         if (loading != null) loading.cancel();
-        requested = Math.floorMod(requested + direction, gallery.pictures().size());
-        var entry = gallery.pictures().get(requested);
-        String caption = caption(requested);
+        requested.set(target);
+        var entry = gallery.pictures().get(target);
+        String caption = caption(requested.get());
         position.set(caption + " · Lädt …");
         var task = new Task<Image>() {
             @Override protected Image call() throws Exception {

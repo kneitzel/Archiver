@@ -63,7 +63,7 @@ Benannte Anzeigeprofile und ihre Ordnerzuordnungen liegen in der Archivdatenbank
 
 ## Suchen, anzeigen und weiterlesen
 
-JPG/JPEG, PNG, GIF und BMP lassen sich in einem Dokument-Tab anzeigen. **Vorheriges Bild** und **Nächstes Bild** sowie die Pfeiltasten links und rechts wechseln im selben Tab zwischen den sichtbaren Bildern des Ordners. **Diashow starten** im Kontextmenü eines Ordners oder Bilds zeigt dieselben Bilder in Dateinamensreihenfolge. Bei einem Bild beginnt die Diashow mit der Auswahl. Im Diashow-Tab stehen **Zurück**, **Pause** und **Weiter** zur Verfügung.
+JPG/JPEG, PNG, GIF und BMP lassen sich in einem Dokument-Tab anzeigen. **Vorheriges Bild** und **Nächstes Bild** sowie die Pfeiltasten links und rechts wechseln im selben Tab zwischen den sichtbaren Bildern des Ordners. **Diashow starten** im Kontextmenü eines Ordners oder Bilds zeigt dieselben Bilder in Dateinamensreihenfolge. Bei einem Bild beginnt die Diashow mit der Auswahl. Im Diashow-Tab stehen **Zurück**, **Pause** und **Weiter** zur Verfügung. Die manuellen Pfeile sind am ersten beziehungsweise letzten Bild gesperrt. Die automatische Wiedergabe beginnt nach dem letzten Bild wieder vorne.
 
 - **Bearbeiten → Suchen …** öffnet die Suchleiste im Inhalts-Tab, auch im abgedockten Fenster. Der Kurzbefehl ist **⌘F** beziehungsweise **Strg+F**. Ein Suchbegriff oder Tag-Filter schaltet auf die rekursive Dateiansicht um. **Gesamtes Archiv** erweitert den Suchbereich. **×** oder **Esc** schließt die Leiste, leert die Filter und stellt die vorige Ansicht wieder her. Die Volltextsuche berücksichtigt Wortanfänge in Dateinamen und lesbaren Inhalten. Alle Suchwörter und alle durch Kommas getrennten Tags müssen passen.
 - Unterstützte Dokumente (PDF, EPUB, HTML, Markdown und EML) öffnen aus Dateiliste, Suche und Papierkorb als Tabs im Hauptfenster. Normales **Öffnen** aktiviert einen bereits geöffneten Tab desselben Dokuments; **Öffnen in neuem Tab** erzeugt eine zusätzliche Ansicht. Ziehe einen Tab aus dem Hauptfenster, um ihn in einem eigenen Fenster zu lesen. Du kannst ihn in die Hauptanwendung zurückziehen. Über **Archiv → Archivübersicht anzeigen** erreichst du die Dateiliste.
@@ -79,9 +79,40 @@ HTML-Tabs verwenden `de.neitzel.fx.control.HtmlViewer` aus NeitzelLib; Archiver 
 
 EPUB verwendet eine lokale Darstellung mit Archiver-Typografie und unterstützt lesbare EPUB-2- und EPUB-3-Kapitel und eingebettete Rasterbilder. Geschützte EPUB-Inhalte und Scan-Text ohne Textschicht sind über ihre Metadaten auffindbar. [EPUB-Spezifikation](https://www.w3.org/TR/epub-33/)
 
+## Konten, Papierkorb und Lesewerkzeuge im IntelliJ-Designer
+
+Das jeweilige Formular direkt mit **Neitzel Designer** öffnen. Unter **Form preview → Build and Refresh** ein Beispiel wählen und **Interactive preview** starten.
+
+| Formular | Beispiel und Bedienung |
+| --- | --- |
+| `MailControls.fxml` | **Mailkonten · Bereit** enthält „Privat“ ohne Serverprofil und „Büro“ mit fiktivem IMAP-Profil. Bei „Büro“ den Abgleich aktivieren und einen Prüflauf auslösen. Der Status meldet Aktion und Konto. **Mailkonten · Abruf läuft** zeigt die gesperrten Aktionen. |
+| `TrashPane.fxml` | **Papierkorb · Drei Dateien** enthält den Ordner „Belege“ mit zwei Dateien und „Notiz.txt“. Die Auswahl steuert die untere Dateiliste. Löschen, Wiederherstellen und Leeren ändern die Beispielsitzung. **Papierkorb · Leer** zeigt den Ausgangszustand ohne Einträge. |
+| `ReaderNavigation.fxml` und `SlideshowToolbar.fxml` | Drei Bildnamen zeigen die Position in der Bildfolge. In der Diashow startet **Abspielen** den automatischen Wechsel. **Pause** hält ihn an. |
+| `PdfToolbar.fxml` und `EpubToolbar.fxml` | Drei Beispielseiten oder Kapitel machen die Navigationsgrenzen sichtbar. Seiteneingabe, Zoom, Kapitelauswahl und Schriftgröße wirken auf den angezeigten Beispieltext. |
+| `AttachmentToolbar.fxml` | Den lokalen Anhang „Lieferschein.txt“ auswählen, öffnen und als Sitzungskopie speichern. Nach **Auswahl aufheben** sind beide Aktionen gesperrt. |
+
+Die statischen Navigationssymbole sind als `ArchiveIconButton` in der FXML deklariert. Einen solchen Button auf der Designfläche auswählen und unter **Declared FXML properties** den Namen aus `ArchiveIcons` in `symbol` sowie die Beschreibung in `accessibleText` ändern. Jede Eingabe mit Enter übernehmen, speichern und das Formular neu öffnen.
+
+## Ordnersuche und Anzeigeprofile im IntelliJ-Designer prüfen
+
+`FolderTab.fxml` im **Neitzel Designer** öffnen. **Form preview → Build and Refresh → Archivordner · Suche und Anzeigeprofile → Interactive preview** lädt zwei Dateien mit eigenem Volltextindex. „Archivbeleg“ findet beide, „Wareneingang“ nur den Lieferbrief. **Zur Fundstelle** zeigt bei einer ausgewählten Datei den Namen und den Suchausschnitt. Das Kontextmenü meldet bei **Verschieben …** die Schlüssel der ausgewählten Einträge. × leert die Filter, **Ordnersuche öffnen** blendet die Leiste wieder ein.
+
+Über das Spaltenmenü **Dateityp** ausblenden, bei **Anzeigeprofil** einen Namen eingeben und mit der Speichertaste sichern. **Standard** und das gespeicherte Profil wechseln die Sichtbarkeit im selben Grid. Archiv, Profile und lokale Einstellungen liegen im temporären Verzeichnis der Beispielsitzung.
+
+## Import im IntelliJ-Designer prüfen
+
+`ImportForm.fxml` im Neitzel Designer öffnen, **Form preview → Build and Refresh** ausführen und **Import · Namenskollision** wählen. In **Interactive preview** steht im Ordner „Belege“ der belegte Name `Rechnung.md`. **Freien Namen übernehmen** setzt `Rechnung (2).md` und blendet die Taste aus. **Import · Freier Name** erlaubt den Wechsel des Zielordners. **Import · Ablage läuft** zeigt das gesperrte Formular, nachdem der Entwurf eine gültige Importanforderung angenommen hat. Jedes Beispiel verwendet eigene temporäre Dateien.
+
 ## Dokument-Tabs im IntelliJ-Designer prüfen
 
 Im Design-Tab von `ArchiveWindow.fxml` **Build and Refresh** ausführen. Unter **Form preview** das Beispiel **Archiver · HTML-Dokumenttabs** wählen und **Interactive preview** öffnen. Zwischen **Rechnung.html** und **Lieferschein.html** wechseln und bei den Tags jeweils **Be** eingeben. Aus demselben Beispielkatalog schlägt die Rechnung „Beleg geprüft“ vor, der Lieferschein „Beleg offen“. Der jeweils andere Tag ist bereits vergeben.
+
+Im selben Archivfenster zeigt **Archiver · Lokale Bildfreigabe** den Medienbutton für jeden Dokumenttab. Bei der Rechnung bleibt er gesperrt. Beim Lieferschein steht der Zähler in der Statusleiste zunächst auf null. **Externe Medien laden** lädt das Belegbild von einem HTTP-Endpunkt auf dem eigenen Rechner. Erneutes Laden erhöht den Zähler ein weiteres Mal. Die Freigabe gehört zum Lieferschein. Die Beschriftung lässt sich in `HtmlDocument.fxml` unter **Form controls → HtmlViewer #article → mediaLoadText** ändern. Nach Speichern und **Build and Refresh** im Archivfenster übernimmt der Medienbutton den neuen zugänglichen Namen und Tooltip.
+
+Für die Einzelvorschau `HtmlDocument.fxml` oder `DocumentDetails.fxml` direkt mit **Neitzel Designer** öffnen und **Form preview → Build and Refresh** wählen. Beide Formulare bieten Rechnung und Lieferschein an. In den Dokumentdetails zeigen zwei weitere Beispiele die Tags bei Schreibschutz und während eines laufenden Vorgangs. Bei „Be“ erscheint nur der noch nicht vergebene Belegtag. Nach dem Hinzufügen erscheint er als Chip, über × lässt er sich wieder entfernen.
+
+Die Dokumentdetails verwenden für jeden vergebenen Tag die Component `DocumentTag.fxml`. In deren **Form controls** lässt sich **TagChip #chip** gestalten. Nach Speichern und erneutem Build der Dokumentdetails erscheint die Änderung an allen Chips. Der Schreibschutz blendet × aus. Während eines laufenden Vorgangs sind Eingabe und Chips gesperrt.
+
 
 Das Beispiel verwendet die produktiven Ansichten [HtmlDocument.fxml](src/main/resources/de/neitzel/archiver/ui/HtmlDocument.fxml) und [DocumentDetails.fxml](src/main/resources/de/neitzel/archiver/ui/DocumentDetails.fxml). Dafür muss der Build den NeitzelLib-FX-Snapshot `1.0.6-SNAPSHOT` mit `HtmlViewer.htmlProperty()` und `AutoCompleteTextField.suggestionsSourceProperty()` auflösen. Die Beispieldateien liegen in einem temporären Verzeichnis, Tagänderungen gelten für die Vorschau-Sitzung.
 

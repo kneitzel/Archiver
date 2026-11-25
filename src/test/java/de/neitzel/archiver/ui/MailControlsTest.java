@@ -16,8 +16,6 @@ import java.util.List;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import javafx.application.Platform;
-import javafx.beans.property.ObjectProperty;
-import javafx.beans.property.SimpleBooleanProperty;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
@@ -52,9 +50,9 @@ class MailControlsTest {
             try {
                 stage.show();
                 var root = stage.getScene().getRoot();
-                var busy = field(dialog, "busy", SimpleBooleanProperty.class);
-                var source = property(dialog, "source", Source.class);
-                var phase = property(dialog, "phase", Phase.class);
+                var busy = dialog.busy;
+                var source = dialog.source;
+                var phase = dialog.phase;
                 assertFalse(root.lookup("#create").isDisabled());
                 assertActions(root, false, false, false, false, false);
                 @SuppressWarnings("unchecked")
@@ -204,11 +202,6 @@ class MailControlsTest {
         var field = owner.getClass().getDeclaredField(name);
         field.setAccessible(true);
         return type.cast(field.get(owner));
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <T> ObjectProperty<T> property(MailDialog dialog, String name, Class<T> type) throws Exception {
-        return field(dialog, name, ObjectProperty.class);
     }
 
     private static void fx(FxAction action) throws Exception {

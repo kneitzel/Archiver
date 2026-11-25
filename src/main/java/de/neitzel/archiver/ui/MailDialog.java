@@ -6,20 +6,16 @@ import de.neitzel.archiver.archive.MailAccounts;
 import de.neitzel.archiver.archive.MailAccounts.Phase;
 import de.neitzel.fx.view.AsyncCommand;
 import de.neitzel.fx.view.Command;
-import de.neitzel.fx.view.ViewLoader;
 import de.neitzel.fx.view.ViewModel;
+import lombok.AccessLevel;
+import lombok.Getter;
+import de.neitzel.fx.view.ViewLoader;
 import de.neitzel.fx.view.ViewModelContext;
 import de.neitzel.injection.ApplicationContext;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 import javafx.beans.binding.Bindings;
-import javafx.beans.property.SimpleBooleanProperty;
-import javafx.beans.property.SimpleObjectProperty;
-import javafx.beans.property.SimpleStringProperty;
-import javafx.beans.value.ChangeListener;
 import javafx.concurrent.Task;
-import lombok.AccessLevel;
-import lombok.Getter;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
@@ -34,20 +30,12 @@ import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 
-public final class MailDialog {
+public final class MailDialog extends MailAccountModel {
     private static final ApplicationContext CONTROLLERS = new ApplicationContext(MailControls.class);
 
     private final Stage window = new Stage();
     private final MailAccounts mail;
     private final ViewModelContext models = new ViewModelContext();
-    private final SimpleBooleanProperty busy = new SimpleBooleanProperty();
-    private final SimpleObjectProperty<Account> account = new SimpleObjectProperty<>();
-    private final SimpleObjectProperty<Source> source = new SimpleObjectProperty<>();
-    private final SimpleObjectProperty<Phase> phase = new SimpleObjectProperty<>(Phase.DISABLED);
-    private final SimpleStringProperty details = new SimpleStringProperty("");
-    private final SimpleStringProperty status = new SimpleStringProperty("");
-    private final ChangeListener<Account> selectionChanged = (value, old, next) -> selection();
-    private ListView<Account> accounts;
     private AsyncCommand<?> activeRun;
     private boolean changed;
 
@@ -70,16 +58,9 @@ public final class MailDialog {
         }
         window.setOnHidden(event -> {
             if (activeRun != null) activeRun.close();
-            account.removeListener(selectionChanged);
-            account.unbind();
+            detachAccounts();
             models.close();
         });
-    }
-
-    void installAccounts(ListView<Account> list) {
-        accounts = list;
-        account.bind(list.getSelectionModel().selectedItemProperty());
-        account.addListener(selectionChanged);
     }
 
     void show() {
@@ -227,7 +208,8 @@ public final class MailDialog {
         return account.get();
     }
 
-    private void selection() {
+    @Override
+    void selection() {
         if (!busy.get()) {
             updateDetails("");
         }
@@ -240,31 +222,12 @@ public final class MailDialog {
     private void updateDetails(String message) {
         var account = selected();
         if (account == null) {
-            source.set(null);
-            phase.set(Phase.DISABLED);
-            details.set("");
-            status.set(message);
+            describe(null, null, Phase.DISABLED, message);
             return;
         }
         record State(Source source, Phase phase) {}
-        run("Kontostatus wird gelesen …", () -> new State(mail.active(account), mail.phase(account)), state -> {
-            source.set(state.source());
-            phase.set(state.phase());
-            var connectionSource = state.source();
-            String connection = connectionSource == null ? "Lokaler EML-Bestand · kein Serverprofil"
-                    : connectionSource.profile().protocol() + " · " + connectionSource.profile().endpoint()
-                    + " · Frist " + connectionSource.profile().days() + " Tage";
-            String activation = switch (state.phase()) {
-                case DISABLED -> "Abgleich deaktiviert";
-                case ENABLED -> "Abgleich aktiv · Serverlöschungen gesperrt";
-                case VERIFIED -> "Prüflauf erfolgreich · Serverlöschungen gesperrt";
-                case RELEASED -> "Serverlöschungen freigegeben";
-            };
-            String retention = connectionSource != null && connectionSource.profile().days() == 0
-                    ? "\nFür die Löschfreigabe ist eine Aufbewahrungsfrist erforderlich." : "";
-            details.set(account.root() + "\n" + connection + "\n" + activation + retention);
-            status.set(message);
-        });
+        run("Kontostatus wird gelesen …", () -> new State(mail.active(account), mail.phase(account)),
+                state -> describe(account, state.source(), state.phase(), message));
     }
 
     @FunctionalInterface
@@ -337,10 +300,25 @@ public final class MailDialog {
         });
     }
 
+    @Override
+    void perform(Action action) {
+        switch (action) {
+            case CREATE -> create();
+            case CONFIGURE -> configure();
+            case ACTIVATE -> activateAccount();
+            case FETCH -> sync(Run.FETCH);
+            case VERIFY -> sync(Run.VERIFY);
+            case RELEASE -> release();
+            case REVOKE -> revokeRelease();
+            case EXPIRE -> sync(Run.DELETE);
+            case CLOSE -> window.close();
+        }
+    }
+
     /** Application rules and actions for one mail account window. */
     @Getter
     public static final class Controls extends ViewModel {
-        @Getter(AccessLevel.NONE) private final MailDialog dialog;
+        @Getter(AccessLevel.NONE) private final MailAccountModel dialog;
         private final Command create;
         private final Command configure;
         private final Command activate;
@@ -351,7 +329,9 @@ public final class MailDialog {
         private final Command expire;
         private final Command close;
 
-        public Controls(MailDialog dialog) {
+        public Controls(MailDialog dialog) { this((MailAccountModel) dialog); }
+
+        public Controls(MailAccountModel dialog) {
             super(dialog);
             this.dialog = dialog;
             var idle = dialog.busy.not();
@@ -363,15 +343,15 @@ public final class MailDialog {
                     && dialog.source.get().profile().days() > 0, dialog.source);
             var canRun = idle.and(selected).and(connected).and(disabled.not());
             var canRunDelete = canRun.and(released).and(retention);
-            create = new Command(idle, dialog::create);
-            configure = new Command(idle.and(selected), dialog::configure);
-            activate = new Command(idle.and(selected).and(connected).and(disabled), dialog::activateAccount);
-            fetch = new Command(canRun, () -> dialog.sync(Run.FETCH));
-            verify = new Command(canRun, () -> dialog.sync(Run.VERIFY));
-            release = new Command(idle.and(selected).and(retention).and(released.not()), dialog::release);
-            revoke = new Command(idle.and(selected).and(released), dialog::revokeRelease);
-            expire = new Command(canRunDelete, () -> dialog.sync(Run.DELETE));
-            close = new Command(idle, dialog.window::close);
+            create = new Command(idle, () -> dialog.perform(Action.CREATE));
+            configure = new Command(idle.and(selected), () -> dialog.perform(Action.CONFIGURE));
+            activate = new Command(idle.and(selected).and(connected).and(disabled), () -> dialog.perform(Action.ACTIVATE));
+            fetch = new Command(canRun, () -> dialog.perform(Action.FETCH));
+            verify = new Command(canRun, () -> dialog.perform(Action.VERIFY));
+            release = new Command(idle.and(selected).and(retention).and(released.not()), () -> dialog.perform(Action.RELEASE));
+            revoke = new Command(idle.and(selected).and(released), () -> dialog.perform(Action.REVOKE));
+            expire = new Command(canRunDelete, () -> dialog.perform(Action.EXPIRE));
+            close = new Command(idle, () -> dialog.perform(Action.CLOSE));
         }
 
         public javafx.beans.property.ReadOnlyBooleanProperty busyProperty() { return dialog.busy; }

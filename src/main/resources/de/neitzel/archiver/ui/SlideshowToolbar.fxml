@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<?neitzel-model de.neitzel.archiver.ui.ReaderToolbar$Navigation?>
+<?import de.neitzel.archiver.ui.ArchiveIconButton?>
 <?import de.neitzel.fx.view.BindingList?>
 <?import de.neitzel.fx.view.CommandBinding?>
 <?import javafx.scene.control.Button?>
@@ -11,7 +13,7 @@
             <CommandBinding control="next" path="next"/>
         </BindingList>
     </fx:define>
-    <Button fx:id="previous"/>
+    <ArchiveIconButton fx:id="previous" symbol="PREVIOUS" accessibleText="Zurück"/>
     <Button fx:id="playback"/>
-    <Button fx:id="next"/>
+    <ArchiveIconButton fx:id="next" symbol="NEXT" accessibleText="Weiter"/>
 </HBox>

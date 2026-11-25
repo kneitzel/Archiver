@@ -29,6 +29,8 @@ import lombok.experimental.Accessors;
 @ViewModelClass(ConnectionForm.Fields.class)
 public final class ConnectionForm implements HasViewModel {
     @FXML private ComboBox<String> protocol;
+    // Declares the element type of both FXML bindings on the security selector.
+    @FXML private ComboBox<String> security;
 
     @Override
     public void setViewModel(ViewModel viewModel) {

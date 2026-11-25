@@ -19,7 +19,7 @@ import lombok.Getter;
 public final class AttachmentToolbar implements AutoCloseable {
     private static final Messages TEXTS = MailLanguage.LANGUAGES.forClass(MessagePane.class);
 
-    @FXML private Button open;
+    @FXML Button open;
     @FXML private Button save;
 
     @FXML

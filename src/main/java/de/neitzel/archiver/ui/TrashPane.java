@@ -55,7 +55,7 @@ final class TrashPane extends VBox implements AutoCloseable {
         void empty();
     }
 
-    private record Session(ObservableBooleanValue busy, Actions actions) {}
+    record Session(ObservableBooleanValue busy, Actions actions) {}
 
     private final ViewModelContext models = new ViewModelContext();
     private final Presentation presentation;
@@ -155,7 +155,7 @@ final class TrashPane extends VBox implements AutoCloseable {
     public static final class Controller implements HasViewModel, AutoCloseable {
         private static final DateTimeFormatter DATE = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
                 .withZone(ZoneId.systemDefault());
-        @FXML private TableView<TrashItem> items;
+        @FXML TableView<TrashItem> items;
         @FXML private TableView<Entry> files;
         @FXML private Button delete;
         @FXML private Button empty;
@@ -292,7 +292,7 @@ final class TrashPane extends VBox implements AutoCloseable {
             menuBindings.clear();
         }
 
-        private void update(LocalArchive.Snapshot snapshot, boolean canWrite) {
+        void update(LocalArchive.Snapshot snapshot, boolean canWrite) {
             var ids = presentation.selection.stream().map(TrashItem::id).toList();
             presentation.update(snapshot, canWrite);
             var selectionModel = items.getSelectionModel();
