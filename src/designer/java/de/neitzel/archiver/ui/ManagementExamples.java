@@ -8,9 +8,14 @@ import de.neitzel.injection.ApplicationContext;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Consumer;
 import javafx.beans.property.SimpleBooleanProperty;
+import javafx.beans.value.ObservableBooleanValue;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.layout.VBox;
+import javafx.stage.Window;
 
 public final class ManagementExamples {
     private ManagementExamples() {}
@@ -68,7 +73,7 @@ public final class ManagementExamples {
             }
             var model = new TrashPane.Session(new SimpleBooleanProperty(false), data);
             return new FormExample<>(model, TrashPane.Controller.class, form -> {
-                data.form = form;
+                data.update = snapshot -> form.update(snapshot, true);
                 data.action.setId("example-trash-action");
                 ((VBox) form.items.getScene().getRoot()).getChildren().add(data.action);
                 data.refresh();
@@ -76,11 +81,44 @@ public final class ManagementExamples {
         }
     }
 
+    /** The main-window example keeps its deleted entries across repeated visits to the trash. */
+    public static final class WindowTrash implements AutoCloseable {
+        private final TrashData data = new TrashData();
+        private Dialog<Void> dialog;
+
+        public WindowTrash() { data.populate(); }
+
+        public void show(Window owner, ObservableBooleanValue busy, boolean writable) {
+            if (dialog != null) {
+                dialog.getDialogPane().getScene().getWindow().requestFocus();
+                return;
+            }
+            var view = new TrashPane(busy, data);
+            dialog = new Dialog<>();
+            dialog.initOwner(owner);
+            dialog.setTitle("Beispielpapierkorb");
+            dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+            dialog.getDialogPane().setContent(new VBox(6, view, data.action));
+            dialog.setOnHidden(event -> {
+                view.close();
+                data.update = null;
+                dialog = null;
+            });
+            data.update = snapshot -> view.update(snapshot, writable);
+            data.refresh();
+            dialog.show();
+        }
+
+        @Override public void close() {
+            if (dialog != null) dialog.close();
+        }
+    }
+
     private static final class TrashData implements TrashPane.Actions {
         final List<TrashItem> items = new ArrayList<>();
         final List<Entry> files = new ArrayList<>();
         final Label action = new Label();
-        TrashPane.Controller form;
+        Consumer<Snapshot> update;
         static final Instant WHEN = Instant.parse("2026-11-25T09:00:00Z");
 
         void populate() {
@@ -97,7 +135,7 @@ public final class ManagementExamples {
             }
         }
         void refresh() {
-            form.update(new Snapshot(List.of(), List.of(), 0, List.of(), Set.of(), files, items), true);
+            update.accept(new Snapshot(List.of(), List.of(), 0, List.of(), Set.of(), files, items));
         }
         public void open(Entry entry) { action.setText("Öffnen · " + entry.name()); }
         public void restore(List<TrashItem> selected) { remove("Wiederherstellen", selected); }
