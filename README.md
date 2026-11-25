@@ -79,6 +79,12 @@ HTML-Tabs verwenden `de.neitzel.fx.control.HtmlViewer` aus NeitzelLib; Archiver 
 
 EPUB verwendet eine lokale Darstellung mit Archiver-Typografie und unterstützt lesbare EPUB-2- und EPUB-3-Kapitel und eingebettete Rasterbilder. Geschützte EPUB-Inhalte und Scan-Text ohne Textschicht sind über ihre Metadaten auffindbar. [EPUB-Spezifikation](https://www.w3.org/TR/epub-33/)
 
+## Ordnersuche und Anzeigeprofile im IntelliJ-Designer prüfen
+
+`FolderTab.fxml` im **Neitzel Designer** öffnen. **Form preview → Build and Refresh → Archivordner · Suche und Anzeigeprofile → Interactive preview** lädt zwei Dateien mit eigenem Volltextindex. „Archivbeleg“ findet beide, „Wareneingang“ nur den Lieferbrief. **Zur Fundstelle** zeigt bei einer ausgewählten Datei den Namen und den Suchausschnitt. Das Kontextmenü meldet bei **Verschieben …** die Schlüssel der ausgewählten Einträge. × leert die Filter, **Ordnersuche öffnen** blendet die Leiste wieder ein.
+
+Über das Spaltenmenü **Dateityp** ausblenden, bei **Anzeigeprofil** einen Namen eingeben und mit der Speichertaste sichern. **Standard** und das gespeicherte Profil wechseln die Sichtbarkeit im selben Grid. Archiv, Profile und lokale Einstellungen liegen im temporären Verzeichnis der Beispielsitzung.
+
 ## Import im IntelliJ-Designer prüfen
 
 `ImportForm.fxml` im Neitzel Designer öffnen, **Form preview → Build and Refresh** ausführen und **Import · Namenskollision** wählen. In **Interactive preview** steht im Ordner „Belege“ der belegte Name `Rechnung.md`. **Freien Namen übernehmen** setzt `Rechnung (2).md` und blendet die Taste aus. **Import · Freier Name** erlaubt den Wechsel des Zielordners. **Import · Ablage läuft** zeigt das gesperrte Formular, nachdem der Entwurf eine gültige Importanforderung angenommen hat. Jedes Beispiel verwendet eigene temporäre Dateien.
