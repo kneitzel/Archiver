@@ -103,6 +103,12 @@ Unter **Bindings → Command bindings** lassen sich die Pfade der drei Profiltas
 
 **Archivordner · Mail- und Buchspalten** öffnet das gespeicherte Profil **Metadaten** mit zwei Nachrichten, einem EPUB und einer Textdatei. Unter **Bindings → DataGrid / Docking** lässt sich etwa die ID von `mailSent` ändern. Das erhaltene Zeilenattribut liefert weiterhin das Datum. Das Profil ordnet eine fehlende Spalten-ID anhand eines eindeutigen Zeilenattributs zu und übernimmt Breite und Sortierung. Die Liste unter **attribute** zeigt die bereits im Grid verwendeten Datenquellen. Weitere Attribute können eingegeben werden.
 
+### Zeilenmenüs und Gruppenbeschriftungen
+
+In `FolderRowMenu.fxml`, `TrashRowMenu.fxml` und `TrashFileMenu.fxml` den Menüeintrag unter **Form controls** auswählen und `text` ändern. Unter **Bindings → Command bindings** den Command-Pfad zuordnen. Nach Speichern und **Build and Refresh** die Einträge im Kontextmenü von **Suche und Anzeigeprofile** oder **Papierkorb · Drei Dateien** auslösen. Rechtsklick außerhalb der Ordnerauswahl wählt die angeklickte Zeile. Innerhalb einer Mehrfachauswahl öffnet **Öffnen** die angeklickte Datei, **Verschieben** verwendet die gesamte Auswahl.
+
+Für Gruppenbeschriftungen in `FolderTab.fxml` unter **Bindings → DataGrid / Docking** die Spalte `folder` oder `type` und die Eigenschaft `groupLabels` wählen. Schlüssel und Titel mit **Set group label** übernehmen. **Archivordner · Gruppen nach Ordner und Dateityp** enthält die Pfade `/`, `Post`, `Post/Eingang` und `Post/Eingang West` sowie zwei Dateien ohne Endung. In der interaktiven Vorschau die Gruppierung umschalten und die Gruppen auf- und zuklappen.
+
 ## Import im IntelliJ-Designer prüfen
 
 `ImportForm.fxml` im Neitzel Designer öffnen, **Form preview → Build and Refresh** ausführen und **Import · Namenskollision** wählen. In **Interactive preview** steht im Ordner „Belege“ der belegte Name `Rechnung.md`. **Freien Namen übernehmen** setzt `Rechnung (2).md` und blendet die Taste aus. **Import · Freier Name** erlaubt den Wechsel des Zielordners. **Import · Ablage läuft** zeigt das gesperrte Formular, nachdem der Entwurf eine gültige Importanforderung angenommen hat. Jedes Beispiel verwendet eigene temporäre Dateien.

@@ -4,7 +4,6 @@ import de.neitzel.archiver.core.LocalArchive;
 import de.neitzel.archiver.core.LocalArchive.Entry;
 import de.neitzel.archiver.core.LocalArchive.TrashItem;
 import de.neitzel.fx.view.Command;
-import de.neitzel.fx.view.CommandBindings;
 import de.neitzel.fx.view.HasViewModel;
 import de.neitzel.fx.view.ViewLoader;
 import de.neitzel.fx.view.ViewModel;
@@ -16,7 +15,6 @@ import java.nio.file.Path;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import javafx.beans.InvalidationListener;
@@ -32,9 +30,7 @@ import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
-import javafx.scene.control.MenuItem;
 import javafx.scene.control.SelectionMode;
-import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
@@ -149,6 +145,30 @@ final class TrashPane extends VBox implements AutoCloseable {
         }
     }
 
+    public record ItemTarget(Command open, Presentation selection) {}
+    public record FileTarget(Command open) {}
+
+    @Singleton @ViewModelClass(ItemCommands.class)
+    public static final class ItemMenuController {}
+    @Singleton @ViewModelClass(FileCommands.class)
+    public static final class FileMenuController {}
+
+    @Getter
+    public static final class ItemCommands {
+        private final Command open, restoreSelection, deleteSelection;
+        public ItemCommands(ItemTarget target) {
+            open = target.open();
+            restoreSelection = target.selection().getRestoreSelection();
+            deleteSelection = target.selection().getDeleteSelection();
+        }
+    }
+
+    @Getter
+    public static final class FileCommands {
+        private final Command open;
+        public FileCommands(FileTarget target) { open = target.open(); }
+    }
+
     /** Connects JavaFX selection, row menus, and keyboard navigation to the ViewModel. */
     @Singleton
     @ViewModelClass(Presentation.class)
@@ -166,8 +186,9 @@ final class TrashPane extends VBox implements AutoCloseable {
             presentation.selection.setAll(items.getSelectionModel().getSelectedItems());
             showFiles();
         };
-        private ContextMenu menu;
-        private final List<CommandBindings.Registration> menuBindings = new ArrayList<>();
+        private final ApplicationContext menuControllers = new ApplicationContext(TrashPane.class);
+        private RowMenu menu;
+        private Runnable detachRow;
 
         @Override
         public void setViewModel(ViewModel viewModel) {
@@ -194,7 +215,7 @@ final class TrashPane extends VBox implements AutoCloseable {
             files.setOnContextMenuRequested(event -> showRowMenu(files, event, entry -> {
                 files.getSelectionModel().select(entry);
                 clearMenu();
-                return showMenu(new ContextMenu(action("Öffnen", presentation.open(entry))));
+                return showMenu("TrashFileMenu.fxml", new FileTarget(presentation.open(entry)));
             }));
             items.setOnKeyPressed(event -> {
                 if (event.getCode() == KeyCode.DELETE && presentation.getDeleteSelection().getCanExecute().get()) {
@@ -242,7 +263,7 @@ final class TrashPane extends VBox implements AutoCloseable {
                     var requested = create.apply(table.getItems().get(row.getIndex()));
                     InvalidationListener recycled = ignored -> requested.hide();
                     row.itemProperty().addListener(recycled);
-                    menuBindings.add(() -> row.itemProperty().removeListener(recycled));
+                    detachRow = () -> row.itemProperty().removeListener(recycled);
                     requested.show(row, event.getScreenX(), event.getScreenY());
                     event.consume();
                     return;
@@ -258,38 +279,29 @@ final class TrashPane extends VBox implements AutoCloseable {
                 selectionModel.clearSelection();
                 selectionModel.select(item);
             }
-            var open = action("Öffnen", presentation.open(item, () -> {
+            var open = presentation.open(item, () -> {
                 selectionModel.clearSelection();
                 selectionModel.select(item);
                 files.requestFocus();
-            }));
-            var restore = action("Wiederherstellen …", presentation.getRestoreSelection());
-            restore.setId("trash-restore");
-            var deleteItem = action("Endgültig löschen …", presentation.getDeleteSelection());
-            deleteItem.setId("trash-delete-item");
-            return showMenu(new ContextMenu(open, restore, new SeparatorMenuItem(), deleteItem));
+            });
+            return showMenu("TrashRowMenu.fxml", new ItemTarget(open, presentation));
         }
 
-        private MenuItem action(String text, Command command) {
-            var item = new MenuItem(text);
-            menuBindings.add(CommandBindings.bind(item, command));
-            return item;
-        }
-
-        private ContextMenu showMenu(ContextMenu shown) {
-            menu = shown;
-            shown.setOnHidden(event -> clearMenu());
-            return shown;
+        private ContextMenu showMenu(String resource, Object target) {
+            menu = new RowMenu(resource, target, menuControllers);
+            menu.popup.setOnHidden(event -> clearMenu());
+            return menu.popup;
         }
 
         private void clearMenu() {
+            if (detachRow != null) {
+                detachRow.run();
+                detachRow = null;
+            }
             if (menu != null) {
-                menu.setOnHidden(null);
-                menu.hide();
+                menu.close();
                 menu = null;
             }
-            menuBindings.forEach(CommandBindings.Registration::close);
-            menuBindings.clear();
         }
 
         void update(LocalArchive.Snapshot snapshot, boolean canWrite) {

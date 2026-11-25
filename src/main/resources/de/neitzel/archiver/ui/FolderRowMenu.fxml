@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?neitzel-model de.neitzel.archiver.ui.FolderContents$MenuTarget?>
+<?import de.neitzel.fx.view.BindingList?>
+<?import de.neitzel.fx.view.CommandBinding?>
+<?import javafx.scene.control.ContextMenu?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.MenuItem?>
+<?import javafx.scene.control.SeparatorMenuItem?>
+<Label xmlns:fx="http://javafx.com/fxml/1" fx:controller="de.neitzel.archiver.ui.FolderContents$MenuController" text="Ordnerzeile">
+    <fx:define>
+        <BindingList>
+            <CommandBinding control="open" path="open"/>
+            <CommandBinding control="newTab" path="openNewTab"/>
+            <CommandBinding control="external" path="openExternal"/>
+            <CommandBinding control="move" path="move"/>
+            <CommandBinding control="delete" path="delete"/>
+            <CommandBinding control="slideshow" path="slideshow"/>
+        </BindingList>
+    </fx:define>
+    <contextMenu>
+        <ContextMenu fx:id="menu">
+            <items>
+                <MenuItem fx:id="open" text="Öffnen"/>
+                <MenuItem fx:id="newTab" text="Öffnen in neuem Tab"/>
+                <MenuItem fx:id="external" text="Öffnen in externer Anwendung"/>
+                <SeparatorMenuItem/>
+                <MenuItem fx:id="move" text="Verschieben …"/>
+                <MenuItem fx:id="delete" text="Löschen …"/>
+                <MenuItem fx:id="slideshow" text="Diashow starten"/>
+            </items>
+        </ContextMenu>
+    </contextMenu>
+</Label>

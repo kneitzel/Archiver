@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?neitzel-model de.neitzel.archiver.ui.TrashPane$ItemTarget?>
+<?import de.neitzel.fx.view.BindingList?>
+<?import de.neitzel.fx.view.CommandBinding?>
+<?import javafx.scene.control.ContextMenu?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.MenuItem?>
+<?import javafx.scene.control.SeparatorMenuItem?>
+<Label xmlns:fx="http://javafx.com/fxml/1" fx:controller="de.neitzel.archiver.ui.TrashPane$ItemMenuController" text="Papierkorbeintrag">
+    <fx:define>
+        <BindingList>
+            <CommandBinding control="open" path="open"/>
+            <CommandBinding control="restore" path="restoreSelection"/>
+            <CommandBinding control="delete" path="deleteSelection"/>
+        </BindingList>
+    </fx:define>
+    <contextMenu>
+        <ContextMenu>
+            <items>
+                <MenuItem fx:id="open" text="Öffnen"/>
+                <MenuItem fx:id="restore" id="trash-restore" text="Wiederherstellen …"/>
+                <SeparatorMenuItem/>
+                <MenuItem fx:id="delete" id="trash-delete-item" text="Endgültig löschen …"/>
+            </items>
+        </ContextMenu>
+    </contextMenu>
+</Label>

@@ -71,13 +71,20 @@ public final class ManagementExamples {
                 case "trash-empty" -> { }
                 default -> throw new IllegalArgumentException(id);
             }
-            var model = new TrashPane.Session(new SimpleBooleanProperty(false), data);
+            var busy = new SimpleBooleanProperty(false);
+            var model = new TrashPane.Session(busy, data);
             return new FormExample<>(model, TrashPane.Controller.class, form -> {
-                data.update = snapshot -> form.update(snapshot, true);
+                var readonly = new javafx.scene.control.CheckBox("Schreibgeschützt");
+                var working = new javafx.scene.control.CheckBox("Beschäftigt");
+                readonly.setId("example-trash-readonly");
+                working.setId("example-trash-busy");
+                busy.bind(working.selectedProperty());
+                data.update = snapshot -> form.update(snapshot, !readonly.isSelected());
+                readonly.setOnAction(event -> data.refresh());
                 data.action.setId("example-trash-action");
-                ((VBox) form.items.getScene().getRoot()).getChildren().add(data.action);
+                ((VBox) form.items.getScene().getRoot()).getChildren().add(new javafx.scene.layout.HBox(8, working, readonly, data.action));
                 data.refresh();
-            }, () -> {});
+            }, busy::unbind);
         }
     }
 
