@@ -11,6 +11,7 @@ import de.neitzel.archiver.ui.FolderTab.View;
 import de.neitzel.fx.view.Command;
 import de.neitzel.fx.view.CommandBindings;
 import de.neitzel.fx.view.DataGrid;
+import de.neitzel.fx.view.DataGridColumn;
 import de.neitzel.fx.view.DataGridSelection;
 import de.neitzel.fx.view.ResultRow;
 import de.neitzel.fx.view.ViewLoader;
@@ -163,6 +164,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
     FolderTab.Input input() { return new FolderTab.Input(this, partial); }
 
     FolderTab connect() {
+        for (var column : grid.getColumns()) validateAttribute(column);
         grid.setRowFactory(this::row);
         selectedRows = grid.observeSelection();
         singleSelection.bind(selectedRows.selectionProperty().map(current -> {
@@ -172,8 +174,8 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         }));
         selectedRows.selectionProperty().addListener((property, previous, current) -> statusChanged.run());
         grid.loadAsync();
-        grid.getColumns().stream().map(de.neitzel.fx.view.DataGridColumn::getId)
-                .filter(FolderLayout.METADATA_COLUMNS::contains).forEach(id -> grid.setColumnVisible(id, false));
+        grid.getColumns().stream().filter(column -> FolderLayout.METADATA_COLUMNS.contains(FolderLayout.attribute(column)))
+                .forEach(column -> grid.setColumnVisible(column.getId(), false));
 
         state.searchTextProperty().addListener((property, old, value) -> {
             updateSearchMode();
@@ -209,8 +211,10 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         grid = form.grid;
     }
 
-    void configureViews(FolderViewSettings settings, Consumer<Throwable> failure) {
-        viewControls = new FolderViewControls(grid, settings, tab.profiles, tab.saveProfile, tab.clearLayout, tab.manageProfiles, failure);
+    BooleanBinding configureViews(FolderViewSettings settings, Consumer<Throwable> failure) {
+        viewControls = new FolderViewControls(grid, settings, tab.profiles, failure);
+        state.setProfileControls(viewControls);
+        return viewControls.readyProperty();
     }
 
     private void syncGroup() {
@@ -506,14 +510,33 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
                 entry.allowed() ? "Erlaubt" : "Nicht erlaubt", snippet);
     }
 
+    private static void validateAttribute(DataGridColumn column) {
+        var attribute = FolderLayout.attribute(column);
+        Class<?> type;
+        try {
+            var getter = Row.class.getMethod(attribute);
+            if (getter.getDeclaringClass() != Row.class) throw new NoSuchMethodException(attribute);
+            type = getter.getReturnType();
+        } catch (NoSuchMethodException absent) {
+            throw new IllegalArgumentException("Spalte " + column.getId() + ": unbekanntes Zeilenattribut " + attribute);
+        }
+        boolean compatible = switch (column.getKind()) {
+            case TEXT -> true;
+            case INTEGER, DECIMAL -> Number.class.isAssignableFrom(type);
+            case BOOLEAN -> type == Boolean.class || type == boolean.class;
+        };
+        if (!compatible) throw new IllegalArgumentException("Spalte " + column.getId() + ": Attribut " + attribute
+                + " (" + type.getSimpleName() + ") passt nicht zu " + column.getKind());
+    }
+
     private ResultRow row(Row row) {
         var fields = new LinkedHashMap<String, Region>();
         for (var column : grid.getColumns()) {
             Object value = column.getValue(row);
-            String text = value == null ? "" : column.getId().equals("mailSent")
+            String text = value == null ? "" : FolderLayout.attribute(column).equals("mailSent")
                     ? DATE.format(java.time.Instant.ofEpochSecond((Long) value)) : value.toString();
             var label = new Label(text);
-            if (row.directory() != null && column.getId().equals("path")) {
+            if (row.directory() != null && FolderLayout.attribute(column).equals("path")) {
                 label.setStyle("-fx-font-weight: bold;");
             }
             label.setMaxWidth(Double.MAX_VALUE);
@@ -563,7 +586,10 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         closed = true;
         cancelSearch();
         releaseMenu(currentMenu);
-        if (viewControls != null) viewControls.close();
+        if (viewControls != null) {
+            state.setProfileControls(null);
+            viewControls.close();
+        }
         if (grid != null) {
             grid.stateProperty().removeListener(gridChanged);
             grid.committedRevisionProperty().removeListener(groupingChanged);

@@ -9,8 +9,10 @@ import de.neitzel.fx.view.ViewModel;
 import de.neitzel.fx.view.ViewModelClass;
 import jakarta.inject.Singleton;
 import java.util.List;
+import java.util.function.Function;
 import javafx.beans.binding.Bindings;
 import javafx.beans.binding.BooleanBinding;
+import javafx.beans.binding.BooleanExpression;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleBooleanProperty;
@@ -151,6 +153,23 @@ public final class FolderTab implements HasViewModel, AutoCloseable {
 
         public ReadOnlyObjectProperty<ObservableList<Row>> rowsProperty() { return rows.getReadOnlyProperty(); }
         private final Command places;
+        private final ObjectProperty<FolderViewControls> profileControls = new SimpleObjectProperty<>();
+        private final Command saveProfile = profileCommand(controls -> controls.saveProfile);
+        private final Command clearLayout = profileCommand(controls -> controls.clearLayout);
+        private final Command manageProfiles = profileCommand(controls -> controls.manageProfiles);
+
+        private Command profileCommand(Function<FolderViewControls, Command> select) {
+            var command = profileControls.map(select);
+            var available = command.flatMap(Command::getCanExecute).orElse(false);
+            return new Command(BooleanExpression.booleanExpression(available),
+                    () -> command.getValue().execute());
+        }
+
+        void setProfileControls(FolderViewControls controls) { profileControls.set(controls); }
+
+        public Command getSaveProfile() { return saveProfile; }
+        public Command getClearLayout() { return clearLayout; }
+        public Command getManageProfiles() { return manageProfiles; }
 
         public State(Input input) {
             super(input);

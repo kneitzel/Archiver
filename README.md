@@ -99,6 +99,10 @@ Die statischen Navigationssymbole sind als `ArchiveIconButton` in der FXML dekla
 
 Über das Spaltenmenü **Dateityp** ausblenden, bei **Anzeigeprofil** einen Namen eingeben und mit der Speichertaste sichern. **Standard** und das gespeicherte Profil wechseln die Sichtbarkeit im selben Grid. Archiv, Profile und lokale Einstellungen liegen im temporären Verzeichnis der Beispielsitzung.
 
+Unter **Bindings → Command bindings** lassen sich die Pfade der drei Profiltasten auswählen und ändern. Das Beispiel **Schreibgeschützte Anzeigeprofile** erlaubt die Verwaltung zur Ansicht sowie das lokale Zurücksetzen. Profilwahl, Speichern und Löschen erfordern ein beschreibbares Archiv.
+
+**Archivordner · Mail- und Buchspalten** öffnet das gespeicherte Profil **Metadaten** mit zwei Nachrichten, einem EPUB und einer Textdatei. Unter **Bindings → DataGrid / Docking** lässt sich etwa die ID von `mailSent` ändern. Das erhaltene Zeilenattribut liefert weiterhin das Datum. Das Profil ordnet eine fehlende Spalten-ID anhand eines eindeutigen Zeilenattributs zu und übernimmt Breite und Sortierung. Die Liste unter **attribute** zeigt die bereits im Grid verwendeten Datenquellen. Weitere Attribute können eingegeben werden.
+
 ## Import im IntelliJ-Designer prüfen
 
 `ImportForm.fxml` im Neitzel Designer öffnen, **Form preview → Build and Refresh** ausführen und **Import · Namenskollision** wählen. In **Interactive preview** steht im Ordner „Belege“ der belegte Name `Rechnung.md`. **Freien Namen übernehmen** setzt `Rechnung (2).md` und blendet die Taste aus. **Import · Freier Name** erlaubt den Wechsel des Zielordners. **Import · Ablage läuft** zeigt das gesperrte Formular, nachdem der Entwurf eine gültige Importanforderung angenommen hat. Jedes Beispiel verwendet eigene temporäre Dateien.

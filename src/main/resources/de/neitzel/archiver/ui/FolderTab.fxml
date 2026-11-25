@@ -33,6 +33,9 @@
             <DirectBinding control="find" property="visible" path="findVisible" direction="view"/>
             <DirectBinding control="find" property="managed" path="findVisible" direction="view"/>
             <CommandBinding control="places" path="places"/>
+            <CommandBinding control="saveProfile" path="saveProfile"/>
+            <CommandBinding control="clearLayout" path="clearLayout"/>
+            <CommandBinding control="manageProfiles" path="manageProfiles"/>
         </BindingList>
     </fx:define>
     <ToolBar id="view-toolbar">
