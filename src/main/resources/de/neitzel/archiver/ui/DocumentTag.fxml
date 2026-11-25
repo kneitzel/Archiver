@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?neitzel-model de.neitzel.archiver.ui.DocumentTag$Model?>
+<?import de.neitzel.fx.control.TagChip?>
+<?import de.neitzel.fx.view.BindingList?>
+<?import de.neitzel.fx.view.DirectBinding?>
+<fx:root type="javafx.scene.layout.StackPane" xmlns:fx="http://javafx.com/fxml/1">
+    <fx:define>
+        <BindingList>
+            <DirectBinding control="chip" property="text" path="text" direction="view"/>
+            <DirectBinding control="chip" property="removable" path="removable" direction="view"/>
+            <DirectBinding control="chip" property="disable" path="busy" direction="view"/>
+        </BindingList>
+    </fx:define>
+    <TagChip fx:id="chip" onRemove="#removeTag"/>
+</fx:root>

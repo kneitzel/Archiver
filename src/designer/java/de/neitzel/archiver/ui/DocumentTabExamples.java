@@ -9,7 +9,6 @@ import de.neitzel.fxdesigner.preview.PreviewProvider;
 import de.neitzel.fxdesigner.preview.PreviewSession;
 import de.neitzel.injection.ApplicationContext;
 import java.nio.file.*;
-import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
 import javafx.application.Platform;
@@ -24,8 +23,7 @@ public final class DocumentTabExamples implements PreviewProvider<ExampleWindow,
         if (!"archive-window-documents".equals(id)) throw new IllegalArgumentException(id);
         var session = new Session(Files.createTempDirectory("archiver-document-tabs-"));
         try {
-            session.add("Rechnung.html", "Rechnung RE-042", "Büromaterial · 48,00 €", "Beleg offen");
-            session.add("Lieferschein.html", "Lieferschein LS-018", "Wareneingang · 3 Archivkartons", "Beleg geprüft");
+            for (var sample : DocumentExamples.Sample.values()) session.add(sample);
             return session;
         } catch (Exception | Error failure) {
             session.close();
@@ -48,13 +46,12 @@ public final class DocumentTabExamples implements PreviewProvider<ExampleWindow,
 
         Session(Path directory) { this.directory = directory; }
 
-        void add(String name, String title, String body, String tag) throws Exception {
-            Files.writeString(directory.resolve(name), "<!doctype html><meta charset='utf-8'><h1>" + title + "</h1><p>" + body + "</p>");
+        void add(DocumentExamples.Sample sample) throws Exception {
+            sample.write(directory);
             if (archive == null) archive = LocalArchive.openForBrowsing(directory, true);
-            var entry = new Entry(name, "", name, "html", Instant.parse("2026-11-24T09:00:00Z"),
-                    true, name, List.of(tag), "", "", null, "Indiziert", "");
-            entries.put(name, entry);
-            documents.put(name, DocumentViews.prepare(archive, entry, null));
+            var entry = sample.entry();
+            entries.put(entry.name(), entry);
+            documents.put(entry.name(), DocumentViews.prepare(archive, entry, null));
         }
 
         private void openTabs(DockingManager manager, ArchiveWindowModel.Destinations areas) {
@@ -94,10 +91,7 @@ public final class DocumentTabExamples implements PreviewProvider<ExampleWindow,
 
         private void changeTag(DocumentDetails editor, String tag, boolean add) {
             var entry = editor.entry();
-            var tags = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
-            tags.addAll(entry.tags());
-            if (add) tags.add(tag); else tags.remove(tag);
-            entries.put(entry.name(), entry.withTags(List.copyOf(tags)));
+            entries.put(entry.name(), DocumentExamples.changeTag(entry, tag, add));
             refreshDetails();
             if (add) editor.clearInput();
         }

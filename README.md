@@ -87,6 +87,11 @@ EPUB verwendet eine lokale Darstellung mit Archiver-Typografie und unterstützt 
 
 Im Design-Tab von `ArchiveWindow.fxml` **Build and Refresh** ausführen. Unter **Form preview** das Beispiel **Archiver · HTML-Dokumenttabs** wählen und **Interactive preview** öffnen. Zwischen **Rechnung.html** und **Lieferschein.html** wechseln und bei den Tags jeweils **Be** eingeben. Aus demselben Beispielkatalog schlägt die Rechnung „Beleg geprüft“ vor, der Lieferschein „Beleg offen“. Der jeweils andere Tag ist bereits vergeben.
 
+Für die Einzelvorschau `HtmlDocument.fxml` oder `DocumentDetails.fxml` direkt mit **Neitzel Designer** öffnen und **Form preview → Build and Refresh** wählen. Beide Formulare bieten Rechnung und Lieferschein an. In den Dokumentdetails zeigen zwei weitere Beispiele die Tags bei Schreibschutz und während eines laufenden Vorgangs. Bei „Be“ erscheint nur der noch nicht vergebene Belegtag. Nach dem Hinzufügen erscheint er als Chip, über × lässt er sich wieder entfernen.
+
+Die Dokumentdetails verwenden für jeden vergebenen Tag die Component `DocumentTag.fxml`. In deren **Form controls** lässt sich **TagChip #chip** gestalten. Nach Speichern und erneutem Build der Dokumentdetails erscheint die Änderung an allen Chips. Der Schreibschutz blendet × aus. Während eines laufenden Vorgangs sind Eingabe und Chips gesperrt.
+
+
 Das Beispiel verwendet die produktiven Ansichten [HtmlDocument.fxml](src/main/resources/de/neitzel/archiver/ui/HtmlDocument.fxml) und [DocumentDetails.fxml](src/main/resources/de/neitzel/archiver/ui/DocumentDetails.fxml). Dafür muss der Build den NeitzelLib-FX-Snapshot `1.0.6-SNAPSHOT` mit `HtmlViewer.htmlProperty()` und `AutoCompleteTextField.suggestionsSourceProperty()` auflösen. Die Beispieldateien liegen in einem temporären Verzeichnis, Tagänderungen gelten für die Vorschau-Sitzung.
 
 ## Dateien ablegen und zuordnen

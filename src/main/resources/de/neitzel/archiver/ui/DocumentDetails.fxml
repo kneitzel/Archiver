@@ -4,6 +4,7 @@
 <?import de.neitzel.fx.view.BindingList?>
 <?import de.neitzel.fx.view.CommandBinding?>
 <?import de.neitzel.fx.view.DirectBinding?>
+<?import de.neitzel.fx.view.Repeat?>
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
@@ -23,6 +24,7 @@
             <DirectBinding control="input" property="disable" path="editBlocked" direction="view"/>
             <DirectBinding control="path" property="text" path="path" direction="view"/>
             <DirectBinding control="state" property="text" path="fileState" direction="view"/>
+            <Repeat pane="tags" component="de.neitzel.archiver.ui.DocumentTag" collection="chips"/>
             <CommandBinding control="add" path="addTag"/>
         </BindingList>
     </fx:define>
