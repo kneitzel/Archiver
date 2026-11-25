@@ -9,14 +9,18 @@ import de.neitzel.archiver.core.SearchResult;
 import de.neitzel.archiver.ui.FolderTab.Grouping;
 import de.neitzel.archiver.ui.FolderTab.View;
 import de.neitzel.fx.view.Command;
-import de.neitzel.fx.view.CommandBindings;
 import de.neitzel.fx.view.DataGrid;
+import de.neitzel.fx.view.DataGridColumn;
 import de.neitzel.fx.view.DataGridSelection;
+import de.neitzel.fx.view.HasViewModel;
 import de.neitzel.fx.view.ResultRow;
 import de.neitzel.fx.view.ViewLoader;
+import de.neitzel.fx.view.ViewModel;
+import de.neitzel.fx.view.ViewModelClass;
 import de.neitzel.fx.view.ViewModelContext;
 import de.neitzel.grid.GridCoordinator;
 import de.neitzel.injection.ApplicationContext;
+import jakarta.inject.Singleton;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
@@ -41,10 +45,10 @@ import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.value.ChangeListener;
 import javafx.collections.FXCollections;
 import javafx.concurrent.Task;
+import javafx.fxml.FXML;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuItem;
-import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
@@ -54,6 +58,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
+import lombok.Getter;
 
 /** One folder document with independent filters, grouping and selection. */
 public final class FolderContents extends VBox implements FolderTab.Owner, AutoCloseable {
@@ -111,8 +116,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
             (property, previous, current) -> syncGroup();
     private final ChangeListener<Number> groupingChanged = (property, previous, current) -> syncGroup();
     private FolderViewControls viewControls;
-    private ContextMenu currentMenu;
-    private final List<CommandBindings.Registration> menuBindings = new ArrayList<>();
+    private RowMenu currentMenu;
     private final ObjectProperty<Snapshot> snapshot = new SimpleObjectProperty<>();
     private final SimpleBooleanProperty writable = new SimpleBooleanProperty();
     private LocalArchive archive;
@@ -163,6 +167,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
     FolderTab.Input input() { return new FolderTab.Input(this, partial); }
 
     FolderTab connect() {
+        for (var column : grid.getColumns()) validateAttribute(column);
         grid.setRowFactory(this::row);
         selectedRows = grid.observeSelection();
         singleSelection.bind(selectedRows.selectionProperty().map(current -> {
@@ -172,8 +177,8 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         }));
         selectedRows.selectionProperty().addListener((property, previous, current) -> statusChanged.run());
         grid.loadAsync();
-        grid.getColumns().stream().map(de.neitzel.fx.view.DataGridColumn::getId)
-                .filter(FolderLayout.METADATA_COLUMNS::contains).forEach(id -> grid.setColumnVisible(id, false));
+        grid.getColumns().stream().filter(column -> FolderLayout.METADATA_COLUMNS.contains(FolderLayout.attribute(column)))
+                .forEach(column -> grid.setColumnVisible(column.getId(), false));
 
         state.searchTextProperty().addListener((property, old, value) -> {
             updateSearchMode();
@@ -209,8 +214,10 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         grid = form.grid;
     }
 
-    void configureViews(FolderViewSettings settings, Consumer<Throwable> failure) {
-        viewControls = new FolderViewControls(grid, settings, tab.profiles, tab.saveProfile, tab.clearLayout, tab.manageProfiles, failure);
+    BooleanBinding configureViews(FolderViewSettings settings, Consumer<Throwable> failure) {
+        viewControls = new FolderViewControls(grid, settings, tab.profiles, failure);
+        state.setProfileControls(viewControls);
+        return viewControls.readyProperty();
     }
 
     private void syncGroup() {
@@ -323,29 +330,57 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
     }
 
     private ContextMenu contextMenu(Row row, Command open) {
-        releaseMenu(currentMenu);
+        closeMenu();
         var page = grid.stateProperty().get().result();
         if (page != null && !selectedRows.getSelection().selectedElements().contains(row)) {
             page.rows().stream().filter(item -> item.model().equals(row)).findFirst()
                     .ifPresent(item -> selectedRows.select(item.key()));
         }
 
-        var canEdit = availability(this::canEditSelection, selectedRows.selectionProperty(), writable, snapshot);
-        var move = new Command(canEdit, () -> actions.move(selectedRows.getSelection().selectedElements()));
-        var delete = new Command(canEdit, () -> actions.delete(selectedRows.getSelection().selectedElements()));
-        var newTab = new Command(availability(() -> actions != null && !actions.busy()
-                && (row.entry() == null || DocumentViews.supported(row.entry().extension()))),
-                () -> actions.open(this, row, true));
-        var menu = new ContextMenu(item("Öffnen", open), item("Öffnen in neuem Tab", newTab),
-                item("Öffnen in externer Anwendung", rowCommand(() -> actions.external(row))),
-                new SeparatorMenuItem(), item("Verschieben …", move), item("Löschen …", delete));
-        if (actions != null && (row.directory() != null || row.entry() != null
-                && !LocalArchive.isDeleted(row.entry()) && ArchiveImages.supports(row.entry().extension()))) {
-            menu.getItems().add(item("Diashow starten", rowCommand(() -> actions.slideshow(row))));
-        }
+        var target = new MenuTarget(this, row, open);
+        var menu = new RowMenu("FolderRowMenu.fxml", target, CONTROLLERS);
         currentMenu = menu;
-        menu.setOnHidden(event -> releaseMenu(menu));
-        return menu;
+        menu.popup.setOnHidden(event -> releaseMenu(menu.popup));
+        return menu.popup;
+    }
+
+    public record MenuTarget(FolderContents folder, Row row, Command open) {}
+
+    @Singleton
+    @ViewModelClass(MenuCommands.class)
+    public static final class MenuController implements HasViewModel {
+        @FXML private ContextMenu menu;
+        @FXML private MenuItem slideshow;
+
+        @Override public void setViewModel(ViewModel model) {
+            if (!((MenuCommands) model).supportsSlideshow) menu.getItems().remove(slideshow);
+        }
+    }
+
+    @Getter
+    public static final class MenuCommands extends ViewModel {
+        private final Command open, openNewTab, openExternal, move, delete, slideshow;
+        private final boolean supportsSlideshow;
+
+        public MenuCommands(MenuTarget target) {
+            super(target);
+            var folder = target.folder();
+            var row = target.row();
+            var actions = folder.actions;
+            var canEdit = folder.availability(folder::canEditSelection, folder.selectedRows.selectionProperty(),
+                    folder.writable, folder.snapshot);
+            open = target.open();
+            openNewTab = new Command(folder.availability(() -> actions != null && !actions.busy()
+                    && (row.entry() == null || DocumentViews.supported(row.entry().extension()))),
+                    () -> actions.open(folder, row, true));
+            openExternal = folder.rowCommand(() -> actions.external(row));
+            move = new Command(canEdit, () -> actions.move(folder.selectedRows.getSelection().selectedElements()));
+            delete = new Command(canEdit, () -> actions.delete(folder.selectedRows.getSelection().selectedElements()));
+            supportsSlideshow = actions != null && (row.directory() != null || row.entry() != null
+                    && !LocalArchive.isDeleted(row.entry()) && ArchiveImages.supports(row.entry().extension()));
+            slideshow = new Command(folder.availability(() -> supportsSlideshow && !actions.busy()),
+                    () -> actions.slideshow(row));
+        }
     }
 
     private boolean canEditSelection() {
@@ -368,19 +403,15 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         return Bindings.createBooleanBinding(rule::getAsBoolean, inputs.toArray(Observable[]::new));
     }
 
-    private MenuItem item(String label, Command command) {
-        var item = new MenuItem(label);
-        menuBindings.add(CommandBindings.bind(item, command));
-        return item;
+    private void releaseMenu(ContextMenu popup) {
+        if (currentMenu != null && currentMenu.popup == popup) closeMenu();
     }
 
-    private void releaseMenu(ContextMenu menu) {
-        if (menu == null || currentMenu != menu) return;
-        currentMenu = null;
-        menu.setOnHidden(null);
-        menuBindings.forEach(CommandBindings.Registration::close);
-        menuBindings.clear();
-        menu.hide();
+    private void closeMenu() {
+        if (currentMenu != null) {
+            currentMenu.close();
+            currentMenu = null;
+        }
     }
 
     @Override
@@ -506,14 +537,33 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
                 entry.allowed() ? "Erlaubt" : "Nicht erlaubt", snippet);
     }
 
+    private static void validateAttribute(DataGridColumn column) {
+        var attribute = FolderLayout.attribute(column);
+        Class<?> type;
+        try {
+            var getter = Row.class.getMethod(attribute);
+            if (getter.getDeclaringClass() != Row.class) throw new NoSuchMethodException(attribute);
+            type = getter.getReturnType();
+        } catch (NoSuchMethodException absent) {
+            throw new IllegalArgumentException("Spalte " + column.getId() + ": unbekanntes Zeilenattribut " + attribute);
+        }
+        boolean compatible = switch (column.getKind()) {
+            case TEXT -> true;
+            case INTEGER, DECIMAL -> Number.class.isAssignableFrom(type);
+            case BOOLEAN -> type == Boolean.class || type == boolean.class;
+        };
+        if (!compatible) throw new IllegalArgumentException("Spalte " + column.getId() + ": Attribut " + attribute
+                + " (" + type.getSimpleName() + ") passt nicht zu " + column.getKind());
+    }
+
     private ResultRow row(Row row) {
         var fields = new LinkedHashMap<String, Region>();
         for (var column : grid.getColumns()) {
             Object value = column.getValue(row);
-            String text = value == null ? "" : column.getId().equals("mailSent")
+            String text = value == null ? "" : FolderLayout.attribute(column).equals("mailSent")
                     ? DATE.format(java.time.Instant.ofEpochSecond((Long) value)) : value.toString();
             var label = new Label(text);
-            if (row.directory() != null && column.getId().equals("path")) {
+            if (row.directory() != null && FolderLayout.attribute(column).equals("path")) {
                 label.setStyle("-fx-font-weight: bold;");
             }
             label.setMaxWidth(Double.MAX_VALUE);
@@ -562,8 +612,11 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         if (closed) return;
         closed = true;
         cancelSearch();
-        releaseMenu(currentMenu);
-        if (viewControls != null) viewControls.close();
+        closeMenu();
+        if (viewControls != null) {
+            state.setProfileControls(null);
+            viewControls.close();
+        }
         if (grid != null) {
             grid.stateProperty().removeListener(gridChanged);
             grid.committedRevisionProperty().removeListener(groupingChanged);

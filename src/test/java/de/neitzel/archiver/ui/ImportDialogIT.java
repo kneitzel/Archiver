@@ -16,6 +16,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.stage.Stage;
 import javafx.stage.Window;
+import javafx.stage.WindowEvent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -76,6 +77,9 @@ class ImportDialogIT {
                     assertTrue(dialog.getDialogPane().lookupButton(ButtonType.CANCEL).isDisabled());
                     dialog.close();
                     assertTrue(dialog.isShowing());
+                    var window = dialog.getDialogPane().getScene().getWindow();
+                    window.fireEvent(new WindowEvent(window, WindowEvent.WINDOW_CLOSE_REQUEST));
+                    assertTrue(dialog.isShowing());
                 });
                 jobs.remove().run();
                 fx.await("Importdialog nach erfolgreichem Schreiben geschlossen", () -> !dialog.isShowing());
@@ -111,7 +115,7 @@ class ImportDialogIT {
                 fx.await("Erneuter Import nach Schreibfehler möglich", () -> dialog.isShowing() && !submit(dialog).isDisabled());
                 fx.run(() -> {
                     assertEquals("Manuell.md", ((TextField) dialog.getDialogPane().lookup("#name")).getText());
-                    assertTrue(((Label) dialog.getDialogPane().lookup("#status")).getText().contains("Erste.md"));
+                    assertTrue(((Label) dialog.getDialogPane().lookup("#status")).getText().contains("Quelldatei „Erste.md“ fehlt."));
                 });
                 Files.writeString(source, "erste Datei nach Fehler");
                 fx.run(() -> submit(dialog).fire());

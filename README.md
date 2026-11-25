@@ -89,7 +89,7 @@ Das jeweilige Formular direkt mit **Neitzel Designer** öffnen. Unter **Form pre
 | `TrashPane.fxml` | **Papierkorb · Drei Dateien** enthält den Ordner „Belege“ mit zwei Dateien und „Notiz.txt“. Die Auswahl steuert die untere Dateiliste. Löschen, Wiederherstellen und Leeren ändern die Beispielsitzung. **Papierkorb · Leer** zeigt den Ausgangszustand ohne Einträge. |
 | `ReaderNavigation.fxml` und `SlideshowToolbar.fxml` | Drei Bildnamen zeigen die Position in der Bildfolge. In der Diashow startet **Abspielen** den automatischen Wechsel. **Pause** hält ihn an. |
 | `PdfToolbar.fxml` und `EpubToolbar.fxml` | Drei Beispielseiten oder Kapitel machen die Navigationsgrenzen sichtbar. Seiteneingabe, Zoom, Kapitelauswahl und Schriftgröße wirken auf den angezeigten Beispieltext. |
-| `AttachmentToolbar.fxml` | Den lokalen Anhang „Lieferschein.txt“ auswählen, öffnen und als Sitzungskopie speichern. Nach **Auswahl aufheben** sind beide Aktionen gesperrt. |
+| `AttachmentToolbar.fxml` | Ohne Auswahl sind Öffnen und Speichern gesperrt. Für `Lieferschein.txt` sind beide verfügbar. `Messdaten.bin` lässt sich mit seinem Originalnamen in den Sitzungsordner exportieren. Der Öffnen-Command ist für diesen Typ gesperrt. |
 
 Die statischen Navigationssymbole sind als `ArchiveIconButton` in der FXML deklariert. Einen solchen Button auf der Designfläche auswählen und unter **Declared FXML properties** den Namen aus `ArchiveIcons` in `symbol` sowie die Beschreibung in `accessibleText` ändern. Jede Eingabe mit Enter übernehmen, speichern und das Formular neu öffnen.
 
@@ -99,9 +99,21 @@ Die statischen Navigationssymbole sind als `ArchiveIconButton` in der FXML dekla
 
 Über das Spaltenmenü **Dateityp** ausblenden, bei **Anzeigeprofil** einen Namen eingeben und mit der Speichertaste sichern. **Standard** und das gespeicherte Profil wechseln die Sichtbarkeit im selben Grid. Archiv, Profile und lokale Einstellungen liegen im temporären Verzeichnis der Beispielsitzung.
 
+Unter **Bindings → Command bindings** lassen sich die Pfade der drei Profiltasten auswählen und ändern. Das Beispiel **Schreibgeschützte Anzeigeprofile** erlaubt die Verwaltung zur Ansicht sowie das lokale Zurücksetzen. Profilwahl, Speichern und Löschen erfordern ein beschreibbares Archiv.
+
+**Archivordner · Mail- und Buchspalten** öffnet das gespeicherte Profil **Metadaten** mit zwei Nachrichten, einem EPUB und einer Textdatei. Unter **Bindings → DataGrid / Docking** lässt sich etwa die ID von `mailSent` ändern. Das erhaltene Zeilenattribut liefert weiterhin das Datum. Das Profil ordnet eine fehlende Spalten-ID anhand eines eindeutigen Zeilenattributs zu und übernimmt Breite und Sortierung. Die Liste unter **attribute** zeigt die bereits im Grid verwendeten Datenquellen. Weitere Attribute können eingegeben werden.
+
+### Zeilenmenüs und Gruppenbeschriftungen
+
+In `FolderRowMenu.fxml`, `TrashRowMenu.fxml` und `TrashFileMenu.fxml` den Menüeintrag unter **Form controls** auswählen und `text` ändern. Unter **Bindings → Command bindings** den Command-Pfad zuordnen. Nach Speichern und **Build and Refresh** die Einträge im Kontextmenü von **Suche und Anzeigeprofile** oder **Papierkorb · Drei Dateien** auslösen. Rechtsklick außerhalb der Ordnerauswahl wählt die angeklickte Zeile. Innerhalb einer Mehrfachauswahl öffnet **Öffnen** die angeklickte Datei, **Verschieben** verwendet die gesamte Auswahl.
+
+Für Gruppenbeschriftungen in `FolderTab.fxml` unter **Bindings → DataGrid / Docking** die Spalte `folder` oder `type` und die Eigenschaft `groupLabels` wählen. Schlüssel und Titel mit **Set group label** übernehmen. **Archivordner · Gruppen nach Ordner und Dateityp** enthält die Pfade `/`, `Post`, `Post/Eingang` und `Post/Eingang West` sowie zwei Dateien ohne Endung. In der interaktiven Vorschau die Gruppierung umschalten und die Gruppen auf- und zuklappen.
+
 ## Import im IntelliJ-Designer prüfen
 
 `ImportForm.fxml` im Neitzel Designer öffnen, **Form preview → Build and Refresh** ausführen und **Import · Namenskollision** wählen. In **Interactive preview** steht im Ordner „Belege“ der belegte Name `Rechnung.md`. **Freien Namen übernehmen** setzt `Rechnung (2).md` und blendet die Taste aus. **Import · Freier Name** erlaubt den Wechsel des Zielordners. **Import · Ablage läuft** zeigt das gesperrte Formular, nachdem der Entwurf eine gültige Importanforderung angenommen hat. Jedes Beispiel verwendet eigene temporäre Dateien.
+
+**Dateiablage · Fehler und Wiederholung** öffnet über **Ablagedialog öffnen** den produktiven Dialog mit einem eigenen Beispielarchiv. Gib im Dialog einen freien Dateinamen und Tags ein und klicke **Ablegen**. Solange der Auftrag wartet, sind Ablegen, Abbrechen und Schließen gesperrt. **Quelldatei für Auftrag ausblenden** lässt den Import mit einem Dateifehler enden. Der Entwurf bleibt erhalten. Klicke erneut **Ablegen**, dann **Auftrag ausführen**. Die Vorschau stellt die Quelldatei wieder bereit und zeigt nach dem Schließen den Bestand mit dem hinzugekommenen Beleg.
 
 ## Dokument-Tabs im IntelliJ-Designer prüfen
 
@@ -115,6 +127,12 @@ Die Dokumentdetails verwenden für jeden vergebenen Tag die Component `DocumentT
 
 
 Das Beispiel verwendet die produktiven Ansichten [HtmlDocument.fxml](src/main/resources/de/neitzel/archiver/ui/HtmlDocument.fxml) und [DocumentDetails.fxml](src/main/resources/de/neitzel/archiver/ui/DocumentDetails.fxml). Dafür muss der Build den NeitzelLib-FX-Snapshot `1.0.6-SNAPSHOT` mit `HtmlViewer.htmlProperty()` und `AutoCompleteTextField.suggestionsSourceProperty()` auflösen. Die Beispieldateien liegen in einem temporären Verzeichnis, Tagänderungen gelten für die Vorschau-Sitzung.
+
+Das Beispiel **HTML · Viewer-Zuordnung mit lokalen Medien** zeigt die Bildabrufe für Rechnung und Lieferschein getrennt. Einen zweiten HtmlViewer vor dem Medienbutton einfügen, damit seine `fx:id` beim Laden der FXML bereits verfügbar ist. Unter **Form controls** den **HtmlMediaButton** wählen, bei **viewer** das Ziel auswählen und **Set property** klicken. **Reset property** entfernt die Zuordnung. Das Beispiel liefert nur Bilder vom eigenen lokalen Server.
+
+**Dokument-Tag · Entfernen und Sperrzustände** öffnet `DocumentTag.fxml` direkt mit dem Modelltext „Beleg offen“. **Schreibgeschützt** blendet × aus. **Beschäftigt** deaktiviert den Chip. Nach dem Zurückschalten entfernt × die Zuweisung aus der Vorschau.
+
+**Archiver · HTML-Ladefehler und Wiederherstellung** öffnet in `ArchiveWindow.fxml` Rechnung und Lieferschein. In der Rechnung startet **Zu große HTML-Datei laden** einen lokalen Ladevorgang, der die 32-MiB-Grenze des Viewers überschreitet. **Gültige Rechnung laden** stellt die Anzeige wieder her. Die Bildfreigabe des Lieferscheins lässt sich vorher einschalten und beim Tabwechsel überprüfen.
 
 ## Dateien ablegen und zuordnen
 

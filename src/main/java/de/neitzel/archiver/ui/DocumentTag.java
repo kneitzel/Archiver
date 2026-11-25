@@ -25,7 +25,8 @@ public final class DocumentTag extends StackPane {
 
     @FXML
     private void removeTag() {
-        modelProperty.get().remove().run();
+        var tag = modelProperty.get();
+        if (tag != null && tag.editable().get() && !tag.busy().get()) tag.remove().run();
     }
 
     public static final class State extends ViewModel {

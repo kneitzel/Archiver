@@ -33,6 +33,27 @@ class FolderViewControlsTest {
         fx(() -> { Platform.setImplicitExit(false); return null; });
     }
 
+    @Test void profileRenamePreservesSortAndGroupingAndRequiresAnUnambiguousDestination() {
+        var original = new FolderLayout.Column("mailSent", "timestamp", 168.0, true, null);
+        var neighbour = new FolderLayout.Column("mailCc", "text", 182.0, false, null);
+        var renamed = new FolderLayout.Column("versand", "timestamp", null, false, "mailSent");
+        var second = new FolderLayout.Column("zweitesDatum", "timestamp", null, false, "mailSent");
+        var saved = new FolderLayout(List.of(original, neighbour),
+                List.of(new SortKey("mailSent", SortKey.Direction.DESCENDING)), 50, List.of("mailSent"));
+        var defaults = new FolderLayout(List.of(neighbour, renamed), List.of(), null, List.of());
+        var resolved = saved.withMissingColumns(defaults);
+        assertEquals(List.of(original.forDefinition(renamed), neighbour), resolved.columns());
+        assertEquals(List.of(new SortKey("versand", SortKey.Direction.DESCENDING)), resolved.sort());
+        assertEquals(List.of("versand"), resolved.grouping());
+        assertEquals(50, resolved.pageSize());
+        assertEquals(resolved, resolved.withMissingColumns(defaults));
+
+        var ambiguous = new FolderLayout(List.of(renamed, neighbour, second), List.of(), null, List.of());
+        assertEquals(List.of(original, neighbour, renamed, second), saved.withMissingColumns(ambiguous).columns());
+        var next = new FolderLayout(List.of(second, neighbour), List.of(), null, List.of());
+        assertEquals(List.of(original.forDefinition(second), neighbour), resolved.withMissingColumns(next).columns());
+    }
+
     @Test void profilesAndOverridesSurviveNavigationAndReopening() throws Exception {
         Path root = Files.createDirectory(home.resolve("archive"));
         Files.createDirectories(root.resolve("inherited/leaf"));

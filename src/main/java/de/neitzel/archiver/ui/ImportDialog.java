@@ -20,6 +20,7 @@ import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Dialog;
 import javafx.stage.Window;
+import javafx.stage.WindowEvent;
 import javafx.util.StringConverter;
 
 final class ImportDialog extends Dialog<Boolean> {
@@ -79,7 +80,14 @@ final class ImportDialog extends Dialog<Boolean> {
                     event.consume();
                 }
             });
+            // The native close request can hide the Stage after a veto on the Dialog.
+            EventHandler<WindowEvent> protectWorker = event -> {
+                if (draft.busyProperty().get()) event.consume();
+            };
+            var dialogWindow = pane.getScene().getWindow();
+            dialogWindow.addEventFilter(WindowEvent.WINDOW_CLOSE_REQUEST, protectWorker);
             setOnHidden(event -> {
+                dialogWindow.removeEventFilter(WindowEvent.WINDOW_CLOSE_REQUEST, protectWorker);
                 importFile.stateProperty().removeListener(completion);
                 importFile.close();
                 submit.removeEventFilter(ActionEvent.ACTION, submitHandler);

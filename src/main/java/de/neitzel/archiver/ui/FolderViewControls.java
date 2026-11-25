@@ -3,7 +3,6 @@ package de.neitzel.archiver.ui;
 import de.neitzel.archiver.core.LocalArchive;
 import de.neitzel.archiver.ui.FolderViewSettings.StandardProfile;
 import de.neitzel.fx.view.Command;
-import de.neitzel.fx.view.CommandBindings;
 import de.neitzel.fx.view.DataGrid;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -37,9 +36,9 @@ final class FolderViewControls implements AutoCloseable {
     private final FolderLayout defaults;
     private final Map<String, FolderLayout> builtIns;
     private final ComboBox<String> profiles;
-    private final CommandBindings.Registration saveRegistration;
-    private final CommandBindings.Registration clearRegistration;
-    private final CommandBindings.Registration manageRegistration;
+    final Command saveProfile;
+    final Command clearLayout;
+    final Command manageProfiles;
     private final ChangeListener<Number> layoutChanged = (property, before, after) -> remember();
     private final ObjectProperty<FolderViewSettings.View> view = new SimpleObjectProperty<>();
     private final ObjectProperty<FolderLayout> displayed = new SimpleObjectProperty<>();
@@ -53,7 +52,7 @@ final class FolderViewControls implements AutoCloseable {
     private long restoreSequence;
 
     FolderViewControls(DataGrid<?, ?> grid, FolderViewSettings settings, ComboBox<String> profiles,
-                       Button save, Button clear, Button manage, Consumer<Throwable> failure) {
+                       Consumer<Throwable> failure) {
         this.grid = grid;
         this.settings = settings;
         this.failure = failure;
@@ -75,17 +74,18 @@ final class FolderViewControls implements AutoCloseable {
                 () -> !ready.get() || key.archive().isReadOnly(), ready, view));
         var canSave = Bindings.createBooleanBinding(this::canSave, ready, profiles.getEditor().textProperty(),
                 profiles.valueProperty(), view, displayed);
-        saveRegistration = CommandBindings.bind(save,
-                new Command(canSave, () -> edit(() -> settings.save(key, editedProfile(), displayed.get()))));
+        saveProfile = new Command(canSave, () -> edit(() -> settings.save(key, editedProfile(), displayed.get())));
         var canClear = Bindings.createBooleanBinding(() -> ready.get() && view.get().localLayout() != null, ready, view);
-        clearRegistration = CommandBindings.bind(clear, new Command(canClear, () -> edit(() -> settings.remember(key, null))));
+        clearLayout = new Command(canClear, () -> edit(() -> settings.remember(key, null)));
 
-        manageRegistration = CommandBindings.bind(manage, new Command(view.isNotNull(), this::manageProfiles));
+        manageProfiles = new Command(view.isNotNull(), this::manageProfiles);
 
         settings.revisionProperty().addListener(settingsChanged);
         grid.committedRevisionProperty().addListener(layoutChanged);
         grid.columnVisibilityRevisionProperty().addListener(layoutChanged);
     }
+
+    BooleanBinding readyProperty() { return ready; }
 
     void show(LocalArchive archive, String folder, String mailRoot) {
         var next = new FolderViewSettings.FolderKey(archive, folder, mailRoot);
@@ -304,8 +304,6 @@ final class FolderViewControls implements AutoCloseable {
         grid.columnVisibilityRevisionProperty().removeListener(layoutChanged);
         profiles.disableProperty().unbind();
         profiles.setOnAction(null);
-        saveRegistration.close();
-        clearRegistration.close();
-        manageRegistration.close();
+        view.set(null);
     }
 }

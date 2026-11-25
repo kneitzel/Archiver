@@ -13,6 +13,10 @@ import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import javafx.beans.property.SimpleBooleanProperty;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.Label;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.VBox;
 import javafx.util.Subscription;
 
 /** The same two documents back the individual forms and the archive window. */
@@ -84,6 +88,31 @@ public final class DocumentExamples {
                 }
                 public void close() { loading.unsubscribe(); loaded.cancel(false); }
             };
+        }
+    }
+
+    public static final class Tag implements PreviewProvider<DocumentTag.Model, ApplicationContext> {
+        public Class<DocumentTag.Model> modelType() { return DocumentTag.Model.class; }
+
+        public PreviewSession<DocumentTag.Model, ApplicationContext> open(String id) {
+            if (!id.equals("document-tag")) throw new IllegalArgumentException(id);
+            var readonly = new CheckBox("Schreibgeschützt");
+            readonly.setId("example-tag-readonly");
+            var busy = new CheckBox("Beschäftigt");
+            busy.setId("example-tag-busy");
+            var assigned = new SimpleBooleanProperty(true);
+            var status = new Label();
+            status.setId("example-tag-status");
+            status.textProperty().bind(assigned.map(present -> present ? "Beleg offen · zugewiesen" : "Beleg offen · entfernt"));
+            var model = new DocumentTag.Model(Sample.INVOICE.tag, readonly.selectedProperty().not(),
+                    busy.selectedProperty(), () -> assigned.set(false));
+            return new FormExample<>(model, DocumentTag.class, form -> {
+                var chipRow = new HBox();
+                chipRow.getChildren().setAll(List.copyOf(form.getChildren()));
+                chipRow.visibleProperty().bind(assigned);
+                chipRow.managedProperty().bind(assigned);
+                form.getChildren().setAll(new VBox(8, chipRow, new HBox(8, readonly, busy), status));
+            }, status.textProperty()::unbind);
         }
     }
 

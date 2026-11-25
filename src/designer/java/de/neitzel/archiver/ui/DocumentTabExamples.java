@@ -9,10 +9,15 @@ import de.neitzel.fxdesigner.preview.PreviewProvider;
 import de.neitzel.fxdesigner.preview.PreviewSession;
 import de.neitzel.injection.ApplicationContext;
 import java.nio.file.*;
+import java.io.RandomAccessFile;
 import java.util.*;
 import java.util.concurrent.*;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleBooleanProperty;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
 import javafx.util.Subscription;
 
 /** Two ordinary HTML document tabs with the archive's tag catalogue, isolated in a sample directory. */
@@ -20,12 +25,18 @@ public final class DocumentTabExamples implements PreviewProvider<ExampleWindow,
     public Class<ExampleWindow> modelType() { return ExampleWindow.class; }
 
     public PreviewSession<ExampleWindow, ApplicationContext> open(String id) throws Exception {
-        if (!Set.of("archive-window-documents", "archive-window-media").contains(id)) throw new IllegalArgumentException(id);
+        if (!Set.of("archive-window-documents", "archive-window-media", "archive-window-html-error").contains(id)) throw new IllegalArgumentException(id);
         var session = new Session(Files.createTempDirectory("archiver-document-tabs-"));
         try {
-            if (id.equals("archive-window-media")) {
+            if (!id.equals("archive-window-documents")) {
                 session.media = new MediaExampleServer(session::requests);
                 session.requests(0);
+            }
+            if (id.equals("archive-window-html-error")) {
+                session.oversized = session.directory.resolve("Uebergrosse-Rechnung.html");
+                try (var file = new RandomAccessFile(session.oversized.toFile(), "rw")) {
+                    file.setLength(33L * 1024 * 1024);
+                }
             }
             for (var sample : DocumentExamples.Sample.values()) session.add(sample);
             return session;
@@ -48,6 +59,7 @@ public final class DocumentTabExamples implements PreviewProvider<ExampleWindow,
         private Subscription loads = Subscription.EMPTY;
         private LocalArchive archive;
         private MediaExampleServer media;
+        private Path oversized;
 
         void requests(int count) { window.statusProperty().set("Lokale Bildanfragen · " + count); }
 
@@ -69,6 +81,8 @@ public final class DocumentTabExamples implements PreviewProvider<ExampleWindow,
                 var tabView = documents.get(entry.name()).view(editor);
                 var viewer = (HtmlViewer) tabView.content().lookup("#html-document");
                 viewers.add(viewer);
+                if (oversized != null && entry.name().equals(DocumentExamples.Sample.INVOICE.name))
+                    attachErrorControls(viewer, directory.resolve(entry.name()));
                 loads = loads.and(viewer.loadingProperty().subscribe((old, loading) -> {
                     if (!loading) Platform.runLater(this::checkReady);
                 }));
@@ -84,6 +98,21 @@ public final class DocumentTabExamples implements PreviewProvider<ExampleWindow,
             refreshDetails();
             manager.activate(new DockableId(entries.keySet().iterator().next()));
             Platform.runLater(this::checkReady);
+        }
+
+        private void attachErrorControls(HtmlViewer viewer, Path valid) {
+            var loadFailure = new Button("Zu große HTML-Datei laden");
+            loadFailure.setId("example-html-fail");
+            loadFailure.setOnAction(event -> viewer.load(oversized));
+            var loadValid = new Button("Gültige Rechnung laden");
+            loadValid.setId("example-html-recover");
+            loadValid.setOnAction(event -> viewer.load(valid));
+            var state = new Label();
+            state.setId("example-html-state");
+            state.textProperty().bind(javafx.beans.binding.Bindings.createStringBinding(
+                    () -> viewer.isLoading() ? "HTML wird geladen …" : viewer.getError() != null
+                            ? "Laden fehlgeschlagen" : "HTML bereit", viewer.loadingProperty(), viewer.errorProperty()));
+            ((BorderPane) viewer.getParent()).setBottom(new HBox(8, loadFailure, loadValid, state));
         }
 
         private void checkReady() {

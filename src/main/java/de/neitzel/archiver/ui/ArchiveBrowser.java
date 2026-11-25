@@ -1482,41 +1482,41 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
 
     @Override
     public Map<String, Command> windowCommands() {
-        var commands = new java.util.LinkedHashMap<String, Command>();
-        var idle = busy.not();
-        var read = idle.or(browsingDuringScan);
-        var archiveReady = idle.and(archiveVisible);
-        var readEntry = read.and(selectedEntry.isNotNull());
-        var edit = idle.and(canWrite);
-        var editEntry = edit.and(selectedEntry.isNotNull());
         var moveAllowed = Bindings.createBooleanBinding(() -> {
             var entry = selectedEntry.get();
             var snapshot = snapshot();
             return entry != null && snapshot != null && snapshot.canMove(entry.path());
         }, selectedEntry, catalogSnapshot);
-        commands.put("open", new Command(idle, () -> chooseArchive(false)));
-        commands.put("openReadOnly", new Command(idle, () -> chooseArchive(true)));
-        commands.put("closeArchive", new Command(archiveReady.and(canCloseArchive), this::closeCurrentArchive));
-        commands.put("overview", new Command(idle, this::showOverview));
-        commands.put("refresh", new Command(archiveReady, () -> scanArchive(false)));
-        commands.put("rebuild", new Command(archiveReady, () -> scanArchive(true)));
-        commands.put("importFile", new Command(edit, () -> chooseImport(false)));
-        commands.put("singleFile", new Command(edit, () -> chooseImport(true)));
-        commands.put("preferences", new Command(idle, this::editPreferences));
-        commands.put("find", new Command(archiveVisible.and(initialScan.not()), () -> findIn(stage)));
-        commands.put("rules", new Command(idle.and(folderSelected), this::editRules));
-        commands.put("naming", new Command(edit, this::editNaming));
-        commands.put("tags", new Command(editEntry, this::editTags));
-        commands.put("move", new Command(editEntry.and(moveAllowed), this::move));
-        commands.put("duplicate", new Command(editEntry, this::duplicateSelected));
-        commands.put("pending", new Command(edit, this::assign));
-        commands.put("showFile", new Command(readEntry, () -> showFile(selectedEntry.get(), null)));
-        commands.put("showPlace", new Command(readEntry, this::showPlace));
-        commands.put("openFile", new Command(readEntry, this::openFile));
-        commands.put("slideshow", new Command(read.and(archiveVisible), this::startFolderSlideshow));
-        commands.put("manageMail", new Command(edit, this::manageMail));
-        commands.put("trash", new Command(archiveReady, this::showTrash));
-        return Map.copyOf(commands);
+        return ArchiveWindowCommands.create(busy, browsingDuringScan, archiveVisible, canCloseArchive, initialScan,
+                folderSelected, canWrite, selectedEntry.isNotNull(), moveAllowed, this::executeWindowCommand);
+    }
+
+    private void executeWindowCommand(String name) {
+        switch (name) {
+            case "open" -> chooseArchive(false);
+            case "openReadOnly" -> chooseArchive(true);
+            case "closeArchive" -> closeCurrentArchive();
+            case "overview" -> showOverview();
+            case "refresh" -> scanArchive(false);
+            case "rebuild" -> scanArchive(true);
+            case "importFile" -> chooseImport(false);
+            case "singleFile" -> chooseImport(true);
+            case "preferences" -> editPreferences();
+            case "find" -> findIn(stage);
+            case "rules" -> editRules();
+            case "naming" -> editNaming();
+            case "tags" -> editTags();
+            case "move" -> move();
+            case "duplicate" -> duplicateSelected();
+            case "pending" -> assign();
+            case "showFile" -> showFile(selectedEntry.get(), null);
+            case "showPlace" -> showPlace();
+            case "openFile" -> openFile();
+            case "slideshow" -> startFolderSlideshow();
+            case "manageMail" -> manageMail();
+            case "trash" -> showTrash();
+            default -> throw new IllegalArgumentException("Unknown window command " + name);
+        }
     }
 
     /** Commands and derived output for one archive window. */

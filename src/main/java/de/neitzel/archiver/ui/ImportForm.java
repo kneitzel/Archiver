@@ -24,6 +24,7 @@ import javafx.beans.property.SimpleStringProperty;
 import javafx.beans.property.StringProperty;
 import javafx.fxml.FXML;
 import javafx.scene.control.ComboBox;
+import javafx.scene.layout.GridPane;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 
@@ -31,6 +32,7 @@ import lombok.experimental.Accessors;
 @Singleton
 @ViewModelClass(ImportForm.DraftViewModel.class)
 public final class ImportForm implements HasViewModel {
+    @FXML @Getter(lombok.AccessLevel.PACKAGE) private GridPane form;
     @FXML private ComboBox<Folder> folders;
     @Getter(lombok.AccessLevel.PACKAGE) private DraftViewModel draft;
 

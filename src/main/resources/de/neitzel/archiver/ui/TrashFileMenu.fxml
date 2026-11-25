@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?neitzel-model de.neitzel.archiver.ui.TrashPane$FileTarget?>
+<?import de.neitzel.fx.view.BindingList?>
+<?import de.neitzel.fx.view.CommandBinding?>
+<?import javafx.scene.control.ContextMenu?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.MenuItem?>
+<Label xmlns:fx="http://javafx.com/fxml/1" fx:controller="de.neitzel.archiver.ui.TrashPane$FileMenuController" text="Datei im Papierkorb">
+    <fx:define>
+        <BindingList>
+            <CommandBinding control="open" path="open"/>
+        </BindingList>
+    </fx:define>
+    <contextMenu>
+        <ContextMenu>
+            <items>
+                <MenuItem fx:id="open" text="Öffnen"/>
+            </items>
+        </ContextMenu>
+    </contextMenu>
+</Label>
