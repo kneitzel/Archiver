@@ -49,19 +49,6 @@ public final class DocumentExamples {
         return entry.withTags(List.copyOf(tags));
     }
 
-    private static final class FormContext<T> extends ApplicationContext {
-        private final Class<T> type;
-        private T form;
-        FormContext(Class<T> type) { super(type); this.type = type; }
-
-        @Override
-        public <C> C createComponent(Class<? extends C> component) {
-            C result = super.createComponent(component);
-            if (type.isInstance(result)) form = type.cast(result);
-            return result;
-        }
-    }
-
     public static final class Html implements PreviewProvider<HtmlDocumentForm.Model, ApplicationContext> {
         public Class<HtmlDocumentForm.Model> modelType() { return HtmlDocumentForm.Model.class; }
         public PreviewSession<HtmlDocumentForm.Model, ApplicationContext> open(String id) throws IOException {
@@ -80,7 +67,7 @@ public final class DocumentExamples {
                 Files.delete(directory);
             }
             return new PreviewSession<>() {
-                final FormContext<HtmlDocumentForm> context = new FormContext<>(HtmlDocumentForm.class);
+                final FormExample.Context<HtmlDocumentForm> context = new FormExample.Context<>(HtmlDocumentForm.class);
                 final CompletableFuture<Void> loaded = new CompletableFuture<>();
                 Subscription loading = Subscription.EMPTY;
                 public HtmlDocumentForm.Model model() { return model; }
@@ -113,7 +100,7 @@ public final class DocumentExamples {
     }
 
     private static final class DetailsSession implements PreviewSession<DocumentDetailsForm.Model, ApplicationContext> {
-        final FormContext<DocumentDetailsForm> context = new FormContext<>(DocumentDetailsForm.class);
+        final FormExample.Context<DocumentDetailsForm> context = new FormExample.Context<>(DocumentDetailsForm.class);
         final DocumentDetailsForm.Model model;
         final boolean editable;
 

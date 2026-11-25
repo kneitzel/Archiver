@@ -2,21 +2,16 @@ package de.neitzel.archiver.ui;
 
 import de.neitzel.archiver.core.ReadingProgress.Anchor;
 import de.neitzel.archiver.document.EpubBook;
-import de.neitzel.fx.view.Command;
-import java.util.stream.IntStream;
 import javafx.application.Platform;
 import javafx.concurrent.Worker;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleIntegerProperty;
-import javafx.scene.control.Button;
-import javafx.scene.control.ChoiceBox;
 import javafx.scene.control.Label;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.web.WebView;
-import javafx.util.StringConverter;
 
 final class EpubPane extends BorderPane {
     private static final String VISIBLE_BLOCK = """
@@ -31,13 +26,11 @@ final class EpubPane extends BorderPane {
     private final EpubBook book;
     private final ReadingTracker tracker;
     private final DocumentFxml toolbar;
-    private final ChoiceBox<Integer> chapters;
     private final SimpleIntegerProperty unit = new SimpleIntegerProperty();
     private final SimpleBooleanProperty closed = new SimpleBooleanProperty();
     private int block;
     private int fontSize = 18;
     private boolean userNavigated;
-    private boolean updatingChapter;
     private boolean loading;
 
     EpubPane(EpubBook book, Anchor start, ReadingTracker tracker, Label status) {
@@ -61,37 +54,11 @@ final class EpubPane extends BorderPane {
         view.addEventFilter(KeyEvent.KEY_RELEASED, event -> Platform.runLater(this::observeScroll));
         view.widthProperty().addListener((value, before, after) -> Platform.runLater(this::applyLayout));
 
-        var previous = new Command(closed.not().and(unit.greaterThan(0)), () -> show(unit.get() - 1, 0, true));
-        var next = new Command(closed.not().and(unit.lessThan(book.chapters().size() - 1)),
-                () -> show(unit.get() + 1, 0, true));
-        toolbar = DocumentFxml.load("EpubToolbar.fxml",
-                new ReaderToolbar.Navigation(previous, next, "Voriges Kapitel", "Nächstes Kapitel"));
-        var actions = toolbar.view().getRoot();
-        @SuppressWarnings("unchecked")
-        var chapterChoice = (ChoiceBox<Integer>) actions.lookup("#chapters");
-        chapters = chapterChoice;
-        chapters.getItems().setAll(IntStream.range(0, book.chapters().size()).boxed().toList());
-        chapters.setConverter(new StringConverter<>() {
-            @Override public String toString(Integer value) {
-                return value == null ? "" : book.chapters().get(value).label();
-            }
-            @Override public Integer fromString(String value) {
-                throw new UnsupportedOperationException();
-            }
-        });
-        chapters.valueProperty().addListener((value, before, after) -> {
-            if (!updatingChapter && after != null) {
-                show(after, 0, true);
-            }
-        });
-        var smaller = (Button) actions.lookup("#smaller");
-        var larger = (Button) actions.lookup("#larger");
-        ArchiveIcons.SMALLER_TEXT.install(smaller, "Kleinere Schrift");
-        ArchiveIcons.LARGER_TEXT.install(larger, "Größere Schrift");
-        smaller.setOnAction(event -> resize(-2));
-        larger.setOnAction(event -> resize(2));
-        ReaderToolbar.installReaderShortcuts(this, previous, next);
-        setTop(actions);
+        var navigation = ReaderToolbar.epub(unit, book.chapters().stream().map(chapter -> chapter.label()).toList(),
+                closed.not(), target -> show(target, 0, true), this::resize);
+        toolbar = DocumentFxml.load("EpubToolbar.fxml", navigation);
+        ReaderToolbar.installReaderShortcuts(this, navigation.previous(), navigation.next());
+        setTop(toolbar.view().getRoot());
         setCenter(view);
         show(Math.clamp(start.unit(), 0, book.chapters().size() - 1), start.block(), false);
     }
@@ -103,9 +70,6 @@ final class EpubPane extends BorderPane {
         block = count == 0 ? -1 : Math.clamp(requestedBlock, 0, count - 1);
         userNavigated = deliberate;
         loading = true;
-        updatingChapter = true;
-        chapters.setValue(unit);
-        updatingChapter = false;
         view.getEngine().loadContent(DocumentViews.html(book.chapters().get(unit).html()));
     }
 

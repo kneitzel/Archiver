@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<?neitzel-model de.neitzel.archiver.ui.ReaderToolbar$Navigation?>
+<?import de.neitzel.archiver.ui.ArchiveIconButton?>
 <?import de.neitzel.fx.view.BindingList?>
 <?import de.neitzel.fx.view.CommandBinding?>
 <?import javafx.geometry.Insets?>
-<?import javafx.scene.control.Button?>
 <?import javafx.scene.control.ChoiceBox?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.TextField?>
@@ -16,8 +17,8 @@
             <CommandBinding control="next" path="next"/>
         </BindingList>
     </fx:define>
-    <Button fx:id="previous" id="previous-page"/>
-    <Button fx:id="next" id="next-page"/>
+    <ArchiveIconButton fx:id="previous" symbol="PREVIOUS" accessibleText="Vorige Seite" id="previous-page"/>
+    <ArchiveIconButton fx:id="next" symbol="NEXT" accessibleText="Nächste Seite" id="next-page"/>
     <Label text="Seite"/>
     <TextField fx:id="pageNumber" id="page-number" accessibleText="Seite" prefColumnCount="4"/>
     <Label fx:id="pageCount" id="page-count"/>

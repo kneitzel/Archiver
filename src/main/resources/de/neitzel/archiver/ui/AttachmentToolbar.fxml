@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<?neitzel-model de.neitzel.archiver.ui.AttachmentToolbar$Actions?>
 <?import de.neitzel.fx.view.BindingList?>
 <?import de.neitzel.fx.view.CommandBinding?>
 <?import de.neitzel.fx.view.DirectBinding?>

@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<?neitzel-model de.neitzel.archiver.ui.ReaderToolbar$Navigation?>
+<?import de.neitzel.archiver.ui.ArchiveIconButton?>
 <?import de.neitzel.fx.view.BindingList?>
 <?import de.neitzel.fx.view.CommandBinding?>
 <?import de.neitzel.fx.view.DirectBinding?>
-<?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.layout.HBox?>
 
@@ -14,7 +15,7 @@
             <DirectBinding control="position" property="text" path="position" direction="view"/>
         </BindingList>
     </fx:define>
-    <Button fx:id="previous" id="previous-image"/>
-    <Button fx:id="next" id="next-image"/>
+    <ArchiveIconButton fx:id="previous" symbol="PREVIOUS" accessibleText="Vorheriges Bild" id="previous-image"/>
+    <ArchiveIconButton fx:id="next" symbol="NEXT" accessibleText="Nächstes Bild" id="next-image"/>
     <Label fx:id="position" id="image-position"/>
 </HBox>

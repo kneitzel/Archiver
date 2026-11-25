@@ -63,7 +63,7 @@ Benannte Anzeigeprofile und ihre Ordnerzuordnungen liegen in der Archivdatenbank
 
 ## Suchen, anzeigen und weiterlesen
 
-JPG/JPEG, PNG, GIF und BMP lassen sich in einem Dokument-Tab anzeigen. **Vorheriges Bild** und **Nächstes Bild** sowie die Pfeiltasten links und rechts wechseln im selben Tab zwischen den sichtbaren Bildern des Ordners. **Diashow starten** im Kontextmenü eines Ordners oder Bilds zeigt dieselben Bilder in Dateinamensreihenfolge. Bei einem Bild beginnt die Diashow mit der Auswahl. Im Diashow-Tab stehen **Zurück**, **Pause** und **Weiter** zur Verfügung.
+JPG/JPEG, PNG, GIF und BMP lassen sich in einem Dokument-Tab anzeigen. **Vorheriges Bild** und **Nächstes Bild** sowie die Pfeiltasten links und rechts wechseln im selben Tab zwischen den sichtbaren Bildern des Ordners. **Diashow starten** im Kontextmenü eines Ordners oder Bilds zeigt dieselben Bilder in Dateinamensreihenfolge. Bei einem Bild beginnt die Diashow mit der Auswahl. Im Diashow-Tab stehen **Zurück**, **Pause** und **Weiter** zur Verfügung. Die manuellen Pfeile sind am ersten beziehungsweise letzten Bild gesperrt. Die automatische Wiedergabe beginnt nach dem letzten Bild wieder vorne.
 
 - **Bearbeiten → Suchen …** öffnet die Suchleiste im Inhalts-Tab, auch im abgedockten Fenster. Der Kurzbefehl ist **⌘F** beziehungsweise **Strg+F**. Ein Suchbegriff oder Tag-Filter schaltet auf die rekursive Dateiansicht um. **Gesamtes Archiv** erweitert den Suchbereich. **×** oder **Esc** schließt die Leiste, leert die Filter und stellt die vorige Ansicht wieder her. Die Volltextsuche berücksichtigt Wortanfänge in Dateinamen und lesbaren Inhalten. Alle Suchwörter und alle durch Kommas getrennten Tags müssen passen.
 - Unterstützte Dokumente (PDF, EPUB, HTML, Markdown und EML) öffnen aus Dateiliste, Suche und Papierkorb als Tabs im Hauptfenster. Normales **Öffnen** aktiviert einen bereits geöffneten Tab desselben Dokuments; **Öffnen in neuem Tab** erzeugt eine zusätzliche Ansicht. Ziehe einen Tab aus dem Hauptfenster, um ihn in einem eigenen Fenster zu lesen. Du kannst ihn in die Hauptanwendung zurückziehen. Über **Archiv → Archivübersicht anzeigen** erreichst du die Dateiliste.
@@ -78,6 +78,20 @@ HTML-Tabs starten ohne externe Bilder. **Externe Medien laden** gibt HTTP-/HTTPS
 HTML-Tabs verwenden `de.neitzel.fx.control.HtmlViewer` aus NeitzelLib; Archiver verwaltet weiterhin Tabs, Metadaten und Suchindex. HTML-Dateien, insbesondere SingleFile-Seiten, behalten ihre gespeicherten Stylesheets, Klassen, Inline-Styles, eingebetteten Schriftarten und CSS-Hintergrundbilder. Eingebettete SVG-Bilder werden angezeigt; Inline-SVGs erscheinen als isolierte Bilder. Eingebettete WebP-Bilder werden für die Vorschau im Hintergrund nach PNG umgewandelt. Die Originaldatei und die Textaufbereitung für die Suche bleiben unverändert. JavaScript-basierte Seitenfunktionen und externe Stylesheets bleiben deaktiviert. Ein bereits ohne Bilddaten gespeicherter Platzhalter kann dadurch nicht ergänzt werden.
 
 EPUB verwendet eine lokale Darstellung mit Archiver-Typografie und unterstützt lesbare EPUB-2- und EPUB-3-Kapitel und eingebettete Rasterbilder. Geschützte EPUB-Inhalte und Scan-Text ohne Textschicht sind über ihre Metadaten auffindbar. [EPUB-Spezifikation](https://www.w3.org/TR/epub-33/)
+
+## Konten, Papierkorb und Lesewerkzeuge im IntelliJ-Designer
+
+Das jeweilige Formular direkt mit **Neitzel Designer** öffnen. Unter **Form preview → Build and Refresh** ein Beispiel wählen und **Interactive preview** starten.
+
+| Formular | Beispiel und Bedienung |
+| --- | --- |
+| `MailControls.fxml` | **Mailkonten · Bereit** enthält „Privat“ ohne Serverprofil und „Büro“ mit fiktivem IMAP-Profil. Bei „Büro“ den Abgleich aktivieren und einen Prüflauf auslösen. Der Status meldet Aktion und Konto. **Mailkonten · Abruf läuft** zeigt die gesperrten Aktionen. |
+| `TrashPane.fxml` | **Papierkorb · Drei Dateien** enthält den Ordner „Belege“ mit zwei Dateien und „Notiz.txt“. Die Auswahl steuert die untere Dateiliste. Löschen, Wiederherstellen und Leeren ändern die Beispielsitzung. **Papierkorb · Leer** zeigt den Ausgangszustand ohne Einträge. |
+| `ReaderNavigation.fxml` und `SlideshowToolbar.fxml` | Drei Bildnamen zeigen die Position in der Bildfolge. In der Diashow startet **Abspielen** den automatischen Wechsel. **Pause** hält ihn an. |
+| `PdfToolbar.fxml` und `EpubToolbar.fxml` | Drei Beispielseiten oder Kapitel machen die Navigationsgrenzen sichtbar. Seiteneingabe, Zoom, Kapitelauswahl und Schriftgröße wirken auf den angezeigten Beispieltext. |
+| `AttachmentToolbar.fxml` | Den lokalen Anhang „Lieferschein.txt“ auswählen, öffnen und als Sitzungskopie speichern. Nach **Auswahl aufheben** sind beide Aktionen gesperrt. |
+
+Die statischen Navigationssymbole sind als `ArchiveIconButton` in der FXML deklariert. Einen solchen Button auf der Designfläche auswählen und unter **Declared FXML properties** den Namen aus `ArchiveIcons` in `symbol` sowie die Beschreibung in `accessibleText` ändern. Jede Eingabe mit Enter übernehmen, speichern und das Formular neu öffnen.
 
 ## Ordnersuche und Anzeigeprofile im IntelliJ-Designer prüfen
 

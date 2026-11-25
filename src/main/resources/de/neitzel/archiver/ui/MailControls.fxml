@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<?neitzel-model de.neitzel.archiver.ui.MailAccountModel?>
 <?import de.neitzel.fx.view.BindingList?>
 <?import de.neitzel.fx.view.CommandBinding?>
 <?import de.neitzel.fx.view.DirectBinding?>
@@ -26,7 +27,7 @@
     <ListView fx:id="accounts" VBox.vgrow="ALWAYS">
         <placeholder><Label text="Keine Mailkonten vorhanden."/></placeholder>
     </ListView>
-    <Label fx:id="details" wrapText="true"/>
+    <Label fx:id="details" wrapText="true" maxWidth="Infinity" minHeight="-Infinity"/>
     <HBox spacing="8">
         <Button fx:id="create" text="Neues Mailkonto …"/>
         <Button fx:id="configure"/>
