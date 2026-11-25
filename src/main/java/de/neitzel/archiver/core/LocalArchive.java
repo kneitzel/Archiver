@@ -8,6 +8,7 @@ import java.nio.file.FileSystemException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -541,7 +542,12 @@ public final class LocalArchive implements AutoCloseable {
     public synchronized void importFile(Path source, String folder, String name, List<String> tags)
             throws IOException, SQLException {
         writable();
-        var original = source.toRealPath();
+        Path original;
+        try {
+            original = source.toRealPath();
+        } catch (NoSuchFileException missing) {
+            throw new IOException("Quelldatei „" + source.getFileName() + "“ fehlt.", missing);
+        }
         if (!Files.isRegularFile(original, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Keine reguläre Quelldatei: " + source);
         }

@@ -115,7 +115,7 @@ class ImportDialogIT {
                 fx.await("Erneuter Import nach Schreibfehler möglich", () -> dialog.isShowing() && !submit(dialog).isDisabled());
                 fx.run(() -> {
                     assertEquals("Manuell.md", ((TextField) dialog.getDialogPane().lookup("#name")).getText());
-                    assertTrue(((Label) dialog.getDialogPane().lookup("#status")).getText().contains("Erste.md"));
+                    assertTrue(((Label) dialog.getDialogPane().lookup("#status")).getText().contains("Quelldatei „Erste.md“ fehlt."));
                 });
                 Files.writeString(source, "erste Datei nach Fehler");
                 fx.run(() -> submit(dialog).fire());
