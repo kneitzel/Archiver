@@ -122,7 +122,7 @@ final class DocumentViews {
         status.setPadding(new Insets(5, 10, 8, 10));
         status.visibleProperty().bind(status.textProperty().isNotEmpty());
         status.managedProperty().bind(status.visibleProperty());
-        var controls = controls(details, () -> view.getScene().getWindow());
+        Supplier<Window> owner = () -> view.getScene().getWindow();
         View document = switch (prepared.content()) {
             case Pdf loaded -> {
                 var tracker = new ReadingTracker(prepared.progress(), status);
@@ -144,22 +144,10 @@ final class DocumentViews {
             }
             case HtmlDocumentForm.Model loaded -> {
                 var form = DocumentFxml.load("HtmlDocument.fxml", loaded);
-                var pane = (HtmlViewer) form.view().getRoot();
-                loaded.displayFileIfNeeded(pane);
-                var media = ArchiveIcons.MEDIA.button("Externe Medien laden");
-                media.setId("external-media-load");
-                media.accessibleTextProperty().bind(javafx.beans.binding.Bindings.when(pane.externalImagesAllowedProperty())
-                        .then("Externe Medien erneut laden").otherwise("Externe Medien laden"));
-                media.disableProperty().bind(pane.loadingProperty().or(pane.externalImagesAvailableProperty().not()));
-                var hint = new javafx.scene.control.Tooltip();
-                hint.textProperty().bind(javafx.beans.binding.Bindings.when(pane.externalImagesAvailableProperty())
-                        .then(javafx.beans.binding.Bindings.concat(media.accessibleTextProperty(),
-                                " · Kontaktiert die Bildserver für diesen Tab."))
-                        .otherwise("Keine auflösbaren externen Bildadressen im Dokument gefunden."));
-                media.setTooltip(hint);
-                media.setOnAction(event -> pane.loadExternalImages());
-                controls.getChildren().add(media);
-                yield new View(pane, form::close);
+                var root = form.view().getRoot();
+                loaded.displayFileIfNeeded((HtmlViewer) root.lookup("#html-document"));
+                ((HBox) root.lookup("#mediaToolbar")).getChildren().addFirst(externalButton(details, owner));
+                yield new View(root, form::close);
             }
             case Markup loaded -> {
                 var pane = new WebView();
@@ -170,7 +158,7 @@ final class DocumentViews {
             }
         };
         view.setCenter(document.content());
-        view.setTop(controls);
+        if (!(prepared.content() instanceof HtmlDocumentForm.Model)) view.setTop(controls(details, owner));
         view.setBottom(new javafx.scene.layout.VBox(status, details));
         return new View(view, () -> {
             document.close().run();
@@ -179,6 +167,12 @@ final class DocumentViews {
     }
 
     static HBox controls(DocumentDetails details, Supplier<Window> owner) {
+        var controls = new HBox(10, externalButton(details, owner));
+        controls.setPadding(new Insets(8, 10, 5, 10));
+        return controls;
+    }
+
+    private static javafx.scene.control.Button externalButton(DocumentDetails details, Supplier<Window> owner) {
         var external = ArchiveIcons.EXTERNAL.button("Extern öffnen");
         external.setOnAction(event -> {
             try {
@@ -187,9 +181,7 @@ final class DocumentViews {
                 showError(owner.get(), failure);
             }
         });
-        var controls = new HBox(10, external);
-        controls.setPadding(new Insets(8, 10, 5, 10));
-        return controls;
+        return external;
     }
 
     static String html(String body) {

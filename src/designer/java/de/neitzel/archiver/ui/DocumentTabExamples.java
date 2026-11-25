@@ -20,9 +20,13 @@ public final class DocumentTabExamples implements PreviewProvider<ExampleWindow,
     public Class<ExampleWindow> modelType() { return ExampleWindow.class; }
 
     public PreviewSession<ExampleWindow, ApplicationContext> open(String id) throws Exception {
-        if (!"archive-window-documents".equals(id)) throw new IllegalArgumentException(id);
+        if (!Set.of("archive-window-documents", "archive-window-media").contains(id)) throw new IllegalArgumentException(id);
         var session = new Session(Files.createTempDirectory("archiver-document-tabs-"));
         try {
+            if (id.equals("archive-window-media")) {
+                session.media = new MediaExampleServer(session::requests);
+                session.requests(0);
+            }
             for (var sample : DocumentExamples.Sample.values()) session.add(sample);
             return session;
         } catch (Exception | Error failure) {
@@ -43,11 +47,16 @@ public final class DocumentTabExamples implements PreviewProvider<ExampleWindow,
         private final CompletableFuture<Void> ready = new CompletableFuture<>();
         private Subscription loads = Subscription.EMPTY;
         private LocalArchive archive;
+        private MediaExampleServer media;
+
+        void requests(int count) { window.statusProperty().set("Lokale Bildanfragen · " + count); }
 
         Session(Path directory) { this.directory = directory; }
 
         void add(DocumentExamples.Sample sample) throws Exception {
-            sample.write(directory);
+            var file = sample.write(directory);
+            if (media != null && sample == DocumentExamples.Sample.DELIVERY)
+                Files.writeString(file, "<img alt='Liefernachweis' src='" + media.image() + "'>", StandardOpenOption.APPEND);
             if (archive == null) archive = LocalArchive.openForBrowsing(directory, true);
             var entry = sample.entry();
             entries.put(entry.name(), entry);
@@ -109,6 +118,7 @@ public final class DocumentTabExamples implements PreviewProvider<ExampleWindow,
         public void close() throws Exception {
             ready.cancel(false);
             loads.unsubscribe();
+            if (media != null) media.close();
             try {
                 window.releaseWindowControls();
                 if (archive != null) archive.close();

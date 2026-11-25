@@ -15,6 +15,8 @@ import lombok.Setter;
 public final class HtmlDocumentForm implements AutoCloseable {
     @FXML @Getter(lombok.AccessLevel.PACKAGE) private HtmlViewer article;
 
+    @FXML private HtmlMediaButton media;
+
     public static final class Model implements DocumentViews.Content {
         @Getter @Setter private String html;
         private final HtmlDocument prepared;
@@ -37,6 +39,7 @@ public final class HtmlDocumentForm implements AutoCloseable {
     }
 
     @Override public void close() {
+        if (media != null) media.setViewer(null);
         if (article != null) article.close();
     }
 }
