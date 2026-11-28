@@ -79,6 +79,21 @@ HTML-Tabs verwenden `de.neitzel.fx.control.HtmlViewer` aus NeitzelLib; Archiver 
 
 EPUB verwendet eine lokale Darstellung mit Archiver-Typografie und unterstützt lesbare EPUB-2- und EPUB-3-Kapitel und eingebettete Rasterbilder. Geschützte EPUB-Inhalte und Scan-Text ohne Textschicht sind über ihre Metadaten auffindbar. [EPUB-Spezifikation](https://www.w3.org/TR/epub-33/)
 
+## Neitzel Designer einrichten
+
+Die versionierte `neitzel-fx-designer.json` im Archiver-Projektordner wählt den Kontext `archiver`. Für **Build and Refresh** aktiviert der Kontext das Maven-Profil `designer-preview`, das drei Verzeichnisse in den Maven-Testbuild einbindet. [Projektkonfiguration](neitzel-fx-designer.json)
+
+- `src/designer/java` enthält die Provider und Beispieldaten für die Vorschau.
+- `src/designer/resources` enthält Ressourcen für die Vorschau, darunter FXML und den Beispielkatalog `META-INF/neitzel-fx-designer/examples.properties`.
+- `src/designer/test/java` enthält die automatisierten Tests der Vorschau.
+
+Beim Öffnen einer FXML-Datei kann der installierte **Neitzel Designer** zwei lokale Einstellungsdateien im Archiver-Projektordner anlegen, falls sie fehlen.
+
+- `.neitzel-fx-designer/host.properties` verbindet den Editor mit der Projektkonfiguration, Maven und den Designer-Worker-JARs.
+- `.neitzel-fx-designer/runtimes.json` ordnet dem Namen `java25` die lokalen JDK-Pfade für Build und Vorschau zu.
+
+Git ignoriert den gesamten Ordner `.neitzel-fx-designer/`. Die Pfade zu lokal installierten Werkzeugen und JDKs gehören in diese lokalen Dateien.
+
 ## Konten, Papierkorb und Lesewerkzeuge im IntelliJ-Designer
 
 Das jeweilige Formular direkt mit **Neitzel Designer** öffnen. Unter **Form preview → Build and Refresh** ein Beispiel wählen und **Interactive preview** starten.
