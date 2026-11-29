@@ -57,8 +57,8 @@ final class FolderViewControls implements AutoCloseable {
     private final ObjectProperty<FolderLayout> displayed = new SimpleObjectProperty<>();
     /** Observable restoring used by folder view controls. */
     private final ObjectProperty<FolderLayout> restoring = new SimpleObjectProperty<>();
-    /** Observable ready used by folder view controls. */
-    private final BooleanBinding ready = view.isNotNull().and(restoring.isNull());
+    /** True once a folder view is assigned and its saved layout has finished restoring. */
+    private final BooleanBinding layoutReady = view.isNotNull().and(restoring.isNull());
     /** Listener that reloads the presentation when profile settings change. */
     private final ChangeListener<Number> settingsChanged = (observable, before, after) -> scheduleSync();
     /** Lookup key within the current collection or archive. */
@@ -100,11 +100,11 @@ final class FolderViewControls implements AutoCloseable {
         profiles.getItems().setAll(choices());
         profiles.setOnAction(event -> select());
         profiles.disableProperty().bind(Bindings.createBooleanBinding(
-                () -> !ready.get() || key.archive().isReadOnly(), ready, view));
-        var canSave = Bindings.createBooleanBinding(this::canSave, ready, profiles.getEditor().textProperty(),
+                () -> !layoutReady.get() || key.archive().isReadOnly(), layoutReady, view));
+        var canSave = Bindings.createBooleanBinding(this::canSave, layoutReady, profiles.getEditor().textProperty(),
                 profiles.valueProperty(), view, displayed);
         saveProfile = new Command(canSave, () -> edit(() -> settings.save(key, editedProfile(), displayed.get())));
-        var canClear = Bindings.createBooleanBinding(() -> ready.get() && view.get().localLayout() != null, ready, view);
+        var canClear = Bindings.createBooleanBinding(() -> layoutReady.get() && view.get().localLayout() != null, layoutReady, view);
         clearLayout = new Command(canClear, () -> edit(() -> settings.remember(key, null)));
 
         manageProfiles = new Command(view.isNotNull(), this::manageProfiles);
@@ -119,7 +119,7 @@ final class FolderViewControls implements AutoCloseable {
      *
      * @return the observable ready used by the view
      */
-    BooleanBinding readyProperty() { return ready; }
+    BooleanBinding readyProperty() { return layoutReady; }
 
     /**
      * Selects the archive and folder whose display settings are being edited.
@@ -138,7 +138,7 @@ final class FolderViewControls implements AutoCloseable {
 
     /** Applies the selected profile after the controls have finished restoring. */
     private void select() {
-        if (updatingCombo || !ready.get() || key.archive().isReadOnly()) return;
+        if (updatingCombo || !layoutReady.get() || key.archive().isReadOnly()) return;
         String choice = profiles.getValue();
         if (choice != null && (choice.isEmpty() || profileLayout(view.get(), choice) != null)) {
             edit(() -> settings.select(key, choice));
@@ -174,7 +174,7 @@ final class FolderViewControls implements AutoCloseable {
      * @return true when the current profile can be saved
      */
     private boolean canSave() {
-        if (!ready.get() || key.archive().isReadOnly()) return false;
+        if (!layoutReady.get() || key.archive().isReadOnly()) return false;
         String id = editedProfile();
         if (id.isEmpty()) return false;
         var saved = profileLayout(view.get(), id);
@@ -370,7 +370,7 @@ final class FolderViewControls implements AutoCloseable {
 
     /** Captures the current folder layout when the controls are ready. */
     private void remember() {
-        if (closed || !ready.get()) return;
+        if (closed || !layoutReady.get()) return;
         var layout = FolderLayout.capture(grid);
         if (layout.equals(displayed.get())) return;
         var baseline = profileLayout(view.get(), view.get().profile());

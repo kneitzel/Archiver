@@ -70,8 +70,8 @@ public final class DocumentDetailsForm implements HasViewModel {
         @Getter private final StringProperty tagProperty = new SimpleStringProperty("");
         /** Observable editable bound by the document details form view. */
         @Getter private final BooleanProperty editableProperty = new SimpleBooleanProperty();
-        /** Observable suggestions used by document details form. */
-        private final ReadOnlyListWrapper<String> suggestions = new ReadOnlyListWrapper<>();
+        /** Unassigned known tags offered by the autocomplete input for the selected document. */
+        private final ReadOnlyListWrapper<String> tagSuggestions = new ReadOnlyListWrapper<>();
         /** Observable known tags used by document details form. */
         private final ObjectProperty<List<String>> knownTags = new SimpleObjectProperty<>(List.of());
         /** Observable edit blocked bound by the document details form view. */
@@ -92,7 +92,7 @@ public final class DocumentDetailsForm implements HasViewModel {
         State(Model model) {
             super(model);
             entryProperty = new SimpleObjectProperty<>(model.entry());
-            suggestions.bind(Bindings.createObjectBinding(() -> {
+            tagSuggestions.bind(Bindings.createObjectBinding(() -> {
                 var assigned = entryProperty.get().tags();
                 return FXCollections.observableArrayList(knownTags.get().stream()
                         .filter(tag -> assigned.stream().noneMatch(tag::equalsIgnoreCase)).toList());
@@ -132,7 +132,7 @@ public final class DocumentDetailsForm implements HasViewModel {
          *
          * @return the observable suggestions used by the view
          */
-        public ReadOnlyListProperty<String> suggestionsProperty() { return suggestions.getReadOnlyProperty(); }
+        public ReadOnlyListProperty<String> suggestionsProperty() { return tagSuggestions.getReadOnlyProperty(); }
 
         /**
          * Refreshes the selected document, suggested labels and editing availability.

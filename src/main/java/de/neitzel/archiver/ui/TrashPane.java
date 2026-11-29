@@ -131,8 +131,8 @@ final class TrashPane extends VBox implements AutoCloseable {
         private final SimpleBooleanProperty writable = new SimpleBooleanProperty();
         /** Observable active used by trash pane. */
         private final SimpleBooleanProperty active = new SimpleBooleanProperty(true);
-        /** Observable summary used by trash pane. */
-        private final ReadOnlyStringWrapper summary = new ReadOnlyStringWrapper();
+        /** Text describing the retained trash files or folder currently shown. */
+        private final ReadOnlyStringWrapper selectionSummary = new ReadOnlyStringWrapper();
         /** Document or message entries in the current scope. */
         private final ObservableList<TrashItem> entries = FXCollections.observableArrayList();
         /** Items targeted by the command. */
@@ -172,7 +172,7 @@ final class TrashPane extends VBox implements AutoCloseable {
          * @return the observable summary used by the view
          */
         public ReadOnlyStringProperty summaryProperty() {
-            return summary.getReadOnlyProperty();
+            return selectionSummary.getReadOnlyProperty();
         }
 
         /**
@@ -186,7 +186,7 @@ final class TrashPane extends VBox implements AutoCloseable {
             deleted.setAll(snapshot.deletedEntries());
             entries.setAll(snapshot.trashItems());
             long failures = entries.stream().filter(item -> !item.error().isBlank()).count();
-            summary.set(entries.size() + " Einträge · " + deleted.size() + " Dateien"
+            selectionSummary.set(entries.size() + " Einträge · " + deleted.size() + " Dateien"
                     + (failures == 0 ? "" : " · " + failures + " fehlgeschlagene Vorgänge (erneut leeren zum Wiederholen)")
                     + (canWrite ? "" : " · Schreibgeschützt"));
         }

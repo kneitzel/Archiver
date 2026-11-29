@@ -108,8 +108,8 @@ final class FolderViewSettings {
 
     /** Configuration values used for the operation. */
     private final UserSettings settings;
-    /** Observable revision used by folder view settings. */
-    private final ReadOnlyLongWrapper revision = new ReadOnlyLongWrapper();
+    /** Change counter observed by open grids to reload their saved profiles. */
+    private final ReadOnlyLongWrapper layoutRevision = new ReadOnlyLongWrapper();
 
     /**
      * Initializes the folder view settings with the supplied settings.
@@ -126,7 +126,7 @@ final class FolderViewSettings {
      * @return the observable revision used by the view
      */
     ReadOnlyLongProperty revisionProperty() {
-        return revision.getReadOnlyProperty();
+        return layoutRevision.getReadOnlyProperty();
     }
 
     /**
@@ -304,7 +304,7 @@ final class FolderViewSettings {
 
     /** Advances the revision observed by folder-view controls. */
     private void changed() {
-        revision.set(revision.get() + 1);
+        layoutRevision.set(layoutRevision.get() + 1);
     }
 
     /**

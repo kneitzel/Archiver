@@ -239,15 +239,15 @@ public final class FolderTab implements HasViewModel, AutoCloseable {
         @Getter private final BooleanBinding viewDisabledProperty;
         /** Owner of the operation or view. */
         private final Owner owner;
-        /** Observable rows used by folder tab. */
-        private final ReadOnlyObjectWrapper<ObservableList<Row>> rows;
+        /** Backing wrapper for the list of rows exposed to the folder tab. */
+        private final ReadOnlyObjectWrapper<ObservableList<Row>> displayedRows;
 
         /**
          * Exposes observable rows for bindings in folder tab.
          *
          * @return the observable rows used by the view
          */
-        public ReadOnlyObjectProperty<ObservableList<Row>> rowsProperty() { return rows.getReadOnlyProperty(); }
+        public ReadOnlyObjectProperty<ObservableList<Row>> rowsProperty() { return displayedRows.getReadOnlyProperty(); }
         /** Command for the places action in folder tab. */
         private final Command places;
         /** Observable profile controls used by folder tab. */
@@ -306,7 +306,7 @@ public final class FolderTab implements HasViewModel, AutoCloseable {
         public State(Input input) {
             super(input);
             owner = input.owner();
-            rows = new ReadOnlyObjectWrapper<>(owner.rows());
+            displayedRows = new ReadOnlyObjectWrapper<>(owner.rows());
             viewDisabledProperty = searching.or(input.partial());
             var selection = owner.selection();
             var canOpenPlace = Bindings.createBooleanBinding(() -> {

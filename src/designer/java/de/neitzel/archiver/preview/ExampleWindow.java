@@ -27,10 +27,10 @@ public final class ExampleWindow implements ArchiveWindowModel {
     /** Invoice used by example window. */
     private static final String INVOICE = "Rechnungen / Musterrechnung.pdf";
 
-    /** Current operation or selection message shown in the view. */
-    private final StringProperty status = new SimpleStringProperty("Vorschau · Bereit");
-    /** Observable busy used by example window. */
-    private final SimpleBooleanProperty busy = new SimpleBooleanProperty();
+    /** Status feedback shown after executing a simulated window command. */
+    private final StringProperty previewStatus = new SimpleStringProperty("Vorschau · Bereit");
+    /** Simulates the busy state that disables commands in the preview. */
+    private final SimpleBooleanProperty previewBusy = new SimpleBooleanProperty();
     /** Observable opened used by example window. */
     private final SimpleBooleanProperty opened = new SimpleBooleanProperty();
     /** Whether the active archive permits persistent changes. */
@@ -107,13 +107,13 @@ public final class ExampleWindow implements ArchiveWindowModel {
      *
      * @return the observable status used by the view
      */
-    public StringProperty statusProperty() { return status; }
+    public StringProperty statusProperty() { return previewStatus; }
     /**
      * Exposes observable busy for bindings in example window.
      *
      * @return the observable busy used by the view
      */
-    public SimpleBooleanProperty busyProperty() { return busy; }
+    public SimpleBooleanProperty busyProperty() { return previewBusy; }
 
     /**
      * Provides the commands bound to this archive window.
@@ -121,7 +121,7 @@ public final class ExampleWindow implements ArchiveWindowModel {
      * @return the resulting entries keyed for lookup
      */
     public Map<String, Command> windowCommands() {
-        return ArchiveWindowCommands.create(busy, activity.isEqualTo(FIRST_SCAN).or(activity.isEqualTo(SCAN)),
+        return ArchiveWindowCommands.create(previewBusy, activity.isEqualTo(FIRST_SCAN).or(activity.isEqualTo(SCAN)),
                 opened, activity.isNotEqualTo(READING), activity.isEqualTo(FIRST_SCAN), folderSelected,
                 writable, entry.isNotNull(), entry.isEqualTo(INVOICE), this::execute);
     }
@@ -150,7 +150,7 @@ public final class ExampleWindow implements ArchiveWindowModel {
             }
             case "trash" -> {
                 if (trashSession == null) trashSession = new WindowTrash();
-                trashSession.show(folders.getScene().getWindow(), busy, writable.get());
+                trashSession.show(folders.getScene().getWindow(), previewBusy, writable.get());
                 yield "Beispielpapierkorb geöffnet";
             }
             case "refresh", "rebuild" -> {
@@ -162,7 +162,7 @@ public final class ExampleWindow implements ArchiveWindowModel {
             }
             default -> name;
         };
-        status.set("Vorschau · " + message + " · " + ++actions);
+        previewStatus.set("Vorschau · " + message + " · " + ++actions);
     }
 
     /**
@@ -189,7 +189,7 @@ public final class ExampleWindow implements ArchiveWindowModel {
         this.folders = folders;
         folders.setRoot(opened.get() ? sampleFolders() : null);
         folderSelected.bind(folders.getSelectionModel().selectedItemProperty().isNotNull());
-        busy.bind(activity.isEqualTo(FIRST_SCAN).or(activity.isEqualTo(SCAN)).or(activity.isEqualTo(WORKING)));
+        previewBusy.bind(activity.isEqualTo(FIRST_SCAN).or(activity.isEqualTo(SCAN)).or(activity.isEqualTo(WORKING)));
         folders.setCellFactory(tree -> new TreeCell<>() {
             protected void updateItem(Folder folder, boolean empty) {
                 super.updateItem(folder, empty);
@@ -223,7 +223,7 @@ public final class ExampleWindow implements ArchiveWindowModel {
     public void releaseWindowControls() {
         attachment.unsubscribe();
         folderSelected.unbind();
-        busy.unbind();
+        previewBusy.unbind();
         if (trashSession != null) trashSession.close();
         folders = null;
         if (manager != null) {

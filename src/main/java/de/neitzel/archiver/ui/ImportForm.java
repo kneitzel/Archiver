@@ -75,8 +75,8 @@ public final class ImportForm implements HasViewModel {
         @Getter private final StringProperty nameProperty = new SimpleStringProperty("");
         /** Observable tags bound by the import form view. */
         @Getter private final StringProperty tagsProperty = new SimpleStringProperty("");
-        /** Observable busy used by import form. */
-        private final ReadOnlyBooleanWrapper busy = new ReadOnlyBooleanWrapper();
+        /** Keeps placement controls disabled until the active import reports completion or failure. */
+        private final ReadOnlyBooleanWrapper importInProgress = new ReadOnlyBooleanWrapper();
         /** Observable preview used by import form. */
         private final ObjectProperty<ImportPreview> preview = new SimpleObjectProperty<>();
         /** Observable manual name used by import form. */
@@ -97,11 +97,11 @@ public final class ImportForm implements HasViewModel {
         /** Observable submit disabled bound by the import form view. */
         @Getter private final BooleanBinding submitDisabledProperty = Bindings.createBooleanBinding(() -> {
             var value = preview.get();
-            return busy.get() || value == null || !value.allowed() || value.freeName() == null
+            return importInProgress.get() || value == null || !value.allowed() || value.freeName() == null
                     || freeNameVisibleProperty.get();
-        }, busy, preview, freeNameVisibleProperty);
+        }, importInProgress, preview, freeNameVisibleProperty);
         /** Observable status bound by the import form view. */
-        @Getter private final StringBinding statusProperty = Bindings.createStringBinding(this::status, busy, preview, feedback);
+        @Getter private final StringBinding statusProperty = Bindings.createStringBinding(this::status, importInProgress, preview, feedback);
 
         /**
          * Initializes the draft view model for import form with the supplied model.
@@ -129,7 +129,7 @@ public final class ImportForm implements HasViewModel {
          * @return the observable busy used by the view
          */
         public ReadOnlyBooleanProperty busyProperty() {
-            return busy.getReadOnlyProperty();
+            return importInProgress.getReadOnlyProperty();
         }
 
         /**
@@ -143,13 +143,13 @@ public final class ImportForm implements HasViewModel {
             }
             var request = new PendingImport(preview.get().folder(), nameProperty.get(),
                     ImportDialog.splitTags(tagsProperty.get()));
-            busy.set(true);
+            importInProgress.set(true);
             return request;
         }
 
         /** Completes the active import and updates form availability. */
         void finishImport() {
-            busy.set(false);
+            importInProgress.set(false);
         }
 
         /**
@@ -205,7 +205,7 @@ public final class ImportForm implements HasViewModel {
          * @return the current draft status, including active placement work
          */
         private String status() {
-            if (busy.get()) {
+            if (importInProgress.get()) {
                 return "Datei wird abgelegt …";
             }
             var value = preview.get();
