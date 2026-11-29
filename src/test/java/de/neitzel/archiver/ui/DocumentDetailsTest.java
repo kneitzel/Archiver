@@ -41,7 +41,7 @@ class DocumentDetailsTest {
     /**
      * Runs the fixture action on the JavaFX application thread.
      *
-     * @param action operation to perform for the current selection
+     * @param action action to invoke when the command is accepted
      * @throws Exception if fixture setup, the exercised operation or cleanup fails
      */
     private static void fx(Runnable action) throws Exception {

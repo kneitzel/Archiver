@@ -23,7 +23,7 @@ final class MediaExampleServer implements AutoCloseable {
     /**
      * Creates the loopback resource server used by the receipt example.
      *
-     * @param status processing outcome shown to the caller or view
+     * @param status listener receiving the count of fixture HTTP requests
      * @return the loopback resource server used by the receipt example
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -35,7 +35,7 @@ final class MediaExampleServer implements AutoCloseable {
     /**
      * Initializes the media example server with the supplied status.
      *
-     * @param status processing outcome shown to the caller or view
+     * @param status listener receiving the count of fixture HTTP requests
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     MediaExampleServer(IntConsumer status) throws IOException {
@@ -45,7 +45,7 @@ final class MediaExampleServer implements AutoCloseable {
     /**
      * Initializes the media example server with the supplied status.
      *
-     * @param status processing outcome shown to the caller or view
+     * @param status listener receiving the count of fixture HTTP requests
      * @param path location of the file or archive entry
      * @param image image to render in the reader
      * @throws IOException if the required file cannot be accessed or its contents are invalid

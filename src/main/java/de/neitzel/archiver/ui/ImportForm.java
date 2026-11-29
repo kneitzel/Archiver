@@ -55,8 +55,8 @@ public final class ImportForm implements HasViewModel {
     /**
      * Archive, input file and destination choices for a pending import.
      *
-     * @param archive archive session or root being accessed
-     * @param source input location, object or synchronization source
+     * @param archive open document archive supplying the inventory and catalog
+     * @param source filesystem path supplying the document to process
      * @param folders folder names or records in the current scope
      * @param initial initial value used to populate the view
      */
@@ -106,7 +106,7 @@ public final class ImportForm implements HasViewModel {
         /**
          * Initializes the draft view model for import form with the supplied model.
          *
-         * @param model model presented by the current view
+         * @param model editable import or connection draft
          */
         DraftViewModel(Draft model) {
             super(model);
@@ -135,7 +135,7 @@ public final class ImportForm implements HasViewModel {
         /**
          * Captures the accepted draft and marks the form busy.
          *
-         * @return the pending import produced by this operation
+         * @return destination and tags captured from the accepted import draft
          */
         PendingImport beginImport() {
             if (submitDisabledProperty.get()) {
@@ -219,7 +219,7 @@ public final class ImportForm implements HasViewModel {
         /**
          * Detects a collision by comparing the proposed filename with its available alternative.
          *
-         * @param value value to apply or decode
+         * @param value latest validated placement suggestion
          * @return true if a different filename is needed to avoid a collision
          */
         private static boolean occupied(ImportPreview value) {
@@ -230,7 +230,7 @@ public final class ImportForm implements HasViewModel {
          * Formats an import failure for display even when it has no message.
          *
          * @param failure error to report or callback receiving a failure
-         * @return the resulting text
+         * @return error text suitable for the import status display
          */
         private static String message(Throwable failure) {
             return Objects.toString(failure.getMessage(), failure.toString());

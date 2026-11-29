@@ -21,16 +21,16 @@ final class ArchiveFiles {
     /**
      * Validated source-to-destination move with the subtree affected by the operation.
      *
-     * @param source input location, object or synchronization source
-     * @param target destination of the requested operation
+     * @param source filesystem path supplying the document to process
+     * @param target filesystem destination of the operation
      * @param contents entries or view associated with the current folder
      */
     record Relocation(Path source, Path target, Contents contents) {
         /**
          * Initializes the relocation for archive files with the supplied source.
          *
-         * @param source input location, object or synchronization source
-         * @param target destination of the requested operation
+         * @param source filesystem path supplying the document to process
+         * @param target filesystem destination of the operation
          */
         Relocation(Path source, Path target) { this(source, target, Contents.EMPTY); }
     }
@@ -77,7 +77,7 @@ final class ArchiveFiles {
     /**
      * Validates the entire selection before moving it to the requested folder.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param selected value or rows currently selected
      * @param folder folder within the current archive or mailbox scope
      * @param names ordered names or patterns considered by the operation
@@ -108,7 +108,7 @@ final class ArchiveFiles {
     /**
      * Moves the validated selection into recoverable archive trash.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param selected value or rows currently selected
      * @return refreshed inventory reflecting the completed archive operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -121,7 +121,7 @@ final class ArchiveFiles {
     /**
      * Coordinates filesystem moves with the corresponding catalog and search updates.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param sources original paths or remote sources to process
      * @param plan filesystem and catalog changes to execute
      * @param expected expected state or content used for verification
@@ -211,7 +211,7 @@ final class ArchiveFiles {
     /**
      * Resolves selected source paths and rejects invalid or overlapping selections.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param selected value or rows currently selected
      * @return ordered results
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -237,9 +237,9 @@ final class ArchiveFiles {
     /**
      * Checks source and destination constraints before mutating filesystem or catalog paths.
      *
-     * @param root root directory or model that bounds this operation
-     * @param source input location, object or synchronization source
-     * @param target destination of the requested operation
+     * @param root directory that bounds the archive or fixture filesystem operation
+     * @param source filesystem path supplying the document to process
+     * @param target filesystem destination of the operation
      * @param inherited effective value inherited from the containing folder
      * @return files and directories in the affected subtree
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -277,7 +277,7 @@ final class ArchiveFiles {
      * Updates folder inventory for the affected move.
      *
      * @param db database connection or fixture catalog
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param plan filesystem and catalog changes to execute
      * @throws SQLException if the archive catalog cannot execute the database operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -307,9 +307,9 @@ final class ArchiveFiles {
      * Rewrites the search rows affected by changed archive paths.
      *
      * @param db database connection or fixture catalog
-     * @param root root directory or model that bounds this operation
-     * @param before previous state used for comparison
-     * @param after state from which to resume processing
+     * @param root directory that bounds the archive or fixture filesystem operation
+     * @param before catalog entries indexed by path before applying the relocation
+     * @param after catalog entries indexed by path after applying the relocation
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     private static void updateSearch(Connection db, Path root, Map<String, ArchiveCatalog.Row> before,
@@ -336,7 +336,7 @@ final class ArchiveFiles {
      * Updates local paths recorded in mail bindings after relocation.
      *
      * @param db database connection or fixture catalog
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param plan filesystem and catalog changes to execute
      * @param delete action for removing the current selection
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -400,10 +400,10 @@ final class ArchiveFiles {
     /**
      * Updates a stored location after an archive document moves.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param path location of the file or archive entry
-     * @param move move
-     * @return the resulting text
+     * @param move source and target of the enclosing subtree move
+     * @return archive-relative target path after applying the subtree move
      */
     private static String relocate(Path root, String path, Relocation move) {
         return key(root, move.target().resolve(move.source().relativize(root.resolve(path))));
@@ -421,7 +421,7 @@ final class ArchiveFiles {
     /**
      * Converts a filesystem path into a portable archive-relative key.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param path location of the file or archive entry
      * @return a filesystem path into a portable archive-relative key
      */
@@ -430,7 +430,7 @@ final class ArchiveFiles {
     /**
      * Deletes the directory tree and its contents.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     static void removeTree(Path root) throws IOException {

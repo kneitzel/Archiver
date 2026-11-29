@@ -77,7 +77,7 @@ final class FolderViewControls implements AutoCloseable {
      *
      * @param grid DataGrid whose presentation or selection is accessed
      * @param settings configuration values used for the operation
-     * @param profiles profiles
+     * @param profiles named grid layouts available for assignment to a folder
      * @param failure error to report or callback receiving a failure
      */
     FolderViewControls(DataGrid<?, ?> grid, FolderViewSettings settings, ComboBox<String> profiles,
@@ -124,9 +124,9 @@ final class FolderViewControls implements AutoCloseable {
     /**
      * Selects the archive and folder whose display settings are being edited.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param folder folder within the current archive or mailbox scope
-     * @param mailRoot mail root
+     * @param mailRoot archive-relative root of the mail account containing the folder
      */
     void show(LocalArchive archive, String folder, String mailRoot) {
         var next = new FolderViewSettings.FolderKey(archive, folder, mailRoot);
@@ -224,7 +224,7 @@ final class FolderViewControls implements AutoCloseable {
     /**
      * Creates the cell used to display a folder profile choice.
      *
-     * @return the list cell produced by this operation
+     * @return cell displaying a standard or user-defined profile title
      */
     private ListCell<String> profileCell() {
         return new ListCell<>() {

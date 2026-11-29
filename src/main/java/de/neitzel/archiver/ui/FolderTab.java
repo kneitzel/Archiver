@@ -63,7 +63,7 @@ public final class FolderTab implements HasViewModel, AutoCloseable {
     /** State captured for subsequent processing. */
     private State state;
 
-    /** View used by the folder tab. */
+    /** Mode selecting a direct folder listing or a recursive file view. */
     enum View {
         /** Folders option in the view selection. */
         FOLDERS("Ordner anzeigen"),
@@ -136,13 +136,13 @@ public final class FolderTab implements HasViewModel, AutoCloseable {
         /**
          * Exposes the folder rows currently available to the view.
          *
-         * @return the observable list produced by this operation
+         * @return observable ordered rows currently exposed by the folder model
          */
         ObservableList<Row> rows();
         /**
          * Attaches the loaded FXML controls to their owning folder view.
          *
-         * @param form form
+         * @param form loaded FXML form being connected to its model
          * @param state state captured for subsequent processing
          */
         void attach(FolderTab form, State state);
@@ -157,8 +157,8 @@ public final class FolderTab implements HasViewModel, AutoCloseable {
     /**
      * Host and partial-inventory flag supplied when binding a folder tab.
      *
-     * @param owner owner of the operation or view
-     * @param partial partial
+     * @param owner host exposing the folder rows, selection and actions
+     * @param partial whether only a partial inventory is currently available
      */
     public record Input(Owner owner, ObservableBooleanValue partial) {}
 

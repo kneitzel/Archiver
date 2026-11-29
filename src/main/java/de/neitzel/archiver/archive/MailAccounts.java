@@ -44,7 +44,7 @@ public final class MailAccounts {
      *
      * @param downloaded number of messages retrieved during synchronization
      * @param confirmed count of remote objects whose local copies were verified
-     * @param unconfirmed unconfirmed
+     * @param unconfirmed count of server bindings whose presence could not be verified
      * @param deleted number or inventory of removed entries
      * @param checks verification results to include in the report
      */
@@ -54,7 +54,7 @@ public final class MailAccounts {
     /**
      * Filesystem identity captured before conditional rollback of a created path.
      *
-     * @param key lookup key within the current collection or archive
+     * @param key filesystem provider's stable file key when available
      * @param created paths created by the current operation
      */
     private record FileIdentity(Object key, java.nio.file.attribute.FileTime created) {
@@ -75,18 +75,18 @@ public final class MailAccounts {
     /**
      * Local archive folder and catalog account resolved for synchronization.
      *
-     * @param folder folder within the current archive or mailbox scope
-     * @param root root directory or model that bounds this operation
+     * @param folder local directory selected for this archive operation
+     * @param root filesystem identity captured for the archive root
      * @param catalog SQLite catalog used to resolve archive identities
-     * @param account account whose archive or server bindings are being accessed
+     * @param account filesystem identity of the registered account directory
      */
     private record Site(Path folder, FileIdentity root, FileIdentity catalog, FileIdentity account) {}
 
     /**
      * Active source, archive location and permission phase used for a mail operation.
      *
-     * @param source input location, object or synchronization source
-     * @param site site
+     * @param source configured mail synchronization source and its profile
+     * @param site account catalog and local directory to synchronize
      * @param phase permission stage reached by the account
      */
     private record Session(ArchiveDatabase.Source source, Site site, Phase phase) {}
@@ -94,7 +94,7 @@ public final class MailAccounts {
      * Created directory and its filesystem identity, retained for safe rollback.
      *
      * @param path location of the file or archive entry
-     * @param identity persistent identity used to correlate observations
+     * @param identity filesystem identity captured when the path was created
      */
     private record Created(Path path, FileIdentity identity) {
         /**
@@ -122,7 +122,7 @@ public final class MailAccounts {
     /**
      * Initializes the mail accounts with the supplied archive.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @throws IOException if the message exchange or local file access fails
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -133,7 +133,7 @@ public final class MailAccounts {
     /**
      * Initializes the mail accounts with the supplied archive.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param transport protocol implementation that performs synchronization
      * @throws IOException if the message exchange or local file access fails
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -160,7 +160,7 @@ public final class MailAccounts {
     /**
      * Looks up the source currently selected for the given account.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account registered local mail account and its archive root
      * @return synchronization source and connection profile
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -171,7 +171,7 @@ public final class MailAccounts {
     /**
      * Persists a source profile and updates permissions when the active configuration changes.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account registered local mail account and its archive root
      * @param profile server settings and synchronization scope for the account
      * @return configured
      * @throws IOException if the message exchange or local file access fails
@@ -192,7 +192,7 @@ public final class MailAccounts {
     /**
      * Determines which mail operation is currently permitted for the selected account.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account registered local mail account and its archive root
      * @return which mail operation is currently permitted for the selected account
      * @throws IOException if the message exchange or local file access fails
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -209,7 +209,7 @@ public final class MailAccounts {
     /**
      * Enables the selected mail action for the account's current configuration.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account registered local mail account and its archive root
      * @throws IOException if the message exchange or local file access fails
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -224,7 +224,7 @@ public final class MailAccounts {
     /**
      * Grants the account permission to perform the release-controlled operation.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account registered local mail account and its archive root
      * @throws IOException if the message exchange or local file access fails
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -239,7 +239,7 @@ public final class MailAccounts {
     /**
      * Revokes a previously granted permission for this configuration.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account registered local mail account and its archive root
      * @throws IOException if the message exchange or local file access fails
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -251,10 +251,10 @@ public final class MailAccounts {
     /**
      * Runs the download phase for the configured account.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account registered local mail account and its archive root
      * @param secret credential used to authenticate the connection
-     * @param progress recipient of progress updates or saved reading position
-     * @return the report produced by this operation
+     * @param progress callback receiving synchronization or scan progress
+     * @return synchronization counters and verification details
      * @throws Exception if the underlying operation cannot be completed
      */
     public Report fetch(ArchiveDatabase.Account account, String secret, Consumer<String> progress) throws Exception {
@@ -264,10 +264,10 @@ public final class MailAccounts {
     /**
      * Verifies archive copies against the configured mail source.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account registered local mail account and its archive root
      * @param secret credential used to authenticate the connection
-     * @param progress recipient of progress updates or saved reading position
-     * @return the report produced by this operation
+     * @param progress callback receiving synchronization or scan progress
+     * @return synchronization counters and verification details
      * @throws Exception if the underlying operation cannot be completed
      */
     public Report verify(ArchiveDatabase.Account account, String secret, Consumer<String> progress) throws Exception {
@@ -277,10 +277,10 @@ public final class MailAccounts {
     /**
      * Runs the release-controlled retention phase for the active account.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account registered local mail account and its archive root
      * @param secret credential used to authenticate the connection
-     * @param progress recipient of progress updates or saved reading position
-     * @return the report produced by this operation
+     * @param progress callback receiving synchronization or scan progress
+     * @return synchronization counters and verification details
      * @throws Exception if the underlying operation cannot be completed
      */
     public Report delete(ArchiveDatabase.Account account, String secret, Consumer<String> progress) throws Exception {
@@ -290,11 +290,11 @@ public final class MailAccounts {
     /**
      * Coordinates the selected mail operation with the current account and permission state.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account registered local mail account and its archive root
      * @param secret credential used to authenticate the connection
-     * @param progress recipient of progress updates or saved reading position
-     * @param mode selected synchronization or presentation mode
-     * @return the report produced by this operation
+     * @param progress callback receiving synchronization or scan progress
+     * @param mode mail operation permitted for this synchronization phase
+     * @return synchronization counters and verification details
      * @throws Exception if the underlying operation cannot be completed
      */
     private synchronized Report synchronize(ArchiveDatabase.Account account, String secret, Consumer<String> progress,
@@ -350,8 +350,8 @@ public final class MailAccounts {
      * Checks the synchronization result before advancing to the next phase.
      *
      * @param connection open connection used by the operation
-     * @param account account whose archive or server bindings are being accessed
-     * @param source input location, object or synchronization source
+     * @param account registered local mail account and its archive root
+     * @param source configured mail synchronization source and its profile
      * @return ordered results
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -388,11 +388,11 @@ public final class MailAccounts {
         /**
          * Executes a protocol-specific synchronization phase against the selected source.
          *
-         * @param index search index for the active mail archive
-         * @param source input location, object or synchronization source
+         * @param index local mail search index and account scope for this synchronization
+         * @param source configured mail synchronization source and its profile
          * @param secret credential used to authenticate the connection
-         * @param progress recipient of progress updates or saved reading position
-         * @param mode selected synchronization or presentation mode
+         * @param progress callback receiving synchronization or scan progress
+         * @param mode mail operation permitted for this synchronization phase
          * @param permission authorization check before a restricted mail operation
          * @return download, verification and deletion counters
          * @throws Exception if the underlying operation cannot be completed
@@ -440,11 +440,11 @@ public final class MailAccounts {
     /**
      * Executes the selected protocol-specific synchronization operation.
      *
-     * @param index search index for the active mail archive
-     * @param source input location, object or synchronization source
+     * @param index local mail search index and account scope for this synchronization
+     * @param source configured mail synchronization source and its profile
      * @param secret credential used to authenticate the connection
-     * @param progress recipient of progress updates or saved reading position
-     * @param mode selected synchronization or presentation mode
+     * @param progress callback receiving synchronization or scan progress
+     * @param mode mail operation permitted for this synchronization phase
      * @param permission authorization check before a restricted mail operation
      * @return download, verification and deletion counters
      * @throws Exception if the underlying operation cannot be completed
@@ -464,9 +464,9 @@ public final class MailAccounts {
     /**
      * Checks that the account has reached the minimum permission phase.
      *
-     * @param account account whose archive or server bindings are being accessed
-     * @param minimum lowest permitted phase or value
-     * @return the session produced by this operation
+     * @param account registered local mail account and its archive root
+     * @param minimum minimum account permission phase required to continue
+     * @return active source, local archive site and permission phase
      * @throws IOException if the message exchange or local file access fails
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -481,7 +481,7 @@ public final class MailAccounts {
     /**
      * Resolves the active local account location and catalog.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account registered local mail account and its archive root
      * @return account root and catalog selected for this run
      * @throws IOException if the message exchange or local file access fails
      * @throws SQLException if the archive catalog cannot execute the database operation

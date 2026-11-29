@@ -33,7 +33,7 @@ final class DocumentViews {
     /**
      * Opened PDF paired with the resolved starting reader position.
      *
-     * @param file file accessed by the operation
+     * @param file opened PDF held by the document reader
      * @param start initial offset or reader location
      */
     record Pdf(PdfFile file, Restored start) implements Content {}
@@ -78,7 +78,7 @@ final class DocumentViews {
      *
      * @param path location of the file or archive entry
      * @param content prepared document data or JavaFX content to display
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress storage used to restore and save the document's reader position
      */
     record Document(Path path, Content content, ReadingProgress progress) implements Prepared {
         /**
@@ -131,10 +131,10 @@ final class DocumentViews {
     /**
      * Resolves the active document path and prepares its format-specific reader data.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param entry archive entry to inspect or modify
      * @param place reader location associated with the match
-     * @return the prepared produced by this operation
+     * @return document data and reader factory for opening the selected entry
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -159,7 +159,7 @@ final class DocumentViews {
     /**
      * Constructs a reader for a prepared archived message.
      *
-     * @param mail mail account, message or metadata involved in the operation
+     * @param mail prepared message with its local MIME reader and preview
      * @param details view presenting document metadata and tags
      * @return a reader for a prepared archived message
      */
@@ -188,7 +188,7 @@ final class DocumentViews {
      * Opens the PDF and resolves the initial reading position.
      *
      * @param path location of the file or archive entry
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress storage used to restore and save the document's reader position
      * @param place reader location associated with the match
      * @return opened PDF and resolved reader position
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -216,7 +216,7 @@ final class DocumentViews {
      * Loads the EPUB package and resolves the initial chapter or passage.
      *
      * @param path location of the file or archive entry
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress storage used to restore and save the document's reader position
      * @param place reader location associated with the match
      * @return publication and resolved starting chapter
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -293,7 +293,7 @@ final class DocumentViews {
      * Builds reader controls for the selected document, including external opening.
      *
      * @param details view presenting document metadata and tags
-     * @param owner owner of the operation or view
+     * @param owner supplier of the active JavaFX window
      * @return controls bound to the active view
      */
     static HBox controls(DocumentDetails details, Supplier<Window> owner) {
@@ -306,7 +306,7 @@ final class DocumentViews {
      * Creates the button used to open the file in its external application.
      *
      * @param details view presenting document metadata and tags
-     * @param owner owner of the operation or view
+     * @param owner supplier of the active JavaFX window
      * @return external
      */
     private static javafx.scene.control.Button externalButton(DocumentDetails details, Supplier<Window> owner) {
@@ -335,7 +335,7 @@ final class DocumentViews {
      * Wraps document markup with a policy controlling which external resources can load.
      *
      * @param body content used to build the message, request or document
-     * @param externalImages external images
+     * @param externalImages whether HTTP or HTTPS images may be requested by the viewer
      * @return HTML content prepared for the reader
      */
     static String html(String body, boolean externalImages) {
@@ -358,9 +358,9 @@ final class DocumentViews {
     /**
      * Writes the chosen MIME attachment to the selected output location.
      *
-     * @param owner owner of the operation or view
+     * @param owner JavaFX parent window for the dialog or failure alert
      * @param details view presenting document metadata and tags
-     * @param mail mail account, message or metadata involved in the operation
+     * @param mail prepared message with its local MIME reader and preview
      * @param attachment MIME part selected for opening or export
      */
     private static void saveAttachment(Window owner, DocumentDetails details, Mail mail, MessageReader.Attachment attachment) {
@@ -376,9 +376,9 @@ final class DocumentViews {
     /**
      * Opens the selected attachment using its associated external application.
      *
-     * @param owner owner of the operation or view
+     * @param owner JavaFX parent window for the dialog or failure alert
      * @param details view presenting document metadata and tags
-     * @param mail mail account, message or metadata involved in the operation
+     * @param mail prepared message with its local MIME reader and preview
      * @param attachment MIME part selected for opening or export
      */
     private static void openAttachment(Window owner, DocumentDetails details, Mail mail, MessageReader.Attachment attachment) {
@@ -406,7 +406,7 @@ final class DocumentViews {
     /**
      * Dispatches the action for the selected message attachment.
      *
-     * @param owner owner of the operation or view
+     * @param owner JavaFX parent window for the dialog or failure alert
      * @param action operation to perform for the current selection
      */
     private static void attachmentAction(Window owner, AttachmentAction action) {
@@ -435,7 +435,7 @@ final class DocumentViews {
     /**
      * Displays the error raised by the current operation.
      *
-     * @param owner owner of the operation or view
+     * @param owner JavaFX parent window for the dialog or failure alert
      * @param failure error to report or callback receiving a failure
      */
     private static void showError(Window owner, Exception failure) {

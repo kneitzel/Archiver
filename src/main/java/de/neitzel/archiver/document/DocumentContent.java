@@ -43,7 +43,7 @@ public final class DocumentContent {
      * @param block position within the indexed unit of the document
      * @param label human-readable label presented in the interface
      * @param text text to parse, index or display
-     * @param anchor saved location within a document
+     * @param anchor text fingerprint used to recognize the passage or page
      */
     public record Fragment(int unit, int block, String label, String text, String anchor) {}
 
@@ -91,7 +91,7 @@ public final class DocumentContent {
          * Records why the reader could not provide searchable text.
          *
          * @param status processing outcome shown to the caller or view
-         * @return the indexed produced by this operation
+         * @return indexing outcome that retains the reason content could not be read
          */
         public static Indexed unavailable(String status) {
             return new Indexed("", List.of(), status);
@@ -103,7 +103,7 @@ public final class DocumentContent {
      *
      * @param file file accessed by the operation
      * @param extension filename extension used for format and policy checks
-     * @return the indexed produced by this operation
+     * @return extracted text, indexed passages and format-specific status
      */
     public static Indexed read(Path file, String extension) {
         try {
@@ -255,7 +255,7 @@ public final class DocumentContent {
     /**
      * Removes active or non-text markup before extracting searchable content.
      *
-     * @param source input location, object or synchronization source
+     * @param source parsed markup to sanitize for extraction
      * @return parsed document available for subsequent extraction
      */
     static Document clean(Document source) {
@@ -278,7 +278,7 @@ public final class DocumentContent {
      * Combines extracted passages in reader order, separated by line breaks.
      *
      * @param fragments indexed passages in document order
-     * @return the resulting text
+     * @return passage texts joined in document order
      */
     static String join(List<Fragment> fragments) {
         return String.join("\n", fragments.stream().map(Fragment::text).toList());

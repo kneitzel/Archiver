@@ -62,15 +62,15 @@ final class FolderViewSettings {
     /**
      * Folder identity scoped by archive and mail root when resolving inherited layouts.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param path location of the file or archive entry
-     * @param mailRoot mail root
+     * @param mailRoot archive-relative root of the mail account containing the folder
      */
     record FolderKey(LocalArchive archive, String path, String mailRoot) {
         /**
          * Initializes the folder key for folder view settings with the supplied archive.
          *
-         * @param archive archive session or root being accessed
+         * @param archive open document archive supplying the inventory and catalog
          * @param path location of the file or archive entry
          */
         FolderKey(LocalArchive archive, String path) {
@@ -91,7 +91,7 @@ final class FolderViewSettings {
     /**
      * Effective profiles, current assignment and local grid-layout override.
      *
-     * @param profiles profiles
+     * @param profiles named grid layouts available for assignment to a folder
      * @param profile identifier of the folder presentation profile
      * @param localLayout layout saved specifically for this folder
      */
@@ -132,7 +132,7 @@ final class FolderViewSettings {
     /**
      * Initializes archive-local display profiles, migrating older values when appropriate.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     void initialize(LocalArchive archive) throws IOException {
@@ -151,7 +151,7 @@ final class FolderViewSettings {
     /**
      * Resolves the effective presentation settings and overrides for a folder.
      *
-     * @param key lookup key within the current collection or archive
+     * @param key archive and folder path whose presentation is selected
      * @return prepared JavaFX content and its cleanup action
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -183,7 +183,7 @@ final class FolderViewSettings {
     /**
      * Changes the folder's assigned profile.
      *
-     * @param key lookup key within the current collection or archive
+     * @param key archive and folder path whose presentation is selected
      * @param profile identifier of the folder presentation profile
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -199,7 +199,7 @@ final class FolderViewSettings {
     /**
      * Stores the current folder layout and notifies observers.
      *
-     * @param key lookup key within the current collection or archive
+     * @param key archive and folder path whose presentation is selected
      * @param layout grid presentation to capture or restore
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -211,7 +211,7 @@ final class FolderViewSettings {
     /**
      * Persists a named grid profile and its assignment.
      *
-     * @param key lookup key within the current collection or archive
+     * @param key archive and folder path whose presentation is selected
      * @param profile identifier of the folder presentation profile
      * @param layout grid presentation to capture or restore
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -233,7 +233,7 @@ final class FolderViewSettings {
     /**
      * Removes a named profile and updates its stored assignments.
      *
-     * @param key lookup key within the current collection or archive
+     * @param key archive and folder path whose presentation is selected
      * @param profile identifier of the folder presentation profile
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -251,7 +251,7 @@ final class FolderViewSettings {
     /**
      * Applies the requested changes to the stored presentation profiles.
      *
-     * @param key lookup key within the current collection or archive
+     * @param key archive and folder path whose presentation is selected
      * @param edit change to apply to the document or settings
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -281,7 +281,7 @@ final class FolderViewSettings {
     /**
      * Stores the current layout for this folder or named profile.
      *
-     * @param key lookup key within the current collection or archive
+     * @param key archive and folder path whose presentation is selected
      * @param layout grid presentation to capture or restore
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -310,7 +310,7 @@ final class FolderViewSettings {
     /**
      * Reads presentation profiles from the earlier settings format.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param local locally captured state or configuration
      * @return persisted connection or display configuration
      */
@@ -337,7 +337,7 @@ final class FolderViewSettings {
      * Resolves the per-folder presentation settings for the archive.
      *
      * @param configuration persisted connection or display configuration
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @return the per-folder presentation settings for the archive
      */
     private static JsonObject localFolders(JsonObject configuration, LocalArchive archive) {

@@ -20,7 +20,7 @@ import javafx.scene.layout.BorderPane;
 
 /** Displays a PDF page and translates scroll and zoom changes into reader anchors. */
 final class PdfPane extends BorderPane {
-    /** PDF retained by PDF pane. */
+    /** PDF file opened for rendering and extracting reading anchors. */
     private final PdfFile pdf;
     /** Captures reader anchors as the visible position changes. */
     private final ReadingTracker tracker;
@@ -53,17 +53,17 @@ final class PdfPane extends BorderPane {
      * Rendered page image paired with its text anchor.
      *
      * @param image image to render in the reader
-     * @param anchor saved location within a document
+     * @param anchor text fingerprint used to recognize the passage or page
      */
     private record Rendered(BufferedImage image, String anchor) {}
 
     /**
      * Initializes the PDF pane with the supplied PDF.
      *
-     * @param pdf PDF
+     * @param pdf opened PDF from which the page is rendered
      * @param start initial offset or reader location
-     * @param tracker tracker
-     * @param status processing outcome shown to the caller or view
+     * @param tracker recipient of changes to the reader's visible position
+     * @param status label receiving reader status and persistence errors
      */
     PdfPane(PdfFile pdf, Anchor start, ReadingTracker tracker, Label status) {
         this.pdf = pdf;
@@ -106,7 +106,7 @@ final class PdfPane extends BorderPane {
     /**
      * Navigates to the requested PDF page if the reader remains open.
      *
-     * @param target destination of the requested operation
+     * @param target requested position within the gallery or reader
      */
     private void go(int target) {
         if (!closed.get() && target != page.get() && target >= 0 && target < pdf.pages() && !rendering.get()) {
@@ -117,10 +117,10 @@ final class PdfPane extends BorderPane {
     /**
      * Renders a page on a background task and publishes the resulting image.
      *
-     * @param target destination of the requested operation
-     * @param requestedX requested x
-     * @param requestedY requested y
-     * @param userNavigated user navigated
+     * @param target requested position within the gallery or reader
+     * @param requestedX horizontal image-relative position to restore
+     * @param requestedY vertical image-relative position to restore
+     * @param userNavigated whether the page change was initiated by the user
      */
     private void load(int target, double requestedX, double requestedY, boolean userNavigated) {
         rendering.set(true);

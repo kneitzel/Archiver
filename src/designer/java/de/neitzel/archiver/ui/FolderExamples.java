@@ -114,7 +114,7 @@ public final class FolderExamples implements PreviewProvider<FolderTab.Input, Ap
         /**
          * Binds the preview selection to the folder form's grid.
          *
-         * @param form form
+         * @param form loaded FXML form being connected to its model
          * @param state state captured for subsequent processing
          */
         public void attach(FolderTab form, FolderTab.State state) {

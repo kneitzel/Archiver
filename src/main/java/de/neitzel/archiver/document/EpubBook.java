@@ -104,7 +104,7 @@ public record EpubBook(String text, List<Chapter> chapters, String status, Docum
      * Loads the EPUB package, metadata and chapter contents from its ZIP container.
      *
      * @param path location of the file or archive entry
-     * @param withImages with images
+     * @param withImages whether chapter markup should include embedded image resources
      * @return publication metadata and chapters in reading order
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -118,7 +118,7 @@ public record EpubBook(String text, List<Chapter> chapters, String status, Docum
      * Loads the EPUB package, metadata and chapter contents from its ZIP container.
      *
      * @param zip opened EPUB or fixture ZIP container
-     * @param withImages with images
+     * @param withImages whether chapter markup should include embedded image resources
      * @return publication metadata and chapters in reading order
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -205,7 +205,7 @@ public record EpubBook(String text, List<Chapter> chapters, String status, Docum
      * Locates and reads the EPUB package document identified by its container.
      *
      * @param zip opened EPUB or fixture ZIP container
-     * @return the package document produced by this operation
+     * @return package entry, parsed XML and its bibliographic metadata
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     private static PackageDocument packageDocument(ZipFile zip) throws IOException {
@@ -229,7 +229,7 @@ public record EpubBook(String text, List<Chapter> chapters, String status, Docum
      *
      * @param section section of the document being read
      * @param name name used to register, select or present the item
-     * @param firstOnly first only
+     * @param firstOnly whether traversal can stop after the first matching element
      * @return the requested EPUB metadata value
      */
     private static String metadataText(Element section, String name, boolean firstOnly) {
@@ -342,7 +342,7 @@ public record EpubBook(String text, List<Chapter> chapters, String status, Docum
     /**
      * Resolves a chapter-relative resource reference within the EPUB container.
      *
-     * @param relativeTo relative to
+     * @param relativeTo package path used as the base for resolving a relative EPUB resource
      * @param path location of the file or archive entry
      * @return a chapter-relative resource reference within the EPUB container
      * @throws IOException if the required file cannot be accessed or its contents are invalid

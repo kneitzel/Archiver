@@ -81,7 +81,7 @@ public final class ReadingProgress {
     /**
      * Initializes the reading progress with the supplied archive.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param entry archive entry to inspect or modify
      * @param profile connection or presentation profile selected by the caller
      */
@@ -157,7 +157,7 @@ public final class ReadingProgress {
     /**
      * Updates a stored location after an archive document moves.
      *
-     * @param from starting location or source address
+     * @param from earlier anchor to relocate in the current document
      * @param places document locations for search matches
      * @return coordinates and content fingerprint of the resolved location
      */
@@ -209,8 +209,8 @@ public final class ReadingProgress {
     /**
      * Derives the user-profile key for a reader position under its path or identity.
      *
-     * @param byIdentity by identity
-     * @return resolved filesystem location
+     * @param byIdentity whether to key the position by document identity instead of path
+     * @return per-user storage path for the given document identity or archive path
      */
     private Path key(boolean byIdentity) {
         String section = byIdentity ? "id:" + entry.id() : "path:" + entry.path();
@@ -253,7 +253,7 @@ public final class ReadingProgress {
      * Serializes the saved reader anchor for persistence.
      *
      * @param saved previously saved state or number of archived messages
-     * @return the resulting text
+     * @return serialized reader state suitable for persistent storage
      */
     static String encode(Saved saved) {
         return JSON.toJson(saved);

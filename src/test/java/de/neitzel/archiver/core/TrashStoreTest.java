@@ -281,7 +281,7 @@ class TrashStoreTest {
      * @param db database connection or fixture catalog
      * @param item entry targeted by the operation
      * @param action operation to perform for the current selection
-     * @param source input location, object or synchronization source
+     * @param source serialized source identifier or input text
      * @param target destination of the requested operation
      * @throws Exception if fixture setup, the exercised operation or cleanup fails
      */
@@ -299,7 +299,7 @@ class TrashStoreTest {
     /**
      * Counts pending operations in the fixture's trash journal.
      *
-     * @return the resulting count or position
+     * @return number of journal entries awaiting completion
      * @throws Exception if fixture setup, the exercised operation or cleanup fails
      */
     private int operations() throws Exception {
@@ -308,7 +308,7 @@ class TrashStoreTest {
     /**
      * Prepares the db used to exercise trash store fixture.
      *
-     * @return the open SQLite connection
+     * @return connection to the temporary archive catalog owned by the test
      * @throws Exception if fixture setup, the exercised operation or cleanup fails
      */
     private Connection db() throws Exception { return ArchiveCatalog.open(root.resolve(LocalArchive.DATABASE_NAME), false); }

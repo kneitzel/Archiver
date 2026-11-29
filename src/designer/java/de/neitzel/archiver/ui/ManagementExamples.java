@@ -22,7 +22,7 @@ public final class ManagementExamples {
     /** Restricts construction to the static operations on this type. */
     private ManagementExamples() {}
 
-    /** Accounts used by the management preview. */
+    /** Provides editable account-management examples without connecting to a mail server. */
     public static final class Accounts implements PreviewProvider<MailAccountModel, ApplicationContext> {
         /**
          * Identifies the model type supplied to the designer for this example.
@@ -56,9 +56,9 @@ public final class ManagementExamples {
     private static final class AccountsModel extends MailAccountModel {
         /** Locally captured state or configuration. */
         final Account local = new Account(1, "Privat", Path.of("Post/Privat"));
-        /** Office retained by management preview. */
+        /** Sample account with a configured remote synchronization source. */
         final Account office = new Account(2, "Büro", Path.of("Post/Büro"));
-        /** IMAP retained by management preview. */
+        /** Example synchronization source selected for the office mail account. */
         final Source imap = new Source("office", new Profile("IMAP", "mail.example.invalid", "buero", "",
                 993, "TLS", List.of("INBOX"), 30));
         /** Current synchronization permission stage of the sample office account. */
@@ -83,7 +83,7 @@ public final class ManagementExamples {
         }
     }
 
-    /** Trash used by the management preview. */
+    /** Provides retained sample entries for the archive trash preview. */
     public static final class Trash implements PreviewProvider<TrashPane.Session, ApplicationContext> {
         /**
          * Identifies the model type supplied to the designer for this example.
@@ -134,7 +134,7 @@ public final class ManagementExamples {
         /**
          * Shows or activates the example trash management window.
          *
-         * @param owner owner of the operation or view
+         * @param owner JavaFX parent window for the dialog or failure alert
          * @param busy observable flag blocking conflicting actions while work is running
          * @param writable whether the current archive can persist changes
          */
@@ -173,7 +173,7 @@ public final class ManagementExamples {
         final List<Entry> files = new ArrayList<>();
         /** Control used to display or edit action in management preview. */
         final Label action = new Label();
-        /** Update retained by management preview. */
+        /** Callback receiving a refreshed snapshot of the simulated trash. */
         Consumer<Snapshot> update;
         /** When used by management preview. */
         static final Instant WHEN = Instant.parse("2026-11-25T09:00:00Z");
@@ -187,7 +187,7 @@ public final class ManagementExamples {
          * Adds a trash entry and its retained file descriptions to the preview.
          *
          * @param original original filename or entry before transformation
-         * @param folder folder within the current archive or mailbox scope
+         * @param folder whether the simulated trash item represents a directory
          * @param names ordered names or patterns considered by the operation
          */
         void add(String original, boolean folder, String... names) {

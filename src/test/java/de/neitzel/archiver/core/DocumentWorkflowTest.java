@@ -248,7 +248,7 @@ class DocumentWorkflowTest {
     /**
      * Refreshes the archive and locates the entry with the requested test path.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param path location of the file or archive entry
      * @return entry carrying its resolved identity and current metadata
      * @throws Exception if fixture setup, the exercised operation or cleanup fails

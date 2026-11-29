@@ -47,7 +47,7 @@ public final class LocalArchive implements AutoCloseable {
     @Getter private final boolean readOnly;
     /** SQLite catalog or index backing the operation. */
     private final Path database;
-    /** Filesystem location of reading profile for local archive. */
+    /** Directory holding user-specific document positions. */
     private final Path readingProfile;
     /** Lookup of last read only entries maintained by local archive. */
     private Map<String, ArchiveCatalog.Row> lastReadOnlyEntries;
@@ -67,7 +67,7 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Directly observed files and subdirectories of one archive folder.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder archive folder record selected for browsing
      * @param directories child directories included in the inventory
      * @param files files affected by the current selection or scan
      */
@@ -120,9 +120,9 @@ public final class LocalArchive implements AutoCloseable {
         }
 
         /**
-         * Builds the transient entry used before the full archive inventory is ready.
+         * Checks whether the entry still has a transient preview identity.
          *
-         * @return whether the operation applies in the current state
+         * @return true when this entry carries a temporary preview identifier
          */
         public boolean provisional() { return id.startsWith("preview:"); }
 
@@ -195,11 +195,11 @@ public final class LocalArchive implements AutoCloseable {
      *
      * @param folders folder names or records in the current scope
      * @param entries document or message entries in the current scope
-     * @param newViolations new violations
+     * @param newViolations observations newly rejected by the active folder rules
      * @param pending operation or identity awaiting completion
      * @param serverBoundPaths paths protected by an active server association
      * @param deletedEntries catalog entries currently held in the trash
-     * @param trashItems trash items
+     * @param trashItems recoverable items retained in the archive trash
      * @param mailAccountRoots archive folders assigned to mail accounts
      */
     public record Snapshot(List<Folder> folders, List<Entry> entries, long newViolations,
@@ -210,11 +210,11 @@ public final class LocalArchive implements AutoCloseable {
          *
          * @param folders folder names or records in the current scope
          * @param entries document or message entries in the current scope
-         * @param newViolations new violations
+         * @param newViolations observations newly rejected by the active folder rules
          * @param pending operation or identity awaiting completion
          * @param serverBoundPaths paths protected by an active server association
          * @param deletedEntries catalog entries currently held in the trash
-         * @param trashItems trash items
+         * @param trashItems recoverable items retained in the archive trash
          * @param mailAccountRoots archive folders assigned to mail accounts
          */
         public Snapshot {
@@ -228,11 +228,11 @@ public final class LocalArchive implements AutoCloseable {
          *
          * @param folders folder names or records in the current scope
          * @param entries document or message entries in the current scope
-         * @param newViolations new violations
+         * @param newViolations observations newly rejected by the active folder rules
          * @param pending operation or identity awaiting completion
          * @param serverBoundPaths paths protected by an active server association
          * @param deletedEntries catalog entries currently held in the trash
-         * @param trashItems trash items
+         * @param trashItems recoverable items retained in the archive trash
          */
         public Snapshot(List<Folder> folders, List<Entry> entries, long newViolations, List<Pending> pending,
                         Set<String> serverBoundPaths, List<Entry> deletedEntries, List<TrashItem> trashItems) {
@@ -243,7 +243,7 @@ public final class LocalArchive implements AutoCloseable {
          *
          * @param folders folder names or records in the current scope
          * @param entries document or message entries in the current scope
-         * @param newViolations new violations
+         * @param newViolations observations newly rejected by the active folder rules
          * @param pending operation or identity awaiting completion
          * @param serverBoundPaths paths protected by an active server association
          */
@@ -255,7 +255,7 @@ public final class LocalArchive implements AutoCloseable {
          *
          * @param folders folder names or records in the current scope
          * @param entries document or message entries in the current scope
-         * @param newViolations new violations
+         * @param newViolations observations newly rejected by the active folder rules
          * @param pending operation or identity awaiting completion
          */
         public Snapshot(List<Folder> folders, List<Entry> entries, long newViolations, List<Pending> pending) {
@@ -276,7 +276,7 @@ public final class LocalArchive implements AutoCloseable {
      * Counts of files and directories affected by a proposed folder-policy change.
      *
      * @param files files affected by the current selection or scan
-     * @param folders folder names or records in the current scope
+     * @param folders number of directories affected by the scan or policy change
      */
     public record RuleImpact(long files, int folders) {}
 
@@ -326,7 +326,7 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Initializes the local archive with the supplied root.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param readOnly whether archive writes are disallowed
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -337,9 +337,9 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Starts a browsing session. The following refresh performs catalog recovery.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param readOnly whether archive writes are disallowed
-     * @return the local archive produced by this operation
+     * @return open directory archive with its requested access mode
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     public static LocalArchive openForBrowsing(Path root, boolean readOnly) throws IOException {
@@ -358,9 +358,9 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Initializes the local archive with the supplied root.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param readOnly whether archive writes are disallowed
-     * @param readingProfile reading profile
+     * @param readingProfile per-user directory for archive reader positions
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     LocalArchive(Path root, boolean readOnly, Path readingProfile) throws IOException {
@@ -370,9 +370,9 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Initializes the local archive with the supplied root.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param readOnly whether archive writes are disallowed
-     * @param readingProfile reading profile
+     * @param readingProfile per-user directory for archive reader positions
      * @param recover whether to resume incomplete journaled work
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -421,7 +421,7 @@ public final class LocalArchive implements AutoCloseable {
      * Scans current files and reconciles their identities, metadata and search data.
      *
      * @param rebuild whether to reconstruct derived data even for unchanged files
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress callback receiving synchronization or scan progress
      * @return refreshed inventory reflecting the completed archive operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -434,7 +434,7 @@ public final class LocalArchive implements AutoCloseable {
      * Scans current files and reconciles their identities, metadata and search data.
      *
      * @param rebuild whether to reconstruct derived data even for unchanged files
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress callback receiving synchronization or scan progress
      * @param checkpoint last synchronized server state
      * @return refreshed inventory reflecting the completed archive operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -455,9 +455,9 @@ public final class LocalArchive implements AutoCloseable {
      * Matches a completed filesystem scan with the catalog and refreshes the snapshot.
      *
      * @param rebuild whether to reconstruct derived data even for unchanged files
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress callback receiving synchronization or scan progress
      * @param inventory observed archive or remote object collection
-     * @param observed observed
+     * @param observed file or folder observations from the current inventory
      * @return current catalog and folder observations
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -558,7 +558,7 @@ public final class LocalArchive implements AutoCloseable {
      * Determines whether an observed file belongs in the visible archive inventory.
      *
      * @param name name used to register, select or present the item
-     * @param atRoot at root
+     * @param atRoot whether the file is an immediate child of the archive root
      * @return true when the entry belongs in the visible inventory
      */
     private static boolean visibleFile(String name, boolean atRoot) {
@@ -626,7 +626,7 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Adds a parent directory implied by a stored archive path.
      *
-     * @param folders folder names or records in the current scope
+     * @param folders folder records indexed by their archive-relative path
      * @param path location of the file or archive entry
      */
     private void addInferredFolder(Map<String, Folder> folders, String path) {
@@ -663,7 +663,7 @@ public final class LocalArchive implements AutoCloseable {
      * Queries the document index for passages matching the supplied text.
      *
      * @param query search expression or prepared query
-     * @param includeDeleted include deleted
+     * @param includeDeleted whether the search includes recoverable deleted documents
      * @return the resulting entries keyed for lookup
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -695,7 +695,7 @@ public final class LocalArchive implements AutoCloseable {
      * Opens the reader position store for the active archive and profile.
      *
      * @param entry archive entry to inspect or modify
-     * @return the reading progress produced by this operation
+     * @return position store scoped to this archive, entry and user profile
      */
     public ReadingProgress readingProgress(Entry entry) {
         return new ReadingProgress(this, entry, readingProfile);
@@ -705,7 +705,7 @@ public final class LocalArchive implements AutoCloseable {
      * Combines per-user reading positions with those stored in the writable catalog.
      *
      * @param inventory observed archive or remote object collection
-     * @param observed observed
+     * @param observed file or folder observations from the current inventory
      * @param result completed operation or search result to process
      */
     private void mergeLocalReadingPositions(Inventory inventory, List<DocumentIdentity.Observation> observed,
@@ -891,8 +891,8 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Reads import name and destination patterns for this archive.
      *
-     * @param folder folder within the current archive or mailbox scope
-     * @return the resulting text
+     * @param folder archive folder record selected for browsing
+     * @return editable representation of the active archive naming rules
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     public synchronized String namingRules(Folder folder) throws IOException {
@@ -902,8 +902,8 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Validates and writes the archive's import naming rules.
      *
-     * @param folder folder within the current archive or mailbox scope
-     * @param previous previously recorded state or navigation action
+     * @param folder archive folder record selected for browsing
+     * @param previous prior saved naming-rule text used for conflict detection
      * @param text text to parse, index or display
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -919,11 +919,11 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Computes the proposed destination, available name and rule feedback before copying.
      *
-     * @param source input location, object or synchronization source
-     * @param selectedFolder selected folder
-     * @param followFolderRule follow folder rule
+     * @param source filesystem path supplying the document to process
+     * @param selectedFolder archive-relative destination currently selected by the user
+     * @param followFolderRule whether to apply the destination from the matching filename rule
      * @param manualName filename explicitly entered in the placement draft
-     * @return the import preview produced by this operation
+     * @return suggested location, available filename and validation feedback
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     public synchronized ImportPreview previewImport(Path source, String selectedFolder,
@@ -976,7 +976,7 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Copies the selected source into the archive and assigns its initial tags.
      *
-     * @param source input location, object or synchronization source
+     * @param source filesystem path supplying the document to process
      * @param folder folder within the current archive or mailbox scope
      * @param name name used to register, select or present the item
      * @param tags labels associated with the document
@@ -1117,11 +1117,11 @@ public final class LocalArchive implements AutoCloseable {
     }
 
     /**
-     * Selects an available restoration name without overwriting a live file.
+     * Finds an unused filename for restoring the item into the selected archive folder.
      *
      * @param item entry targeted by the operation
      * @param folder folder within the current archive or mailbox scope
-     * @return the resulting text
+     * @return unused restore filename within the selected folder
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     public synchronized String availableRestoreName(TrashItem item, String folder) throws IOException {
@@ -1230,8 +1230,8 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Transfers retained document metadata to the selected current observation.
      *
-     * @param from starting location or source address
-     * @param to to
+     * @param from former document identity whose retained metadata will be assigned
+     * @param to active document entry considered for the assignment
      * @param tags labels associated with the document
      * @param position reader location or index within the current sequence
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -1356,7 +1356,7 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Reports that the selected entry no longer matches the current inventory.
      *
-     * @return the io exception produced by this operation
+     * @return exception explaining that the selected entry is stale
      */
     private static IOException staleEntry() {
         return new IOException("Der Archiveintrag hat sich geändert. Bitte das Archiv neu einlesen.");
@@ -1391,7 +1391,7 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Rejects the destination if the proposed path is already occupied.
      *
-     * @param target destination of the requested operation
+     * @param target filesystem destination of the operation
      * @throws FileAlreadyExistsException if file already exists prevents the operation from completing
      */
     private static void checkFree(Path target) throws FileAlreadyExistsException {
@@ -1403,8 +1403,8 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Publishes the prepared file at the validated destination.
      *
-     * @param source input location, object or synchronization source
-     * @param target destination of the requested operation
+     * @param source filesystem path supplying the document to process
+     * @param target filesystem destination of the operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     private static void publish(Path source, Path target) throws IOException {
@@ -1420,7 +1420,7 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Rolls back a newly published file after a failed catalog mutation.
      *
-     * @param target destination of the requested operation
+     * @param target filesystem destination of the operation
      * @param digest content fingerprint used to match document versions
      * @param error diagnostic retained for presentation or retry
      */
@@ -1449,7 +1449,7 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Counts the files and folders affected by proposed rule changes.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder archive folder record selected for browsing
      * @param replacement value that should take the place of the prior entry
      * @return file and folder counts affected by the proposed change
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -1477,7 +1477,7 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Persists the selected folder rules and updates affected inventory data.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder archive folder record selected for browsing
      * @param replacement value that should take the place of the prior entry
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -1505,7 +1505,7 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Walks the local archive and collects folder and file observations.
      *
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress callback receiving synchronization or scan progress
      * @param checkpoint last synchronized server state
      * @return entries observed in the requested scope
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -1554,8 +1554,8 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Reports progress while enumerating archive folders and entries.
      *
-     * @param progress recipient of progress updates or saved reading position
-     * @param folders folder names or records in the current scope
+     * @param progress callback receiving synchronization or scan progress
+     * @param folders callback receiving the folders discovered by the scan
      * @param entries document or message entries in the current scope
      */
     private static void reportInventory(Consumer<String> progress, List<Folder> folders, List<Observed> entries) {
@@ -1576,9 +1576,9 @@ public final class LocalArchive implements AutoCloseable {
      * Collects identity observations from the current file inventory.
      *
      * @param inventory observed archive or remote object collection
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress callback receiving synchronization or scan progress
      * @param checkpoint last synchronized server state
-     * @return observations
+     * @return current filesystem paths, digests and policy results
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     private List<DocumentIdentity.Observation> observations(Inventory inventory, Consumer<String> progress, Runnable checkpoint)
@@ -1620,9 +1620,9 @@ public final class LocalArchive implements AutoCloseable {
      *
      * @param connection open connection used by the operation
      * @param inventory observed archive or remote object collection
-     * @param observed observed
+     * @param observed file or folder observations from the current inventory
      * @param result completed operation or search result to process
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress progress updates retained for the current mail operation
      * @return refreshed inventory reflecting the completed archive operation
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -1656,7 +1656,7 @@ public final class LocalArchive implements AutoCloseable {
      * Builds the archive snapshot consumed by folder, search and trash views.
      *
      * @param inventory observed archive or remote object collection
-     * @param observed observed
+     * @param observed file or folder observations from the current inventory
      * @param result completed operation or search result to process
      * @return refreshed inventory reflecting the completed archive operation
      */
@@ -1709,7 +1709,7 @@ public final class LocalArchive implements AutoCloseable {
      * Resolves the effective rules inherited from the containing folder.
      *
      * @param rules configured placement or matching rules
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder archive folder record selected for browsing
      * @return the effective rules inherited from the containing folder
      */
     private static FolderRules.Effective parentRules(Map<String, FolderRules.Effective> rules, Folder folder) {
@@ -1720,7 +1720,7 @@ public final class LocalArchive implements AutoCloseable {
      * Checks that the selected folder still exists in this archive.
      *
      * @param inventory observed archive or remote object collection
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder archive folder record selected for browsing
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     private static void requireCurrentFolder(Inventory inventory, Folder folder) throws IOException {
@@ -1731,9 +1731,9 @@ public final class LocalArchive implements AutoCloseable {
     }
 
     /**
-     * Calculates the effective policy resulting from a proposed folder edit.
+     * Creates the error returned when folder rules have changed since the last read.
      *
-     * @return the io exception produced by this operation
+     * @return exception explaining that the folder rules have changed
      */
     private static IOException changedRules() {
         return new IOException("Die Ordnerregeln wurden inzwischen geändert. Bitte das Archiv neu einlesen.");

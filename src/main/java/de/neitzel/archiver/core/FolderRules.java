@@ -21,11 +21,11 @@ import java.util.TreeSet;
 /**
  * Loads folder-local policy and resolves effective allowed file types, mail placement and visibility rules.
  *
- * @param mail mail account, message or metadata involved in the operation
+ * @param mail whether this folder is designated for email storage
  * @param description human-readable folder or entry description
  * @param base inherited starting policy
- * @param add whether to add the tag instead of removing it
- * @param remove callback or selection for removing the item
+ * @param add extensions enabled in addition to the inherited file types
+ * @param remove extensions excluded from the inherited file types
  * @param hiddenFiles visibility expression for folder entries
  */
 public record FolderRules(boolean mail, String description, Base base, Set<String> add,
@@ -68,11 +68,11 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
     /**
      * Initializes the folder rules with the supplied mail.
      *
-     * @param mail mail account, message or metadata involved in the operation
+     * @param mail whether this folder is designated for email storage
      * @param description human-readable folder or entry description
      * @param base inherited starting policy
-     * @param add whether to add the tag instead of removing it
-     * @param remove callback or selection for removing the item
+     * @param add extensions enabled in addition to the inherited file types
+     * @param remove extensions excluded from the inherited file types
      */
     public FolderRules(boolean mail, String description, Base base, Set<String> add, Set<String> remove) {
         this(mail, description, base, add, remove, "");
@@ -81,7 +81,7 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
     /**
      * Reads this folder's local policy from its metadata file.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder local directory selected for this archive operation
      * @return this folder's local policy from its metadata file
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -104,7 +104,7 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
     /**
      * Updates the managed rule properties while retaining unrelated folder metadata.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder local directory selected for this archive operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     void write(Path folder) throws IOException {
@@ -123,7 +123,7 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
     /**
      * Serializes folder-local rules to the archive configuration.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder local directory selected for this archive operation
      * @param data serialized values or bytes to decode
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -185,7 +185,7 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
      *
      * @param all whether all entries in the scope participate
      * @param exceptions file extensions that override the default policy
-     * @param mail mail account, message or metadata involved in the operation
+     * @param mail whether this folder is designated for email storage
      */
     record Effective(boolean all, Set<String> exceptions, boolean mail) {
         /** Root option in the effective selection. */

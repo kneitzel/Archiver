@@ -76,8 +76,8 @@ public abstract class MailAccountModel {
      * Updates the model with the active source and its current permission phase.
      *
      * @param selected value or rows currently selected
-     * @param connectionSource connection source
-     * @param currentPhase current phase
+     * @param connectionSource configured remote source for this account
+     * @param currentPhase synchronization permission level of the active account
      * @param message message being processed or text displayed to the user
      */
     void describe(Account selected, Source connectionSource, Phase currentPhase, String message) {

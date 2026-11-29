@@ -36,11 +36,11 @@ final class ImportDialog extends Dialog<Boolean> {
     /**
      * Initializes the import dialog with the supplied owner.
      *
-     * @param owner owner of the operation or view
-     * @param archive archive session or root being accessed
-     * @param source input location, object or synchronization source
+     * @param owner JavaFX parent window for the dialog or failure alert
+     * @param archive open document archive supplying the inventory and catalog
+     * @param source filesystem path supplying the document to process
      * @param singleFile source exported by SingleFile
-     * @param availableFolders available folders
+     * @param availableFolders archive folders eligible as import destinations
      * @param initial initial value used to populate the view
      */
     ImportDialog(Window owner, LocalArchive archive, Path source, boolean singleFile,
@@ -52,11 +52,11 @@ final class ImportDialog extends Dialog<Boolean> {
     /**
      * Initializes the import dialog with the supplied owner.
      *
-     * @param owner owner of the operation or view
-     * @param archive archive session or root being accessed
-     * @param source input location, object or synchronization source
+     * @param owner JavaFX parent window for the dialog or failure alert
+     * @param archive open document archive supplying the inventory and catalog
+     * @param source filesystem path supplying the document to process
      * @param singleFile source exported by SingleFile
-     * @param availableFolders available folders
+     * @param availableFolders archive folders eligible as import destinations
      * @param initial initial value used to populate the view
      * @param worker executor running the background task
      */
@@ -146,8 +146,8 @@ final class ImportDialog extends Dialog<Boolean> {
     /**
      * Builds the background task that publishes the accepted import draft.
      *
-     * @param archive archive session or root being accessed
-     * @param source input location, object or synchronization source
+     * @param archive open document archive supplying the inventory and catalog
+     * @param source filesystem path supplying the document to process
      * @return the background task that publishes the accepted import draft
      */
     private Task<Void> createImportTask(LocalArchive archive, Path source) {

@@ -43,7 +43,7 @@ final class DocumentIdentity {
      * Matches observations with stored identities while preserving tags and reading progress.
      *
      * @param known values already registered in the catalog or model
-     * @param observations observations
+     * @param observations current filesystem paths, digests and policy results
      * @param now reference time used for the current decision
      * @return counts and state produced by the completed operation
      */
@@ -93,7 +93,7 @@ final class DocumentIdentity {
     /**
      * Creates a catalog identity for a newly discovered document.
      *
-     * @param file file accessed by the operation
+     * @param file inventory observation used to create a catalog identity
      * @param now reference time used for the current decision
      * @param tags labels associated with the document
      * @return a catalog identity for a newly discovered document

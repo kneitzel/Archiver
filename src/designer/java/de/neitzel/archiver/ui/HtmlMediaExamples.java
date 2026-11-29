@@ -94,7 +94,7 @@ public final class HtmlMediaExamples implements PreviewProvider<HtmlDocumentForm
          * Traverses a preview scene subtree to find nested controls.
          *
          * @param node root of the JavaFX or parsed document subtree
-         * @return the stream produced by this operation
+         * @return stream of scene nodes under the chosen preview root
          */
         private static java.util.stream.Stream<Node> descendants(Node node) {
             if (!(node instanceof Parent parent)) return java.util.stream.Stream.of(node);

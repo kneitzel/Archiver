@@ -90,7 +90,7 @@ final class PicturePane extends BorderPane implements AutoCloseable {
     /**
      * Cancels stale image loading and requests the new gallery position.
      *
-     * @param target destination of the requested operation
+     * @param target requested position within the gallery or reader
      */
     private void move(int target) {
         if (loading != null) loading.cancel();
@@ -122,7 +122,7 @@ final class PicturePane extends BorderPane implements AutoCloseable {
     /**
      * Formats the selected picture's position and filename.
      *
-     * @param index search index or position used by this operation
+     * @param index zero-based item or page position
      * @return text formatted for the current view
      */
     private String caption(int index) {

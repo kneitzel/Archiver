@@ -16,7 +16,7 @@ public final class HtmlDocumentForm implements AutoCloseable {
     /** FXML HTML viewer for article in the HTML document form view. */
     @FXML @Getter(lombok.AccessLevel.PACKAGE) private HtmlViewer article;
 
-    /** FXML HTML media button for media in the HTML document form view. */
+    /** Loopback resource server used by the HTML preview documents. */
     @FXML private HtmlMediaButton media;
 
     /** Input model supplied to HTML document form when binding its view. */
@@ -41,7 +41,7 @@ public final class HtmlDocumentForm implements AutoCloseable {
          * Reads the saved document markup and prepares it for the HTML viewer.
          *
          * @param file file accessed by the operation
-         * @return the model produced by this operation
+         * @return document model containing markup and its local base location
          * @throws IOException if the required file cannot be accessed or its contents are invalid
          */
         static Model read(Path file) throws IOException {

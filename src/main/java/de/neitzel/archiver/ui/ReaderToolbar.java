@@ -52,7 +52,7 @@ public final class ReaderToolbar implements HasViewModel, AutoCloseable {
     /**
      * Reader navigation commands with position display and toolbar configuration callback.
      *
-     * @param previous previously recorded state or navigation action
+     * @param previous reader command for moving to the preceding item
      * @param next next value or navigation action
      * @param position reader location or index within the current sequence
      * @param configure callback or setting controlling configuration
@@ -63,12 +63,12 @@ public final class ReaderToolbar implements HasViewModel, AutoCloseable {
     /**
      * Creates bounded previous and next commands for a picture gallery.
      *
-     * @param index search index or position used by this operation
+     * @param index observable zero-based position used by navigation commands
      * @param count number of matching entries
      * @param available observable condition enabling the action
      * @param go callback for navigating to the requested position
      * @param position reader location or index within the current sequence
-     * @return the navigation produced by this operation
+     * @return bounded gallery navigation and its position label
      */
     static Navigation pictures(ReadOnlyIntegerProperty index, int count, BooleanExpression available,
                                IntConsumer go, ObservableStringValue position) {
@@ -78,13 +78,13 @@ public final class ReaderToolbar implements HasViewModel, AutoCloseable {
     /**
      * Creates navigation commands and the observable position label for the reader.
      *
-     * @param index search index or position used by this operation
+     * @param index observable zero-based position used by navigation commands
      * @param count number of matching entries
      * @param available observable condition enabling the action
      * @param go callback for navigating to the requested position
      * @param position reader location or index within the current sequence
      * @param configure callback or setting controlling configuration
-     * @return the navigation produced by this operation
+     * @return previous and next commands with an observable position display
      */
     private static Navigation navigation(ReadOnlyIntegerProperty index, int count, BooleanExpression available,
                                  IntConsumer go, ObservableStringValue position, Consumer<ReaderToolbar> configure) {
@@ -100,7 +100,7 @@ public final class ReaderToolbar implements HasViewModel, AutoCloseable {
      * @param pages available page count or page records
      * @param available observable condition enabling the action
      * @param go callback for navigating to the requested position
-     * @param zoomChanged zoom changed
+     * @param zoomChanged callback that changes PDF rendering scale
      * @return page-navigation commands for the PDF reader
      */
     static Navigation pdf(ReadOnlyIntegerProperty page, int pages, BooleanExpression available,
@@ -137,7 +137,7 @@ public final class ReaderToolbar implements HasViewModel, AutoCloseable {
      * @param labels ordered labels presented for navigation
      * @param available observable condition enabling the action
      * @param go callback for navigating to the requested position
-     * @param resize resize
+     * @param resize callback that changes EPUB font size
      * @return chapter-navigation commands for the EPUB reader
      */
     static Navigation epub(ReadOnlyIntegerProperty unit, List<String> labels, BooleanExpression available,
@@ -164,12 +164,12 @@ public final class ReaderToolbar implements HasViewModel, AutoCloseable {
     /**
      * Creates navigation and playback commands for the gallery slideshow.
      *
-     * @param index search index or position used by this operation
+     * @param index observable zero-based position used by navigation commands
      * @param count number of matching entries
      * @param available observable condition enabling the action
      * @param go callback for navigating to the requested position
      * @param playing observable slideshow playback state
-     * @return the navigation produced by this operation
+     * @return gallery navigation connected to the slideshow playback action
      */
     static Navigation slideshow(ReadOnlyIntegerProperty index, int count, BooleanExpression available,
                                 IntConsumer go, BooleanProperty playing) {
@@ -199,7 +199,7 @@ public final class ReaderToolbar implements HasViewModel, AutoCloseable {
      * Registers navigation keystrokes for the active reader.
      *
      * @param view JavaFX content being installed or managed
-     * @param previous previously recorded state or navigation action
+     * @param previous reader command for moving to the preceding item
      * @param next next value or navigation action
      */
     static void installReaderShortcuts(Node view, Command previous, Command next) {

@@ -32,7 +32,7 @@ final class DocumentDetails extends BorderPane implements AutoCloseable {
     /**
      * Initializes the document details with the supplied archive.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param entry archive entry to inspect or modify
      * @param busy observable flag blocking conflicting actions while work is running
      * @param changeTag callback that adds or removes an assigned tag
@@ -80,7 +80,7 @@ final class DocumentDetails extends BorderPane implements AutoCloseable {
      *
      * @param current state or entry presently selected
      * @param known values already registered in the catalog or model
-     * @param canEdit can edit
+     * @param canEdit whether tag changes are permitted when the current document is present
      * @param busy observable flag blocking conflicting actions while work is running
      */
     void update(Entry current, Collection<String> known, boolean canEdit, ObservableBooleanValue busy) {

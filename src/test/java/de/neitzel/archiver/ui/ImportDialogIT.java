@@ -258,7 +258,7 @@ class ImportDialogIT {
      * Locates the submit button bound to the active import draft.
      *
      * @param dialog dialog whose controls are being bound or inspected
-     * @return the button produced by this operation
+     * @return button invoking the draft's accept operation
      */
     private static Button submit(ImportDialog dialog) {
         return (Button) dialog.getDialogPane().lookupButton(dialog.getDialogPane().getButtonTypes().getFirst());

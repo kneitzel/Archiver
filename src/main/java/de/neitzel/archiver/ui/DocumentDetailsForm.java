@@ -87,7 +87,7 @@ public final class DocumentDetailsForm implements HasViewModel {
         /**
          * Initializes the state for document details form with the supplied model.
          *
-         * @param model model presented by the current view
+         * @param model bound input model for this view
          */
         State(Model model) {
             super(model);
@@ -113,7 +113,7 @@ public final class DocumentDetailsForm implements HasViewModel {
         /**
          * Rebuilds visible tag controls for the currently selected document.
          *
-         * @param model model presented by the current view
+         * @param model bound input model for this view
          * @param entry archive entry to inspect or modify
          */
         private void refreshChips(Model model, Entry entry) {
@@ -139,7 +139,7 @@ public final class DocumentDetailsForm implements HasViewModel {
          *
          * @param current state or entry presently selected
          * @param known values already registered in the catalog or model
-         * @param canEdit can edit
+         * @param canEdit whether tag changes are permitted when the current document is present
          */
         void update(Entry current, Collection<String> known, boolean canEdit) {
             if (current != null) entryProperty.set(current);

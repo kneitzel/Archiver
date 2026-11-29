@@ -146,7 +146,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     private final Set<ArchiveBrowser> windows;
     /** Docking workspace that owns the open views and their activation state. */
     private ArchiveWorkspace workspace;
-    /** Overview retained by archive browser. */
+    /** Dockable containing the archive's overview and navigation controls. */
     private Dockable overview;
     /** Dockable containing the archive trash inventory. */
     private Dockable trashTab;
@@ -177,7 +177,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      *
      * @param windows open JavaFX windows in the current session
      * @param settings configuration values used for the operation
-     * @param folderViewSettings folder view settings
+     * @param folderViewSettings source of per-folder and named grid presentation settings
      */
     private ArchiveBrowser(Set<ArchiveBrowser> windows, UserSettings settings, FolderViewSettings folderViewSettings) {
         this.windows = windows;
@@ -506,7 +506,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      * @param path location of the file or archive entry
      * @param readOnly whether archive writes are disallowed
      * @param incoming new observation to compare with the stored value
-     * @param closeOnFailure close on failure
+     * @param closeOnFailure whether to close the newly opened window when loading fails
      */
     private void loadArchive(Path path, boolean readOnly, Path incoming, boolean closeOnFailure) {
         record Opened(LocalArchive archive, LocalArchive.FolderListing root, IOException settingsFailure) {}
@@ -1248,8 +1248,8 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     /**
      * Opens the requested folder in the current window or in a new tab.
      *
-     * @param folder folder within the current archive or mailbox scope
-     * @param newTab new tab
+     * @param folder archive folder record selected for browsing
+     * @param newTab whether to create a separate tab for this view
      */
     private void openFolder(Folder folder, boolean newTab) {
         if (folder == null || snapshot() == null || busy.get() && !browsingDuringScan.get()) return;
@@ -1277,8 +1277,8 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     /**
      * Displays the requested folder in the specified folder view.
      *
-     * @param target destination of the requested operation
-     * @param folder folder within the current archive or mailbox scope
+     * @param target folder view chosen for the navigation request
+     * @param folder archive folder record selected for browsing
      */
     private void openFolderIn(FolderContents target, Folder folder) {
         if (busy.get() && !browsingDuringScan.get()) return;
@@ -1301,7 +1301,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     /**
      * Prioritizes the selected folder read and updates its displayed children.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder archive folder record selected for browsing
      */
     private void requestFolder(Folder folder) {
         String path = folder.path();
@@ -1381,7 +1381,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      *
      * @param entry archive entry to inspect or modify
      * @param place reader location associated with the match
-     * @param newTab new tab
+     * @param newTab whether to create a separate tab for this view
      */
     private void showFile(Entry entry, SearchResult.Place place, boolean newTab) {
         if (entry == null || busy.get() && !browsingDuringScan.get()) {
@@ -1418,7 +1418,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      * Opens the selected archive image in a picture view.
      *
      * @param entry archive entry to inspect or modify
-     * @param newTab new tab
+     * @param newTab whether to create a separate tab for this view
      */
     private void showPicture(Entry entry, boolean newTab) {
         if (!newTab) {
@@ -1470,7 +1470,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      * Presents the archive gallery in slideshow mode.
      *
      * @param folder folder within the current archive or mailbox scope
-     * @param startPath start path
+     * @param startPath initial archive or document location to open
      */
     private void showSlideshow(String folder, String startPath) {
         if (archive == null || snapshot() == null || busy.get() && !browsingDuringScan.get()) return;
@@ -1496,7 +1496,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     /**
      * Builds the bound details component for a document entry.
      *
-     * @param source input location, object or synchronization source
+     * @param source active archive whose inventory is being displayed
      * @param entry archive entry to inspect or modify
      * @return view presenting document metadata and tags
      */
@@ -1589,7 +1589,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     /**
      * Finishes the current archive session and detaches its views.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      */
     private static void closeArchive(LocalArchive archive) {
         Thread.ofVirtual().name("archiver-close-index").start(() -> {
@@ -1609,7 +1609,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     /**
      * Displays the selected folder's local placement and visibility policy.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder archive folder record selected for browsing
      */
     private void editRules(Folder folder) {
         var dialog = new Dialog<FolderRules>();
@@ -1683,7 +1683,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     /**
      * Computes the affected inventory before a folder rule edit is committed.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder archive folder record selected for browsing
      * @param rules configured placement or matching rules
      */
     private void preview(Folder folder, FolderRules rules) {
@@ -1782,7 +1782,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         /**
          * Performs the background archive operation and publishes textual progress.
          *
-         * @param progress recipient of progress updates or saved reading position
+         * @param progress callback receiving synchronization or scan progress
          * @return value produced by the supplied operation
          * @throws Exception if the underlying operation cannot be completed
          */
@@ -1851,7 +1851,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      * Creates a menu item that invokes the supplied action.
      *
      * @param label human-readable label presented in the interface
-     * @param action operation to perform for the current selection
+     * @param action action to invoke when the command is accepted
      * @return entry targeted by the operation
      */
     private MenuItem item(String label, Runnable action) {
@@ -1940,7 +1940,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         private final Command openReadOnly;
         /** Command for the close archive action in archive browser. */
         private final Command closeArchive;
-        /** Command for the overview action in archive browser. */
+        /** Dockable containing the archive's overview and navigation controls. */
         private final Command overview;
         /** Command for the refresh action in archive browser. */
         private final Command refresh;
@@ -2027,7 +2027,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         /**
          * Exposes browser to the archive browser caller.
          *
-         * @return the archive browser produced by this operation
+         * @return archive window that owns these presentation controls
          */
         public ArchiveBrowser getBrowser() {
             return window instanceof ArchiveBrowser browser ? browser : null;

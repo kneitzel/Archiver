@@ -205,7 +205,7 @@ class DocumentNavigationTest {
      * Reader surface and position tracker used by the keyboard navigation fixture.
      *
      * @param pane JavaFX container being configured
-     * @param tracker tracker
+     * @param tracker recipient of changes to the reader's visible position
      */
     private record Reader(PdfPane pane, ReadingTracker tracker) {
         /** Releases the resources held by document navigation fixture. */
@@ -219,9 +219,9 @@ class DocumentNavigationTest {
      * Constructs a reader and its position tracker for the navigation fixture.
      *
      * @param file file accessed by the operation
-     * @param index search index or position used by this operation
-     * @param progress recipient of progress updates or saved reading position
-     * @return the reader produced by this operation
+     * @param index zero-based item or page position
+     * @param progress storage used to restore and save the document's reader position
+     * @return prepared reader pane paired with its test position tracker
      * @throws Exception if fixture setup, the exercised operation or cleanup fails
      */
     private static Reader reader(Path file, int index, ReadingProgress progress) throws Exception {
@@ -281,7 +281,7 @@ class DocumentNavigationTest {
      * Runs the fixture action on the JavaFX application thread.
      *
      * @param <T> type of the value produced by the operation
-     * @param action operation to perform for the current selection
+     * @param action operation to execute on the JavaFX thread
      * @return value produced by the supplied operation
      * @throws Exception if fixture setup, the exercised operation or cleanup fails
      */

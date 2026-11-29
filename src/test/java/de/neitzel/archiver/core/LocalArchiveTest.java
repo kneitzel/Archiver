@@ -199,7 +199,7 @@ class LocalArchiveTest {
      *
      * @param snapshot current catalog and folder observations
      * @param path location of the file or archive entry
-     * @return the folder produced by this operation
+     * @return folder record with the requested path in the test snapshot
      */
     private static LocalArchive.Folder folder(LocalArchive.Snapshot snapshot, String path) {
         return snapshot.folders().stream().filter(folder -> folder.path().equals(path))

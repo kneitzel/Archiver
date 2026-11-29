@@ -71,11 +71,11 @@ final class ArchiveImages {
     /**
      * Collects the images used for navigation and slideshow playback.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param folder folder within the current archive or mailbox scope
      * @param snapshot current catalog and folder observations
-     * @param hiddenExpression hidden expression
-     * @return the gallery produced by this operation
+     * @param hiddenExpression expression for hiding matching filenames in folder listings
+     * @return ordered collection of archive pictures available for navigation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     static Gallery gallery(LocalArchive archive, String folder, LocalArchive.Snapshot snapshot,

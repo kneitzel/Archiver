@@ -52,13 +52,13 @@ record FolderLayout(List<Column> columns, List<SortKey> sort, Integer pageSize, 
         /**
          * Resolves the source attribute of a saved column, defaulting to its identifier.
          *
-         * @return the resulting text
+         * @return source attribute name, defaulting to the column identifier
          */
         String source() { return attribute == null ? id : attribute; }
         /**
          * Copies the column definition with the requested visibility.
          *
-         * @param value value to apply or decode
+         * @param value whether to apply the requested option
          * @return updated column definition
          */
         Column visible(boolean value) { return new Column(id, type, width, value, attribute); }
@@ -68,7 +68,7 @@ record FolderLayout(List<Column> columns, List<SortKey> sort, Integer pageSize, 
      * Resolves a grid column's model attribute with a fallback to the column identifier.
      *
      * @param column column definition to inspect or update
-     * @return the resulting text
+     * @return resolved model attribute for this grid column
      */
     static String attribute(DataGridColumn column) {
         return column.getAttribute() == null ? column.getId() : column.getAttribute();
@@ -107,7 +107,7 @@ record FolderLayout(List<Column> columns, List<SortKey> sort, Integer pageSize, 
     /**
      * Builds a mail-oriented layout using the selected address column.
      *
-     * @param addressColumn address column
+     * @param addressColumn source attribute chosen for the sender or recipient column
      * @return a mail-oriented layout using the selected address column
      */
     FolderLayout mailProfile(String addressColumn) {
@@ -123,7 +123,7 @@ record FolderLayout(List<Column> columns, List<SortKey> sort, Integer pageSize, 
     /**
      * Resolves the displayed column ID that represents the source attribute.
      *
-     * @param source input location, object or synchronization source
+     * @param source serialized source identifier or input text
      * @return input location, object or synchronization source
      */
     String idForSource(String source) {
@@ -176,7 +176,7 @@ record FolderLayout(List<Column> columns, List<SortKey> sort, Integer pageSize, 
      * Extracts the page size when the request uses pagination.
      *
      * @param page page being requested or displayed
-     * @return the integer produced by this operation
+     * @return requested row limit, or null for an unpaged query
      */
     private static Integer pageSize(PageRequest page) {
         return page instanceof PageRequest.Paged paged ? paged.pageSize() : null;

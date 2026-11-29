@@ -111,7 +111,7 @@ final class TrashPane extends VBox implements AutoCloseable {
      * Publishes the current archive snapshot and write permissions to the trash view.
      *
      * @param snapshot current catalog and folder observations
-     * @param canWrite can write
+     * @param canWrite whether the active archive allows persistent changes
      */
     void update(LocalArchive.Snapshot snapshot, boolean canWrite) {
         presentation.view.update(snapshot, canWrite);
@@ -179,7 +179,7 @@ final class TrashPane extends VBox implements AutoCloseable {
          * Updates the observable trash inventory and its mutation permissions.
          *
          * @param snapshot current catalog and folder observations
-         * @param canWrite can write
+         * @param canWrite whether the active archive allows persistent changes
          */
         private void update(LocalArchive.Snapshot snapshot, boolean canWrite) {
             writable.set(canWrite);
@@ -216,7 +216,7 @@ final class TrashPane extends VBox implements AutoCloseable {
          * Creates a guarded command to open the selected retained file.
          *
          * @param item entry targeted by the operation
-         * @param showDirectory show directory
+         * @param showDirectory callback for navigating into the selected retained folder
          * @return the command bound to this action
          */
         private Command open(TrashItem item, Runnable showDirectory) {
@@ -322,7 +322,7 @@ final class TrashPane extends VBox implements AutoCloseable {
         };
         /** FXML controllers retained for active context menu bindings. */
         private final ApplicationContext menuControllers = new ApplicationContext(TrashPane.class);
-        /** Menu retained by trash pane. */
+        /** Transient menu attached to the selected trash row. */
         private RowMenu menu;
         /** Subscriptions attached to the previously active row. */
         private Runnable detachRow;
@@ -469,7 +469,7 @@ final class TrashPane extends VBox implements AutoCloseable {
          * Refreshes trash rows and preserves any surviving selected item identifiers.
          *
          * @param snapshot current catalog and folder observations
-         * @param canWrite can write
+         * @param canWrite whether the active archive allows persistent changes
          */
         void update(LocalArchive.Snapshot snapshot, boolean canWrite) {
             var ids = presentation.selection.stream().map(TrashItem::id).toList();

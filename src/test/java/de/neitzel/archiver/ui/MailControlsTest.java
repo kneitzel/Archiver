@@ -218,7 +218,7 @@ class MailControlsTest {
     /**
      * Asserts the enabled state of each account action in the view.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root JavaFX subtree containing the controls under test
      * @param configure callback or setting controlling configuration
      * @param activate callback for activating the selected view or row
      * @param check validation to perform before proceeding

@@ -67,9 +67,9 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         /**
          * Opens the targeted folder row in the requested tab.
          *
-         * @param owner owner of the operation or view
+         * @param owner folder view whose selection triggered the action
          * @param row row selected for display or persistence
-         * @param newTab new tab
+         * @param newTab whether to create a separate tab for this view
          */
         void open(FolderContents owner, Row row, boolean newTab);
         /**
@@ -138,7 +138,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         /**
          * Retrieves mail-specific row metadata when the row represents a mail entry.
          *
-         * @return the mail produced by this operation
+         * @return mail metadata for the represented document, or null when unavailable
          */
         private DocumentMetadata.Mail mail() { return entry == null ? null : entry.metadata().mail(); }
         /**
@@ -175,7 +175,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         /**
          * Reads the sent time used to display or order the mail row.
          *
-         * @return the long produced by this operation
+         * @return message send time in epoch seconds, or null when unavailable
          */
         public Long mailSent() { return mail() == null ? null : mail().sentEpochSecond(); }
         /**
@@ -279,7 +279,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
     private Task<Map<String, SearchResult>> pending;
     /** Failure to display for the active folder search. */
     private String searchError = "";
-    /** Previous view retained by folder contents. */
+    /** Previous folder presentation retained for restoring settings during navigation. */
     private View previousView = View.FOLDERS;
     /** Count of folders included in the displayed result. */
     private int visibleFolders;
@@ -294,7 +294,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
      * @param open callback for opening the selected item
      * @param navigate callback that opens another folder or reader location
      * @param places document locations for search matches
-     * @param statusChanged status changed
+     * @param statusChanged callback notifying the host that the folder result summary changed
      */
     FolderContents(Consumer<Entry> open, BiConsumer<FolderContents, Folder> navigate,
                    Runnable places, Runnable statusChanged) {
@@ -307,7 +307,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
      * @param open callback for opening the selected item
      * @param navigate callback that opens another folder or reader location
      * @param places document locations for search matches
-     * @param statusChanged status changed
+     * @param statusChanged callback notifying the host that the folder result summary changed
      * @param actions callbacks invoked for the available user commands
      */
     FolderContents(Consumer<Entry> open, BiConsumer<FolderContents, Folder> navigate,
@@ -320,7 +320,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
      * Creates folder contents whose navigation and actions are owned by the host.
      *
      * @param places document locations for search matches
-     * @param statusChanged status changed
+     * @param statusChanged callback notifying the host that the folder result summary changed
      * @param actions callbacks invoked for the available user commands
      * @return folder view bound to its host actions
      */
@@ -334,9 +334,9 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
      * @param open callback for opening the selected item
      * @param navigate callback that opens another folder or reader location
      * @param places document locations for search matches
-     * @param statusChanged status changed
+     * @param statusChanged callback notifying the host that the folder result summary changed
      * @param actions callbacks invoked for the available user commands
-     * @param loadView load view
+     * @param loadView whether to construct the FXML view during initialization
      */
     private FolderContents(Consumer<Entry> open, BiConsumer<FolderContents, Folder> navigate,
                            Runnable places, Runnable statusChanged, RowActions actions, boolean loadView) {
@@ -358,14 +358,14 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
     /**
      * Packages the folder owner and partial-scan state for FXML binding.
      *
-     * @return the input produced by this operation
+     * @return folder-tab model carrying the owner and partial-inventory flag
      */
     FolderTab.Input input() { return new FolderTab.Input(this, partial); }
 
     /**
-     * Connects the live grid columns, state and selection to this tab.
+     * Attaches the live grid bindings and returns the bound folder-tab form.
      *
-     * @return the folder tab produced by this operation
+     * @return folder-tab view connected to this grid and its model
      */
     FolderTab connect() {
         for (var column : grid.getColumns()) validateAttribute(column);
@@ -498,7 +498,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
     /**
      * Sets the displayed folder and renders its current listing.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder archive folder record selected for browsing
      */
     void open(Folder folder) {
         this.folder = folder.path();
@@ -509,7 +509,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
     /**
      * Marks the inventory as partially loaded while the scan continues.
      *
-     * @param value value to apply or decode
+     * @param value whether to apply the requested option
      */
     void setPartial(boolean value) {
         partial.set(value);
@@ -518,7 +518,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
     /**
      * Replaces the folder snapshot and resets selection when switching archives.
      *
-     * @param source input location, object or synchronization source
+     * @param source active archive whose inventory is being displayed
      * @param snapshot current catalog and folder observations
      * @param hidden visibility selection or matching expression
      */
@@ -612,7 +612,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
     /**
      * Row and folder context captured for a menu's opening command.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder view owning the targeted row
      * @param row row selected for display or persistence
      * @param open command to open the selected item
      */
@@ -622,7 +622,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
     @Singleton
     @ViewModelClass(MenuCommands.class)
     public static final class MenuController implements HasViewModel {
-        /** FXML context menu for menu in the folder contents view. */
+        /** Transient menu attached to the selected trash row. */
         @FXML private ContextMenu menu;
         /** FXML menu item for slideshow in the folder contents view. */
         @FXML private MenuItem slideshow;
@@ -654,7 +654,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         /**
          * Initializes the menu commands for folder contents with the supplied target.
          *
-         * @param target destination of the requested operation
+         * @param target row and actions captured by the context-menu request
          */
         public MenuCommands(MenuTarget target) {
             super(target);
@@ -916,7 +916,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
     /**
      * Creates the visible column cells for a folder row.
      *
-     * @param row row selected for display or persistence
+     * @param row grid result whose cell content is being built
      * @return the visible column cells for a folder row
      */
     private ResultRow row(Row row) {

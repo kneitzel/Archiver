@@ -89,9 +89,9 @@ final class DocumentIndex {
      * Refreshes extracted passages and metadata against the current file inventory.
      *
      * @param connection open connection used by the operation
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param entries document or message entries in the current scope
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress progress updates retained for the current mail operation
      * @return the resulting entries keyed for lookup
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -105,7 +105,7 @@ final class DocumentIndex {
      * Extracts and stores searchable content for a newly observed document.
      *
      * @param connection open connection used by the operation
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param entries document or message entries in the current scope
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -117,10 +117,10 @@ final class DocumentIndex {
      * Refreshes extracted passages and metadata against the current file inventory.
      *
      * @param connection open connection used by the operation
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param entries document or message entries in the current scope
-     * @param progress recipient of progress updates or saved reading position
-     * @param complete whether the inventory covers the entire selected scope
+     * @param progress progress updates retained for the current mail operation
+     * @param complete whether observations cover the complete requested scope
      * @return statuses
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -209,7 +209,7 @@ final class DocumentIndex {
     /**
      * Tests whether the saved index fingerprint can be reused.
      *
-     * @param old old
+     * @param old previously stored fingerprint and metadata for this document
      * @param entry archive entry to inspect or modify
      * @return true when the saved index fingerprint can be reused
      */
@@ -406,7 +406,7 @@ final class DocumentIndex {
      *
      * @param insert prepared statement used to add an index row
      * @param lookup statement or function used to resolve an identifier
-     * @param rowid rowid
+     * @param rowid SQLite identifier linking extracted passages to their document row
      * @param id identifier used to look up the corresponding record
      * @param unit reader unit containing the saved location
      * @param block position within the indexed unit of the document
@@ -433,7 +433,7 @@ final class DocumentIndex {
      * Normalizes a passage to a single line for a result excerpt.
      *
      * @param text text to parse, index or display
-     * @return the resulting text
+     * @return excerpt with embedded line breaks normalized for display
      */
     private static String singleLine(String text) {
         return text.replaceAll("\\s+", " ").strip();

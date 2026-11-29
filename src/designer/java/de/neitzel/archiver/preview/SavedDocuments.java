@@ -36,7 +36,7 @@ public final class SavedDocuments implements PreviewProvider<SavedDocuments.Mode
     /**
      * Owns the model and lifecycle of one saved documents session.
      *
-     * @param model model presented by the current view
+     * @param model bound input model for this view
      * @param context application context used to resolve the view and its dependencies
      */
     private record Session(Model model, ApplicationContext context) implements PreviewSession<Model, ApplicationContext> {

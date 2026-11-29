@@ -12,7 +12,7 @@ import java.util.*;
  * SQLite catalog that associates local mail roots with accounts and their synchronization profiles.
  *
  * @param file file accessed by the operation
- * @param portable portable
+ * @param portable whether this catalog stores account roots relative to the archive
  */
 public record ArchiveDatabase(Path file, boolean portable) {
     /**
@@ -33,7 +33,7 @@ public record ArchiveDatabase(Path file, boolean portable) {
      *
      * @param id identifier used to look up the corresponding record
      * @param name name used to register, select or present the item
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      */
     public record Account(long id, String name, Path root) {
         /** {@inheritDoc} */
@@ -210,7 +210,7 @@ public record ArchiveDatabase(Path file, boolean portable) {
     /**
      * Opens a SQLite connection with the catalog's transaction and busy-timeout settings.
      *
-     * @return the open SQLite connection
+     * @return SQLite connection owned and closed by the caller
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     Connection connect() throws SQLException {
@@ -225,7 +225,7 @@ public record ArchiveDatabase(Path file, boolean portable) {
      *
      * @param database SQLite catalog or index backing the operation
      * @param value value to apply or decode
-     * @return resolved filesystem location
+     * @return absolute local account root resolved against the catalog file
      */
     static Path resolveRoot(Path database, String value) {
         var raw = Path.of(value);
@@ -290,7 +290,7 @@ public record ArchiveDatabase(Path file, boolean portable) {
      * @param c open database connection
      * @param id identifier used to look up the corresponding record
      * @param name name used to register, select or present the item
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @return registered account and its local archive root
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -330,7 +330,7 @@ public record ArchiveDatabase(Path file, boolean portable) {
     /**
      * Initializes an index scoped to the account and its local EML files.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account registered local mail account and its archive root
      * @param reader component that parses or displays the document
      * @return search index or position used by this operation
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -344,7 +344,7 @@ public record ArchiveDatabase(Path file, boolean portable) {
     /**
      * Initializes an index scoped to the account and its local EML files.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account registered local mail account and its archive root
      * @param placement policy or location for writing an archive file
      * @return search index or position used by this operation
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -359,7 +359,7 @@ public record ArchiveDatabase(Path file, boolean portable) {
     /**
      * Looks up the synchronization source currently selected for the account.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account numeric catalog account identifier used to scope database rows
      * @return synchronization source and connection profile
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -381,7 +381,7 @@ public record ArchiveDatabase(Path file, boolean portable) {
     /**
      * Stores the connection profile and selects its source for subsequent synchronization.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account numeric catalog account identifier used to scope database rows
      * @param profile server settings and synchronization scope for the account
      * @return configured
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -399,7 +399,7 @@ public record ArchiveDatabase(Path file, boolean portable) {
      * Stores the connection profile and selects its source for subsequent synchronization.
      *
      * @param c open database connection
-     * @param account account whose archive or server bindings are being accessed
+     * @param account numeric catalog account identifier used to scope database rows
      * @param profile server settings and synchronization scope for the account
      * @return synchronization source and connection profile
      * @throws SQLException if the archive catalog cannot execute the database operation

@@ -82,7 +82,7 @@ public final class DocumentTabExamples implements PreviewProvider<ExampleWindow,
         private Subscription loads = Subscription.EMPTY;
         /** Archive session or root being accessed. */
         private LocalArchive archive;
-        /** Media retained by document tab preview. */
+        /** Loopback resource server used by the HTML preview documents. */
         private MediaExampleServer media;
         /** Filesystem location of oversized for document tab preview. */
         private Path oversized;

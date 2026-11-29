@@ -24,7 +24,7 @@ public final class DocumentExamples {
     /** Restricts construction to the static operations on this type. */
     private DocumentExamples() {}
 
-    /** Sample used by the document preview. */
+    /** Fixed invoice and delivery-note content used by the document previews. */
     enum Sample {
         /** Invoice option in the sample selection. */
         INVOICE("Rechnung.html", "Rechnung RE-042", "Büromaterial · 48,00 €", "Beleg offen"),
@@ -58,7 +58,7 @@ public final class DocumentExamples {
          * Writes the example HTML document into the temporary preview directory.
          *
          * @param directory filesystem directory on which the operation acts
-         * @return resolved filesystem location
+         * @return temporary path of the generated example HTML file
          * @throws IOException if the required file cannot be accessed or its contents are invalid
          */
         Path write(Path directory) throws IOException {
@@ -92,7 +92,7 @@ public final class DocumentExamples {
         return entry.withTags(List.copyOf(tags));
     }
 
-    /** HTML used by the document preview. */
+    /** Provides an HTML-document model backed by disposable sample files. */
     public static final class Html implements PreviewProvider<HtmlDocumentForm.Model, ApplicationContext> {
         /**
          * Identifies the model type supplied to the designer for this example.
@@ -143,7 +143,7 @@ public final class DocumentExamples {
         }
     }
 
-    /** Tag used by the document preview. */
+    /** Provides a tag model with example editing and busy states. */
     public static final class Tag implements PreviewProvider<DocumentTag.Model, ApplicationContext> {
         /**
          * Identifies the model type supplied to the designer for this example.
@@ -180,7 +180,7 @@ public final class DocumentExamples {
         }
     }
 
-    /** Details used by the document preview. */
+    /** Provides the selected archive entry and callbacks for the document details preview. */
     public static final class Details implements PreviewProvider<DocumentDetailsForm.Model, ApplicationContext> {
         /**
          * Identifies the model type supplied to the designer for this example.

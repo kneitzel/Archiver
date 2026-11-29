@@ -40,7 +40,7 @@ final class EpubPane extends BorderPane {
     private int block;
     /** Current reader font size used to lay out chapter text. */
     private int fontSize = 18;
-    /** Whether user navigated applies to the current EPUB pane. */
+    /** Whether the page change was initiated by the user. */
     private boolean userNavigated;
     /** Active load or subscription controlling the current view. */
     private boolean loading;
@@ -50,8 +50,8 @@ final class EpubPane extends BorderPane {
      *
      * @param book book metadata or opened publication
      * @param start initial offset or reader location
-     * @param tracker tracker
-     * @param status processing outcome shown to the caller or view
+     * @param tracker recipient of changes to the reader's visible position
+     * @param status label receiving reader status and persistence errors
      */
     EpubPane(EpubBook book, Anchor start, ReadingTracker tracker, Label status) {
         this.book = book;
@@ -87,7 +87,7 @@ final class EpubPane extends BorderPane {
      * Displays the selected chapter and updates the reader location.
      *
      * @param unit reader unit containing the saved location
-     * @param requestedBlock requested block
+     * @param requestedBlock saved passage index for restoring the initial chapter position
      * @param deliberate whether the change was explicitly requested
      */
     private void show(int unit, int requestedBlock, boolean deliberate) {

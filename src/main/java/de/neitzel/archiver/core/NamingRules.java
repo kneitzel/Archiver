@@ -24,7 +24,7 @@ final class NamingRules {
     /**
      * Filename pattern with output templates for the name and destination.
      *
-     * @param pattern pattern
+     * @param pattern regular expression used to match the source filename
      * @param name name used to register, select or present the item
      * @param folder folder within the current archive or mailbox scope
      */
@@ -41,7 +41,7 @@ final class NamingRules {
     /**
      * Loads the import naming rules from the archive.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder local directory selected for this archive operation
      * @param inherited effective value inherited from the containing folder
      * @return effective value inherited from the containing folder
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -61,7 +61,7 @@ final class NamingRules {
     /**
      * Loads naming-rule definitions for presentation in the editor.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder local directory selected for this archive operation
      * @return naming-rule definitions for presentation in the editor
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -73,7 +73,7 @@ final class NamingRules {
     /**
      * Validates and writes the edited naming-rule definitions.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder local directory selected for this archive operation
      * @param text text to parse, index or display
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -161,7 +161,7 @@ final class NamingRules {
      *
      * @param template replacement text expanded using filename captures
      * @param values values to compare, convert or persist
-     * @return the resulting text
+     * @return replacement text after substituting matched filename groups
      */
     private static String expand(String template, Matcher values) {
         return GROUP.matcher(template).replaceAll(token -> {

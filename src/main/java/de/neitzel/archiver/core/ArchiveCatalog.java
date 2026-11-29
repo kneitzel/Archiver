@@ -414,8 +414,8 @@ final class ArchiveCatalog {
      * Writes the reconciled identities and current observations to the catalog.
      *
      * @param connection open connection used by the operation
-     * @param before previous state used for comparison
-     * @param after state from which to resume processing
+     * @param before catalog entries indexed by path before applying the relocation
+     * @param after catalog entries indexed by path after applying the relocation
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     static void reconcile(Connection connection, Map<String, Row> before, Map<String, Row> after)

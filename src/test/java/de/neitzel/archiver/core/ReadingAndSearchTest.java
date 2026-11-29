@@ -287,9 +287,9 @@ class ReadingAndSearchTest {
     /**
      * Prepares the archive used to exercise reading and search fixture.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param readOnly whether archive writes are disallowed
-     * @return the local archive produced by this operation
+     * @return open directory archive with its requested access mode
      * @throws Exception if fixture setup, the exercised operation or cleanup fails
      */
     private LocalArchive archive(Path root, boolean readOnly) throws Exception {

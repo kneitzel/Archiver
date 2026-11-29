@@ -132,7 +132,7 @@ class ArchiveWindowsTest {
      *
      * @param stage JavaFX window containing the controls
      * @param name name used to register, select or present the item
-     * @return whether the operation applies in the current state
+     * @return true when the open window displays the expected archive
      */
     private static boolean isReady(Stage stage, String name) {
         return stage.isShowing() && stage.getTitle().startsWith("Archiver – " + name)
@@ -171,7 +171,7 @@ class ArchiveWindowsTest {
     /**
      * Runs the fixture action on the JavaFX application thread.
      *
-     * @param action operation to perform for the current selection
+     * @param action action to invoke when the command is accepted
      * @throws Exception if fixture setup, the exercised operation or cleanup fails
      */
     private static void fx(Runnable action) throws Exception {

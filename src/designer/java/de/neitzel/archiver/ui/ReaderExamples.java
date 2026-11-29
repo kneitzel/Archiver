@@ -24,7 +24,7 @@ public final class ReaderExamples {
     /** Restricts construction to the static operations on this type. */
     private ReaderExamples() {}
 
-    /** Pages used by the reader preview. */
+    /** Tracks a bounded page selection for the designer's reader toolbar. */
     public static final class Pages implements PreviewProvider<ReaderToolbar.Navigation, ApplicationContext> {
         /**
          * Identifies the model type supplied to the designer for this example.
@@ -86,7 +86,7 @@ public final class ReaderExamples {
         /**
          * Formats the one-based current and total page numbers for the preview.
          *
-         * @param index search index or position used by this operation
+         * @param index zero-based item or page position
          * @param names ordered names or patterns considered by the operation
          * @return text formatted for the current view
          */
@@ -95,7 +95,7 @@ public final class ReaderExamples {
         }
     }
 
-    /** Attachments used by the reader preview. */
+    /** Prepares disposable files used to exercise attachment open and export actions. */
     public static final class Attachments implements PreviewProvider<AttachmentToolbar.Actions, ApplicationContext> {
         /**
          * Identifies the model type supplied to the designer for this example.
@@ -167,7 +167,7 @@ public final class ReaderExamples {
          *
          * @param directory filesystem directory on which the operation acts
          * @param reader component that parses or displays the document
-         * @param mail mail account, message or metadata involved in the operation
+         * @param mail local EML path used by the attachment example
          * @param preview prepared content for display before committing or opening
          * @param selected value or rows currently selected
          * @param result completed operation or search result to process

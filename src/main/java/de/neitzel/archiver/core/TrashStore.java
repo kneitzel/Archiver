@@ -25,7 +25,7 @@ final class TrashStore {
      * Source, destination and folder information needed to replay a trash operation.
      *
      * @param item entry targeted by the operation
-     * @param source input location, object or synchronization source
+     * @param source serialized source identifier or input text
      * @param target destination of the requested operation
      * @param folders folder names or records in the current scope
      */
@@ -42,7 +42,7 @@ final class TrashStore {
     /**
      * Recognizes the application-owned trash storage path.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param path location of the file or archive entry
      * @return true for a path belonging to internal trash storage
      */
@@ -144,7 +144,7 @@ final class TrashStore {
      *
      * @param db database connection or fixture catalog
      * @param found matches accumulated so far
-     * @param includeDeleted include deleted
+     * @param includeDeleted whether the search includes recoverable deleted documents
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     static void filterSearch(Connection db, Map<String, SearchResult> found, boolean includeDeleted) throws SQLException {
@@ -176,7 +176,7 @@ final class TrashStore {
     /**
      * Journals the selected paths and moves their contents into recoverable storage.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param selected value or rows currently selected
      * @return refreshed inventory reflecting the completed archive operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -263,7 +263,7 @@ final class TrashStore {
     /**
      * Journals the restoration and returns a trashed item to the requested location.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param id identifier of the retained trash item
      * @param folder folder within the current archive or mailbox scope
      * @param name name used to register, select or present the item
@@ -309,7 +309,7 @@ final class TrashStore {
     /**
      * Purges all items currently retained by the archive trash.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @return refreshed inventory reflecting the completed archive operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -324,7 +324,7 @@ final class TrashStore {
     /**
      * Permanently removes the selected trash item and its stored content.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param ids identifiers included in this operation
      * @return refreshed inventory reflecting the completed archive operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -342,7 +342,7 @@ final class TrashStore {
     /**
      * Executes the journaled deletion of a set of retained items.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param items selected or retained items to process
      * @return refreshed inventory reflecting the completed archive operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -369,7 +369,7 @@ final class TrashStore {
     /**
      * Completes pending trash operations before the archive is presented for editing.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -388,7 +388,7 @@ final class TrashStore {
     /**
      * Resumes pending operations recorded in the trash journal.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -416,7 +416,7 @@ final class TrashStore {
     /**
      * Executes a journaled trash operation against filesystem and catalog.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param operation operation to run or journal entry to recover
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -443,7 +443,7 @@ final class TrashStore {
     /**
      * Repeats the journaled filesystem and catalog steps during recovery.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param operation operation to run or journal entry to recover
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -540,7 +540,7 @@ final class TrashStore {
     /**
      * Rolls back the pending trash operation when it cannot be completed.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param operation operation to run or journal entry to recover
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -563,7 +563,7 @@ final class TrashStore {
     /**
      * Removes internal storage left empty after moving or restoring an item.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param storage location or service retaining saved content
      */
     private static void discardEmptyContainer(Path root, String storage) {
@@ -579,7 +579,7 @@ final class TrashStore {
      * Records folder ancestry needed to restore the original subtree.
      *
      * @param db database connection or fixture catalog
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param directory filesystem directory on which the operation acts
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -679,7 +679,7 @@ final class TrashStore {
     /**
      * Records why the remaining trash operation could not be completed.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param operation operation to run or journal entry to recover
      * @param failure error to report or callback receiving a failure
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -723,7 +723,7 @@ final class TrashStore {
     /**
      * Prepares internal trash storage and validates its location.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     private static void ensureStore(Path root) throws IOException {
@@ -745,7 +745,7 @@ final class TrashStore {
     /**
      * Resolves a trash operation path and enforces the archive boundary.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param relative path relative to the archive root
      * @return location of the file or archive entry
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -762,7 +762,7 @@ final class TrashStore {
     /**
      * Opens the archive catalog for a trash operation.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @return the archive catalog for a trash operation
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -772,7 +772,7 @@ final class TrashStore {
     /**
      * Loads the current catalog-backed archive snapshot.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @return the current catalog-backed archive snapshot
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -790,7 +790,7 @@ final class TrashStore {
     /**
      * Converts a storage location to the portable archive-relative path.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param path location of the file or archive entry
      * @return stable lookup key used by the archive
      */

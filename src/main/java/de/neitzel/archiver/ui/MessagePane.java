@@ -64,8 +64,8 @@ final class MessagePane extends BorderPane implements AutoCloseable {
     /**
      * Initializes the message pane with the supplied save attachment.
      *
-     * @param saveAttachment save attachment
-     * @param openAttachment open attachment
+     * @param saveAttachment callback exporting the selected attachment
+     * @param openAttachment callback opening the selected attachment externally
      */
     MessagePane(Consumer<MessageReader.Attachment> saveAttachment,
                 Consumer<MessageReader.Attachment> openAttachment) {

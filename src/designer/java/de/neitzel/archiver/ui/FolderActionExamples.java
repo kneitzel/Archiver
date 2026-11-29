@@ -59,7 +59,7 @@ public final class FolderActionExamples implements PreviewProvider<FolderTab.Inp
     /**
      * Writes the archive metadata used by the designer fixture.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     private static void writeMetadataFiles(Path root) throws IOException {
@@ -85,7 +85,7 @@ public final class FolderActionExamples implements PreviewProvider<FolderTab.Inp
      *
      * @param file file accessed by the operation
      * @param subject subject extracted from the message headers
-     * @param date message date used for ordering or retention
+     * @param date date written to the fixture message header
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     private static void writeMail(Path file, String subject, String date) throws IOException {
@@ -250,7 +250,7 @@ public final class FolderActionExamples implements PreviewProvider<FolderTab.Inp
 
         /** Listener observing changes to the selected presentation profile. */
         private final ChangeListener<Boolean> profileChanged = (observable, before, after) -> checkReady(form.grid.stateProperty().get());
-        /** Changed retained by folder action preview. */
+        /** Listener observing changes in the sample folder grid state. */
         private final ChangeListener<GridCoordinator.State<String, Row>> changed =
                 (observable, before, after) -> checkReady(after);
 
@@ -284,9 +284,9 @@ public final class FolderActionExamples implements PreviewProvider<FolderTab.Inp
         /**
          * Creates the disposable session for the requested designer example.
          *
-         * @param owner owner of the operation or view
+         * @param owner folder view whose selection triggered the action
          * @param row row selected for display or persistence
-         * @param newTab new tab
+         * @param newTab whether to create a separate tab for this view
          */
         public void open(FolderContents owner, Row row, boolean newTab) { report("Öffnen", List.of(row)); }
         /**

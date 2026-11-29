@@ -60,7 +60,7 @@ public final class ExampleWindow implements ArchiveWindowModel {
     /**
      * Initializes the example window with the supplied open tabs.
      *
-     * @param openTabs open tabs
+     * @param openTabs callback that installs document tabs in the example docking layout
      */
     public ExampleWindow(java.util.function.BiConsumer<DockingManager, Destinations> openTabs) {
         this.openTabs = openTabs;
@@ -181,7 +181,7 @@ public final class ExampleWindow implements ArchiveWindowModel {
     /**
      * Connects the sample folder tree, trash control and docking surface to the preview model.
      *
-     * @param folders folder names or records in the current scope
+     * @param folders folder navigation tree owned by the window
      * @param trash trash inventory or control used by the view
      * @param pane JavaFX container being configured
      */

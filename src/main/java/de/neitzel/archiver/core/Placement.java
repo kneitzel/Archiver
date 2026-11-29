@@ -27,9 +27,9 @@ final class Placement {
     /**
      * Resolves the destination folder inside the archive and gathers its placement constraints.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param relative path relative to the archive root
-     * @param loadNames load names
+     * @param loadNames whether to load inherited filename rules while resolving placement
      * @return validated target folder and its effective placement rules
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -72,10 +72,10 @@ final class Placement {
     /**
      * Resolves a destination file and rejects invalid or reserved archive names.
      *
-     * @param root root directory or model that bounds this operation
-     * @param folder folder within the current archive or mailbox scope
+     * @param root directory that bounds the archive or fixture filesystem operation
+     * @param folder local directory selected for this archive operation
      * @param name name used to register, select or present the item
-     * @return resolved filesystem location
+     * @return validated absolute target for placement inside the selected archive folder
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     static Path file(Path root, Path folder, String name) throws IOException {
@@ -106,7 +106,7 @@ final class Placement {
     /**
      * Finds a collision-free filename while preserving the originally requested extension.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder local directory selected for this archive operation
      * @param name name used to register, select or present the item
      * @return name used to register, select or present the item
      */

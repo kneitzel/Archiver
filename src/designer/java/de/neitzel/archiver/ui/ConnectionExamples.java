@@ -42,7 +42,7 @@ public final class ConnectionExamples implements PreviewProvider<ConnectionForm.
     /**
      * Owns the model and lifecycle of one connection preview session.
      *
-     * @param model model presented by the current view
+     * @param model editable import or connection draft
      * @param context application context used to resolve the view and its dependencies
      */
     private record Session(ConnectionForm.Draft model, ApplicationContext context)

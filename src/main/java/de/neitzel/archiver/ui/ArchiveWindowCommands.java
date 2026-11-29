@@ -16,14 +16,14 @@ public final class ArchiveWindowCommands {
      * Builds the window command map with availability bound to the current session state.
      *
      * @param busy observable flag blocking conflicting actions while work is running
-     * @param browsingDuringScan browsing during scan
-     * @param archiveVisible archive visible
-     * @param canCloseArchive can close archive
-     * @param initialScan initial scan
-     * @param folderSelected folder selected
-     * @param canWrite can write
-     * @param entrySelected entry selected
-     * @param moveAllowed move allowed
+     * @param browsingDuringScan whether folder browsing is available before inventory completion
+     * @param archiveVisible observable flag indicating that this window displays an archive
+     * @param canCloseArchive whether the current archive session can be closed
+     * @param initialScan whether this is the first inventory scan after opening
+     * @param folderSelected whether the folder navigator has an active selection
+     * @param canWrite whether the active archive allows persistent changes
+     * @param entrySelected whether an actionable document is selected
+     * @param moveAllowed whether the selected paths can be relocated
      * @param execute callback invoked for an enabled command
      * @return the resulting entries keyed for lookup
      */

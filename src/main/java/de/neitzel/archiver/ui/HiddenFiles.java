@@ -14,7 +14,7 @@ final class HiddenFiles {
      * Filters the visible inventory using effective hidden-file expressions.
      *
      * @param snapshot current catalog and folder observations
-     * @param applicationExpression application expression
+     * @param applicationExpression user-wide filename visibility expression
      * @return distinct matching values
      */
     static Set<String> entries(LocalArchive.Snapshot snapshot, String applicationExpression) {

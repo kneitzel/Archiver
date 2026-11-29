@@ -43,14 +43,14 @@ public final class MailDialog extends MailAccountModel {
     private final ViewModelContext models = new ViewModelContext();
     /** Mail operation that owns the current busy state. */
     private AsyncCommand<?> activeRun;
-    /** Whether changed applies to the current mail dialog. */
+    /** Listener observing changes in the sample folder grid state. */
     private boolean changed;
 
     /**
      * Initializes the mail dialog with the supplied owner.
      *
-     * @param owner owner of the operation or view
-     * @param mail mail account, message or metadata involved in the operation
+     * @param owner JavaFX parent window for the dialog or failure alert
+     * @param mail coordinator for the archive's configured mail accounts
      */
     MailDialog(Window owner, MailAccounts mail) {
         this.mail = mail;
@@ -152,7 +152,7 @@ public final class MailDialog extends MailAccountModel {
     /**
      * Obtains confirmation before granting the selected server permission.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account registered local mail account and its archive root
      * @param connection open connection used by the operation
      * @param summary summary to display for the current result
      */
@@ -185,7 +185,7 @@ public final class MailDialog extends MailAccountModel {
     /**
      * Starts the selected mail synchronization phase.
      *
-     * @param mode selected synchronization or presentation mode
+     * @param mode mail operation selected in the management dialog
      */
     private void sync(Run mode) {
         sync(mode, false);
@@ -194,8 +194,8 @@ public final class MailDialog extends MailAccountModel {
     /**
      * Starts the selected mail synchronization phase.
      *
-     * @param mode selected synchronization or presentation mode
-     * @param offerRelease offer release
+     * @param mode mail operation selected in the management dialog
+     * @param offerRelease whether to offer the retention permission step after verification
      */
     private void sync(Run mode, boolean offerRelease) {
         var account = selected();
@@ -316,7 +316,7 @@ public final class MailDialog extends MailAccountModel {
         /**
          * Executes the mail operation while reporting progress to the dialog.
          *
-         * @param progress recipient of progress updates or saved reading position
+         * @param progress callback receiving synchronization or scan progress
          * @return value produced by the supplied operation
          * @throws Exception if the underlying operation cannot be completed
          */
@@ -508,7 +508,7 @@ public final class MailDialog extends MailAccountModel {
         /**
          * Replaces the accounts and restores a matching selection when possible.
          *
-         * @param accounts available mail accounts
+         * @param accounts control displaying the configured mail accounts
          */
         void installAccounts(ListView<Account> accounts) {
             dialog.installAccounts(accounts);

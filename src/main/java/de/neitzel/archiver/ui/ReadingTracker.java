@@ -21,7 +21,7 @@ final class ReadingTracker {
      * Initializes the reading tracker with the supplied storage.
      *
      * @param storage location or service retaining saved content
-     * @param status processing outcome shown to the caller or view
+     * @param status label receiving reader status and persistence errors
      */
     ReadingTracker(ReadingProgress storage, Label status) {
         this.storage = storage;

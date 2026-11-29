@@ -5,7 +5,7 @@ import de.neitzel.archiver.archive.MessageReader.Headers;
 /**
  * Metadata extracted from a document and cached with its indexed content.
  *
- * @param mail mail account, message or metadata involved in the operation
+ * @param mail prepared message with its local MIME reader and preview
  * @param book book metadata or opened publication
  */
 public record DocumentMetadata(Mail mail, Book book) {
@@ -18,7 +18,7 @@ public record DocumentMetadata(Mail mail, Book book) {
      * @param sender sender extracted from the archived message
      * @param recipient message recipients from the envelope
      * @param cc carbon-copy recipients from the message header
-     * @param sentEpochSecond sent epoch second
+     * @param sentEpochSecond mail sending time in seconds since the Unix epoch
      */
     public record Mail(String sender, String recipient, String cc, Long sentEpochSecond) {}
     /**

@@ -69,7 +69,7 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
      *
      * @param id identifier of the requested designer example
      * @param directory filesystem directory on which the operation acts
-     * @param model model presented by the current view
+     * @param model editable import or connection draft
      * @param context application context used to resolve the view and its dependencies
      */
     private record Session(String id, Path directory, ImportForm.Draft model, ImportContext context)
@@ -155,7 +155,7 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
         /**
          * Initializes the retry scenario for import preview with the supplied model.
          *
-         * @param model model presented by the current view
+         * @param model editable import or connection draft
          */
         RetryScenario(ImportForm.Draft model) {
             this.model = model;
@@ -164,7 +164,7 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
         /**
          * Installs the retry scenario controls and connects them to the managed draft.
          *
-         * @param form form
+         * @param form loaded FXML form being connected to its model
          */
         void attach(ImportForm form) {
             launch.setId("example-import-open");
@@ -179,7 +179,7 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
         /**
          * Opens the import dialog or returns focus to the existing preview dialog.
          *
-         * @param form form
+         * @param form loaded FXML form being connected to its model
          */
         private void openDialog(ImportForm form) {
             if (dialog != null && dialog.isShowing()) return;
@@ -227,7 +227,7 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
         /**
          * Releases the queued import operation so the example can continue.
          *
-         * @param failImport fail import
+         * @param failImport whether to exercise the fixture's failure path
          */
         private void release(boolean failImport) {
             var task = queued;

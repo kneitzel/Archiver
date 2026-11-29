@@ -35,7 +35,7 @@ class DocumentOpeningTest {
     /**
      * Runs the fixture action on the JavaFX application thread.
      *
-     * @param action operation to perform for the current selection
+     * @param action action to invoke when the command is accepted
      * @throws Exception if fixture setup, the exercised operation or cleanup fails
      */
     private static void fx(Runnable action) throws Exception {
@@ -211,7 +211,7 @@ class DocumentOpeningTest {
      * @param stage JavaFX window containing the controls
      * @param details view presenting document metadata and tags
      * @param caption text describing the currently displayed item
-     * @return whether the operation applies in the current state
+     * @return true when the reader displays the requested picture
      */
     private static boolean pictureShows(Stage stage, DocumentDetails details, String caption) {
         var label = (Label) details.getParent().lookup("#image-position");

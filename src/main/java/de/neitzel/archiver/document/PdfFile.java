@@ -75,7 +75,7 @@ public final class PdfFile implements AutoCloseable {
      * Builds a stable text anchor for a page when extraction is permitted.
      *
      * @param page page being requested or displayed
-     * @return the resulting text
+     * @return page text fingerprint, or empty text when extraction is unavailable
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     public synchronized String anchor(int page) throws IOException {

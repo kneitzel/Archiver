@@ -102,7 +102,7 @@ public final class ArchiveIndex {
         /**
          * Validates the proposed local mail destination against the archive placement policy.
          *
-         * @param folder folder within the current archive or mailbox scope
+         * @param folder local directory selected for this archive operation
          * @throws IOException if the message exchange or local file access fails
          */
         void check(Path folder) throws IOException;
@@ -120,7 +120,7 @@ public final class ArchiveIndex {
     /**
      * Applies the enclosing archive's placement policy when it supplies one.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder local directory selected for this archive operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     void validateMailPlacement(Path folder) throws IOException {
@@ -132,10 +132,10 @@ public final class ArchiveIndex {
     /**
      * Initializes the archive index with the supplied archive.
      *
-     * @param archive archive session or root being accessed
+     * @param archive validated root containing the archived EML messages
      * @param database SQLite catalog or index backing the operation
      * @param reader component that parses or displays the document
-     * @param owner owner of the operation or view
+     * @param owner numeric account identifier assigned to the indexed row
      */
     ArchiveIndex(ArchiveFolder archive, Path database, MessageReader reader, long owner) {
         this(archive, database, reader, owner, null);
@@ -144,11 +144,11 @@ public final class ArchiveIndex {
     /**
      * Initializes the archive index with the supplied archive.
      *
-     * @param archive archive session or root being accessed
+     * @param archive validated root containing the archived EML messages
      * @param database SQLite catalog or index backing the operation
      * @param reader component that parses or displays the document
-     * @param owner owner of the operation or view
-     * @param mailPlacement mail placement
+     * @param owner numeric account identifier assigned to the indexed row
+     * @param mailPlacement placement check supplied by the enclosing archive
      */
     ArchiveIndex(ArchiveFolder archive, Path database, MessageReader reader, long owner,
                  MailPlacement mailPlacement) {
@@ -162,8 +162,8 @@ public final class ArchiveIndex {
     /**
      * Initializes the index for the selected local EML archive.
      *
-     * @param archive archive session or root being accessed
-     * @param cacheDirectory cache directory
+     * @param archive validated root containing the archived EML messages
+     * @param cacheDirectory directory holding the per-user mail search index
      * @param reader component that parses or displays the document
      * @return search index or position used by this operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -321,7 +321,7 @@ public final class ArchiveIndex {
      * @param sent timestamp reported by the message
      * @param snippet excerpt surrounding the search match
      * @param unreadable number or state of files that could not be indexed
-     * @param owner owner of the operation or view
+     * @param owner numeric account identifier assigned to the indexed row
      * @param status processing outcome shown to the caller or view
      * @param origin source assigned to the indexed result
      */
@@ -446,7 +446,7 @@ public final class ArchiveIndex {
      * Walks the mail root and publishes the updated index after a successful traversal.
      *
      * @param rebuild whether to reconstruct derived data even for unchanged files
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress callback receiving scan progress counts
      * @return counts of indexed messages, unreadable files and discovered folders
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -599,7 +599,7 @@ public final class ArchiveIndex {
     /**
      * Looks up the synchronization state attached to an indexed local message.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account numeric catalog account identifier used to scope database rows
      * @param path location of the file or archive entry
      * @return matching entry when present
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -626,7 +626,7 @@ public final class ArchiveIndex {
      * @param statement prepared statement to bind or execute
      * @param match matched rule or search expression
      * @param folder folder within the current archive or mailbox scope
-     * @return the resulting count or position
+     * @return next available SQL parameter index
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     private static int bindScope(PreparedStatement statement, String match, String folder)
@@ -646,7 +646,7 @@ public final class ArchiveIndex {
     /**
      * Locates the interprocess lock used to serialize imports for this archive.
      *
-     * @return resolved filesystem location
+     * @return filesystem path of the lock file shared by concurrent importers
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     Path importLock() throws IOException {
@@ -680,7 +680,7 @@ public final class ArchiveIndex {
     /**
      * Derives a stable digest from the archive root for its per-user cache location.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @return stable lookup key used by the archive
      */
     private static String cacheKey(Path root) {
@@ -726,10 +726,10 @@ public final class ArchiveIndex {
          * Initializes the archive scan for archive index with the supplied rebuild.
          *
          * @param rebuild whether to reconstruct derived data even for unchanged files
-         * @param progress recipient of progress updates or saved reading position
-         * @param folder folder within the current archive or mailbox scope
+         * @param progress callback receiving scan progress counts
+         * @param folder statement that records a visited mail folder in the index
          * @param seen objects encountered during traversal
-         * @param prior earlier observation or prepared lookup
+         * @param prior lookup of the file stamp from the previous scan
          * @param upsert statement for inserting or updating indexed entries
          */
         private ArchiveScan(boolean rebuild, IntConsumer progress, PreparedStatement folder, PreparedStatement seen,

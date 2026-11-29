@@ -380,7 +380,7 @@ class FolderViewControlsTest {
      *
      * @param contents entries or view associated with the current folder
      * @param grid DataGrid whose presentation or selection is accessed
-     * @param profiles profiles
+     * @param profiles named grid layouts available for assignment to a folder
      * @param save callback to persist the accepted change
      * @param clear command that resets the current selection or layout
      */
@@ -391,10 +391,10 @@ class FolderViewControlsTest {
      * Constructs a live folder view and binds its test controls.
      *
      * @param settings configuration values used for the operation
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param snapshot current catalog and folder observations
      * @param failure error to report or callback receiving a failure
-     * @return the controls produced by this operation
+     * @return bound grid and editing controls for the folder-view fixture
      */
     @SuppressWarnings("unchecked")
     private static Controls open(FolderViewSettings settings, LocalArchive archive, LocalArchive.Snapshot snapshot,
@@ -426,7 +426,7 @@ class FolderViewControlsTest {
      * Runs the fixture action on the JavaFX application thread.
      *
      * @param <T> type of the value produced by the operation
-     * @param action operation to perform for the current selection
+     * @param action operation to execute on the JavaFX thread
      * @return value produced by the supplied operation
      * @throws Exception if fixture setup, the exercised operation or cleanup fails
      */

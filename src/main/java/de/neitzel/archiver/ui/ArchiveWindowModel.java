@@ -79,7 +79,7 @@ public interface ArchiveWindowModel {
     /**
      * Connects the window's folder tree, trash control and docking pane to its model.
      *
-     * @param folders folder names or records in the current scope
+     * @param folders folder navigation tree owned by the window
      * @param trash trash inventory or control used by the view
      * @param pane JavaFX container being configured
      */

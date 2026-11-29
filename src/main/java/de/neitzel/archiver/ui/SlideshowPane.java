@@ -40,7 +40,7 @@ final class SlideshowPane extends BorderPane implements AutoCloseable {
     /**
      * Captures the slideshow pane state with a defensive copy of the supplied collection.
      *
-     * @param archive archive session or root being accessed
+     * @param archive open document archive supplying the inventory and catalog
      * @param images image resources available within the document
      * @param start initial offset or reader location
      */
@@ -73,7 +73,7 @@ final class SlideshowPane extends BorderPane implements AutoCloseable {
     /**
      * Cancels stale loading and requests the next slideshow image.
      *
-     * @param index search index or position used by this operation
+     * @param index zero-based item or page position
      */
     private void show(int index) {
         timer.stop();

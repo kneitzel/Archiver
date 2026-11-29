@@ -22,7 +22,7 @@ public final class SavedDocumentForm implements HasViewModel, AutoCloseable {
     /** Subscriptions disconnected when the bound view is released. */
     private Subscription listeners = Subscription.EMPTY;
 
-    /** State used by the saved document form. */
+    /** Exposes the current sample document tags and HTML for designer bindings. */
     public static final class State extends ViewModel {
         /** Document being opened, indexed or edited. */
         private final SavedDocuments.Model document;
