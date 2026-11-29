@@ -63,7 +63,7 @@ public final class MailDialog extends MailAccountModel {
             }
         });
         try {
-            var view = ViewLoader.load(MailDialog.class.getResource("MailControls.fxml"), this, CONTROLLERS, models);
+            var view = ViewLoader.loadWithDependencies(MailDialog.class.getResource("MailControls.fxml"), this, ArchiveViews.dependencies(CONTROLLERS), models);
             window.setScene(new Scene(view.getRoot(), 735, 485));
         } catch (RuntimeException failure) {
             models.close();

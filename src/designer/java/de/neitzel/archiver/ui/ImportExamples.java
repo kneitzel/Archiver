@@ -1,5 +1,6 @@
 package de.neitzel.archiver.ui;
 
+import de.neitzel.fx.view.ViewDependencies;
 import de.neitzel.archiver.core.LocalArchive;
 import de.neitzel.fxdesigner.preview.PreviewProvider;
 import de.neitzel.fxdesigner.preview.PreviewSession;
@@ -18,7 +19,7 @@ import javafx.scene.layout.HBox;
 import java.util.concurrent.CompletionStage;
 
 /** Each import draft sees its own real source, archive folders and occupied destination name. */
-public final class ImportExamples implements PreviewProvider<ImportForm.Draft, ApplicationContext> {
+public final class ImportExamples implements PreviewProvider<ImportForm.Draft, ViewDependencies> {
     /**
      * Identifies the model type supplied to the designer for this example.
      *
@@ -33,7 +34,7 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
      * @return the disposable session for the requested designer example
      * @throws Exception if the underlying operation cannot be completed
      */
-    public PreviewSession<ImportForm.Draft, ApplicationContext> open(String id) throws Exception {
+    public PreviewSession<ImportForm.Draft, ViewDependencies> open(String id) throws Exception {
         if (!List.of("import-free", "import-collision", "import-busy", "import-retry").contains(id)) {
             throw new IllegalArgumentException("Unknown import example " + id);
         }
@@ -70,33 +71,36 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
      * @param id identifier of the requested designer example
      * @param directory filesystem directory on which the operation acts
      * @param model editable import or connection draft
-     * @param context application context used to resolve the view and its dependencies
+     * @param services application context used to resolve the view and its dependencies
      */
-    private record Session(String id, Path directory, ImportForm.Draft model, ImportContext context)
-            implements PreviewSession<ImportForm.Draft, ApplicationContext> {
+    private record Session(String id, Path directory, ImportForm.Draft model, ImportContext services)
+            implements PreviewSession<ImportForm.Draft, ViewDependencies> {
         /**
          * Initializes the session for import preview with the supplied id.
          *
          * @param id identifier of the requested designer example
          * @param directory filesystem directory on which the operation acts
          * @param model model presented by the current view
-         * @param context application context used to resolve the view and its dependencies
+         * @param services application context used to resolve the view and its dependencies
          */
         private Session {
-            if (id.equals("import-retry")) context.retry = new RetryScenario(model);
+            if (id.equals("import-retry")) services.retry = new RetryScenario(model);
         }
+        /** {@inheritDoc} */
+        @Override public ViewDependencies context() { return ArchiveViews.dependencies(services); }
+
         /**
          * Signals that the example view can be inspected by the designer.
          *
          * @return completion signal for the requested view lifecycle transition
          */
         public CompletionStage<Void> ready() {
-            var draft = context.form.getDraft();
+            var draft = services.form.getDraft();
             if (id.equals("import-collision")) draft.nameProperty().set("Rechnung.md");
             if (id.equals("import-busy") && draft.beginImport() == null) {
                 throw new IllegalStateException("Expected an available import destination");
             }
-            if (context.retry != null) context.retry.attach(context.form);
+            if (services.retry != null) services.retry.attach(services.form);
             return CompletableFuture.completedFuture(null);
         }
 
@@ -106,7 +110,7 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
          * @throws Exception if the underlying operation cannot be completed
          */
         public void close() throws Exception {
-            try (var archive = model.archive(); var retry = context.retry) {
+            try (var archive = model.archive(); var retry = services.retry) {
                 // Close the dialog and worker while the sample archive is still open.
             } finally {
                 deleteDirectory(directory);

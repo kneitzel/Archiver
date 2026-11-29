@@ -1,12 +1,14 @@
 package de.neitzel.archiver.preview;
 
+import de.neitzel.archiver.ui.ArchiveViews;
+import de.neitzel.fx.view.ViewDependencies;
 import de.neitzel.archiver.ui.ArchiveWindowController;
 import de.neitzel.fxdesigner.preview.PreviewProvider;
 import de.neitzel.fxdesigner.preview.PreviewSession;
 import de.neitzel.injection.ApplicationContext;
 
 /** Supplies disposable archive model fixtures to the JavaFX designer. */
-public final class ArchivePreviewProvider implements PreviewProvider<ExampleWindow, ApplicationContext> {
+public final class ArchivePreviewProvider implements PreviewProvider<ExampleWindow, ViewDependencies> {
     /**
      * Identifies the model type supplied to the designer for this example.
      *
@@ -20,9 +22,9 @@ public final class ArchivePreviewProvider implements PreviewProvider<ExampleWind
      * @param id identifier of the requested designer example
      * @return the disposable session for the requested designer example
      */
-    public PreviewSession<ExampleWindow, ApplicationContext> open(String id) {
+    public PreviewSession<ExampleWindow, ViewDependencies> open(String id) {
         if (!id.equals("archive-window")) throw new IllegalArgumentException("Unknown example " + id);
-        return new Session(new ExampleWindow(), new ApplicationContext(ArchiveWindowController.class));
+        return new Session(new ExampleWindow(), ArchiveViews.dependencies(new ApplicationContext(ArchiveWindowController.class)));
     }
 
     /**
@@ -31,8 +33,8 @@ public final class ArchivePreviewProvider implements PreviewProvider<ExampleWind
      * @param model model presented by the current view
      * @param context application context used to resolve the view and its dependencies
      */
-    private record Session(ExampleWindow model, ApplicationContext context)
-            implements PreviewSession<ExampleWindow, ApplicationContext> {
+    private record Session(ExampleWindow model, ViewDependencies context)
+            implements PreviewSession<ExampleWindow, ViewDependencies> {
         /** Ends the example session and releases its owned resources. */
         public void close() { model.releaseWindowControls(); }
     }

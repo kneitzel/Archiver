@@ -136,8 +136,8 @@ final class ConnectionDialog {
         dialog.setTitle(TEXTS.text("server.connection"));
         var draft = new ConnectionForm.Draft(source == null ? null : source.profile());
         try (var models = new ViewModelContext();
-             var view = ViewLoader.load(ConnectionDialog.class.getResource("ConnectionForm.fxml"),
-                     draft, CONTROLLERS, models)) {
+             var view = ViewLoader.loadWithDependencies(ConnectionDialog.class.getResource("ConnectionForm.fxml"),
+                     draft, ArchiveViews.dependencies(CONTROLLERS), models)) {
             var fields = (ConnectionForm.Fields) view.getViewModel();
             dialog.getDialogPane().setContent(view.getRoot());
             var save = new ButtonType(TEXTS.text("server.save"), ButtonBar.ButtonData.OK_DONE);

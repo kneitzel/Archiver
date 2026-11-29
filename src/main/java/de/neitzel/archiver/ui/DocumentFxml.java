@@ -27,7 +27,7 @@ record DocumentFxml(LoadedView view, ViewModelContext models) implements AutoClo
         var models = new ViewModelContext();
         try {
             return new DocumentFxml(
-                    ViewLoader.load(DocumentFxml.class.getResource(name), model, CONTROLLERS, models), models);
+                    ViewLoader.loadWithDependencies(DocumentFxml.class.getResource(name), model, ArchiveViews.dependencies(CONTROLLERS), models), models);
         } catch (RuntimeException | Error failure) {
             try {
                 models.close();

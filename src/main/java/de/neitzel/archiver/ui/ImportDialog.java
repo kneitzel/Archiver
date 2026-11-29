@@ -68,8 +68,8 @@ final class ImportDialog extends Dialog<Boolean> {
 
         var models = new ViewModelContext();
         try {
-            var view = ViewLoader.load(ImportForm.class.getResource("ImportForm.fxml"),
-                    new ImportForm.Draft(archive, source, availableFolders, initial), CONTROLLERS, models);
+            var view = ViewLoader.loadWithDependencies(ImportForm.class.getResource("ImportForm.fxml"),
+                    new ImportForm.Draft(archive, source, availableFolders, initial), ArchiveViews.dependencies(CONTROLLERS), models);
             draft = (ImportForm.DraftViewModel) view.getViewModel();
             var pane = getDialogPane();
             pane.setContent(view.getRoot());

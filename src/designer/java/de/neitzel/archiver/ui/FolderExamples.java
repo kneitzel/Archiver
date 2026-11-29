@@ -1,5 +1,6 @@
 package de.neitzel.archiver.ui;
 
+import de.neitzel.fx.view.ViewDependencies;
 import de.neitzel.archiver.core.LocalArchive.Entry;
 import de.neitzel.fxdesigner.preview.PreviewProvider;
 import de.neitzel.fxdesigner.preview.PreviewSession;
@@ -13,7 +14,7 @@ import javafx.collections.ObservableList;
 import javafx.util.Subscription;
 
 /** Loads local folder rows into the same grid and controller used by the archive browser. */
-public final class FolderExamples implements PreviewProvider<FolderTab.Input, ApplicationContext> {
+public final class FolderExamples implements PreviewProvider<FolderTab.Input, ViewDependencies> {
     /**
      * Identifies the model type supplied to the designer for this example.
      *
@@ -27,13 +28,13 @@ public final class FolderExamples implements PreviewProvider<FolderTab.Input, Ap
      * @param id identifier of the requested designer example
      * @return the disposable session for the requested designer example
      */
-    public PreviewSession<FolderTab.Input, ApplicationContext> open(String id) {
+    public PreviewSession<FolderTab.Input, ViewDependencies> open(String id) {
         if (!List.of("archive-folder", "folder-groups").contains(id)) throw new IllegalArgumentException("Unknown example " + id);
         return new Session(id);
     }
 
     /** Owns the model and lifecycle of one folder preview session. */
-    private static final class Session implements FolderTab.Owner, PreviewSession<FolderTab.Input, ApplicationContext> {
+    private static final class Session implements FolderTab.Owner, PreviewSession<FolderTab.Input, ViewDependencies> {
         /** Rows in the order supplied by the caller. */
         private final ObservableList<FolderContents.Row> rows;
 
@@ -104,7 +105,7 @@ public final class FolderExamples implements PreviewProvider<FolderTab.Input, Ap
          *
          * @return services
          */
-        public ApplicationContext context() { return services; }
+        public ViewDependencies context() { return ArchiveViews.dependencies(services); }
         /**
          * Returns observable get read only exposed to the view for folder preview.
          *

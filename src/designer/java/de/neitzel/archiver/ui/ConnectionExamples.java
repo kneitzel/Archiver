@@ -1,5 +1,6 @@
 package de.neitzel.archiver.ui;
 
+import de.neitzel.fx.view.ViewDependencies;
 import de.neitzel.archiver.archive.ArchiveDatabase.Profile;
 import de.neitzel.fx.i18n.Localizer;
 import de.neitzel.fxdesigner.preview.PreviewProvider;
@@ -9,7 +10,7 @@ import java.util.List;
 import java.util.Locale;
 
 /** Localized forms backed by a fresh draft. Opening the sample needs no mail connection. */
-public final class ConnectionExamples implements PreviewProvider<ConnectionForm.Draft, ApplicationContext> {
+public final class ConnectionExamples implements PreviewProvider<ConnectionForm.Draft, ViewDependencies> {
     /**
      * Identifies the model type supplied to the designer for this example.
      *
@@ -25,7 +26,7 @@ public final class ConnectionExamples implements PreviewProvider<ConnectionForm.
      * @param id identifier of the requested designer example
      * @return the disposable session for the requested designer example
      */
-    public PreviewSession<ConnectionForm.Draft, ApplicationContext> open(String id) {
+    public PreviewSession<ConnectionForm.Draft, ViewDependencies> open(String id) {
         var profile = switch (id) {
             case "connection-imap" -> new Profile("IMAP", "imap.example.org", "anna@example.org",
                     "", 993, "TLS", List.of("INBOX", "Rechnungen"), 30);
@@ -36,7 +37,7 @@ public final class ConnectionExamples implements PreviewProvider<ConnectionForm.
         var services = new ApplicationContext(ConnectionForm.class);
         services.addSingleton(Localizer.class, new Localizer(Locale.GERMAN, Locale.GERMAN,
                 new Localizer.Catalog(ArchiverApp.class, "Archiver", "de.neitzel.archiver")));
-        return new Session(new ConnectionForm.Draft(profile), services);
+        return new Session(new ConnectionForm.Draft(profile), ArchiveViews.dependencies(services));
     }
 
     /**
@@ -45,8 +46,8 @@ public final class ConnectionExamples implements PreviewProvider<ConnectionForm.
      * @param model editable import or connection draft
      * @param context application context used to resolve the view and its dependencies
      */
-    private record Session(ConnectionForm.Draft model, ApplicationContext context)
-            implements PreviewSession<ConnectionForm.Draft, ApplicationContext> {
+    private record Session(ConnectionForm.Draft model, ViewDependencies context)
+            implements PreviewSession<ConnectionForm.Draft, ViewDependencies> {
         /** Ends the example session and releases its owned resources. */
         public void close() {}
     }

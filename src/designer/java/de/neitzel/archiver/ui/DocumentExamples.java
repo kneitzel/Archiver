@@ -1,5 +1,6 @@
 package de.neitzel.archiver.ui;
 
+import de.neitzel.fx.view.ViewDependencies;
 import de.neitzel.archiver.core.LocalArchive.Entry;
 import de.neitzel.fxdesigner.preview.PreviewProvider;
 import de.neitzel.fxdesigner.preview.PreviewSession;
@@ -93,7 +94,7 @@ public final class DocumentExamples {
     }
 
     /** Provides an HTML-document model backed by disposable sample files. */
-    public static final class Html implements PreviewProvider<HtmlDocumentForm.Model, ApplicationContext> {
+    public static final class Html implements PreviewProvider<HtmlDocumentForm.Model, ViewDependencies> {
         /**
          * Identifies the model type supplied to the designer for this example.
          *
@@ -107,7 +108,7 @@ public final class DocumentExamples {
          * @return model presented by the current view
          * @throws IOException if the required file cannot be accessed or its contents are invalid
          */
-        public PreviewSession<HtmlDocumentForm.Model, ApplicationContext> open(String id) throws IOException {
+        public PreviewSession<HtmlDocumentForm.Model, ViewDependencies> open(String id) throws IOException {
             var sample = switch (id) {
                 case "html-invoice" -> Sample.INVOICE;
                 case "html-delivery" -> Sample.DELIVERY;
@@ -127,7 +128,7 @@ public final class DocumentExamples {
                 final CompletableFuture<Void> loaded = new CompletableFuture<>();
                 Subscription loading = Subscription.EMPTY;
                 public HtmlDocumentForm.Model model() { return model; }
-                public ApplicationContext context() { return context; }
+                public ViewDependencies context() { return ArchiveViews.dependencies(context); }
                 public CompletionStage<Void> ready() {
                     var viewer = context.form.getArticle();
                     loading = viewer.loadingProperty().subscribe(active -> {
@@ -144,7 +145,7 @@ public final class DocumentExamples {
     }
 
     /** Provides a tag model with example editing and busy states. */
-    public static final class Tag implements PreviewProvider<DocumentTag.Model, ApplicationContext> {
+    public static final class Tag implements PreviewProvider<DocumentTag.Model, ViewDependencies> {
         /**
          * Identifies the model type supplied to the designer for this example.
          *
@@ -158,7 +159,7 @@ public final class DocumentExamples {
          * @param id identifier of the requested designer example
          * @return the disposable session for the requested designer example
          */
-        public PreviewSession<DocumentTag.Model, ApplicationContext> open(String id) {
+        public PreviewSession<DocumentTag.Model, ViewDependencies> open(String id) {
             if (!id.equals("document-tag")) throw new IllegalArgumentException(id);
             var readonly = new CheckBox("Schreibgeschützt");
             readonly.setId("example-tag-readonly");
@@ -181,7 +182,7 @@ public final class DocumentExamples {
     }
 
     /** Provides the selected archive entry and callbacks for the document details preview. */
-    public static final class Details implements PreviewProvider<DocumentDetailsForm.Model, ApplicationContext> {
+    public static final class Details implements PreviewProvider<DocumentDetailsForm.Model, ViewDependencies> {
         /**
          * Identifies the model type supplied to the designer for this example.
          *
@@ -194,7 +195,7 @@ public final class DocumentExamples {
          * @param id identifier of the requested designer example
          * @return the disposable session for the requested designer example
          */
-        public PreviewSession<DocumentDetailsForm.Model, ApplicationContext> open(String id) {
+        public PreviewSession<DocumentDetailsForm.Model, ViewDependencies> open(String id) {
             var sample = switch (id) {
                 case "details-invoice", "details-readonly", "details-busy" -> Sample.INVOICE;
                 case "details-delivery" -> Sample.DELIVERY;
@@ -205,7 +206,7 @@ public final class DocumentExamples {
     }
 
     /** Owns the example document metadata and the form that displays its tags. */
-    private static final class DetailsSession implements PreviewSession<DocumentDetailsForm.Model, ApplicationContext> {
+    private static final class DetailsSession implements PreviewSession<DocumentDetailsForm.Model, ViewDependencies> {
         /** Application context used to resolve the view and its dependencies. */
         final FormExample.Context<DocumentDetailsForm> context = new FormExample.Context<>(DocumentDetailsForm.class);
         /** Bound model providing data and callbacks for the current view. */
@@ -235,7 +236,7 @@ public final class DocumentExamples {
          *
          * @return application context used to resolve the view and its dependencies
          */
-        public ApplicationContext context() { return context; }
+        public ViewDependencies context() { return ArchiveViews.dependencies(context); }
         /**
          * Signals that the example view can be inspected by the designer.
          *

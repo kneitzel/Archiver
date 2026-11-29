@@ -1,5 +1,6 @@
 package de.neitzel.archiver.ui;
 
+import de.neitzel.fx.view.ViewDependencies;
 import de.neitzel.archiver.core.LocalArchive;
 import de.neitzel.archiver.ui.FolderContents.Row;
 import de.neitzel.fxdesigner.preview.PreviewProvider;
@@ -29,7 +30,7 @@ import org.apache.pdfbox.pdmodel.*;
 import org.apache.pdfbox.pdmodel.font.*;
 
 /** A private archive with the ordinary folder grid, FTS and display profiles. */
-public final class FolderActionExamples implements PreviewProvider<FolderTab.Input, ApplicationContext> {
+public final class FolderActionExamples implements PreviewProvider<FolderTab.Input, ViewDependencies> {
     /**
      * Identifies the model type supplied to the designer for this example.
      *
@@ -44,7 +45,7 @@ public final class FolderActionExamples implements PreviewProvider<FolderTab.Inp
      * @return current archive or preview session
      * @throws Exception if the underlying operation cannot be completed
      */
-    public PreviewSession<FolderTab.Input, ApplicationContext> open(String id) throws Exception {
+    public PreviewSession<FolderTab.Input, ViewDependencies> open(String id) throws Exception {
         if (!Set.of("folder-actions", "folder-metadata", "folder-readonly").contains(id)) throw new IllegalArgumentException(id);
         var session = new Session(Files.createTempDirectory("archiver-folder-preview-"), id);
         try {
@@ -115,7 +116,7 @@ public final class FolderActionExamples implements PreviewProvider<FolderTab.Inp
     }
 
     /** Owns the model and lifecycle of one folder action preview session. */
-    private static final class Session implements PreviewSession<FolderTab.Input, ApplicationContext>, FolderContents.RowActions {
+    private static final class Session implements PreviewSession<FolderTab.Input, ViewDependencies>, FolderContents.RowActions {
         /** Filesystem directory on which the operation acts. */
         private final Path directory;
         /** Application context used to resolve the view and its dependencies. */
@@ -214,7 +215,7 @@ public final class FolderActionExamples implements PreviewProvider<FolderTab.Inp
          *
          * @return application context used to resolve the view and its dependencies
          */
-        public ApplicationContext context() { return context; }
+        public ViewDependencies context() { return ArchiveViews.dependencies(context); }
 
         /**
          * Signals that the example view can be inspected by the designer.

@@ -348,7 +348,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         canBrowse = availability(() -> actions != null && !actions.busy());
         getStyleClass().add("archive-folder-contents");
         if (loadView) {
-            var loaded = ViewLoader.load(FolderTab.class.getResource("FolderTab.fxml"), input(), CONTROLLERS, models);
+            var loaded = ViewLoader.loadWithDependencies(FolderTab.class.getResource("FolderTab.fxml"), input(), ArchiveViews.dependencies(CONTROLLERS), models);
             getChildren().setAll(loaded.getRoot());
             VBox.setVgrow(loaded.getRoot(), Priority.ALWAYS);
             connect();

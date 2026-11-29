@@ -1,5 +1,6 @@
 package de.neitzel.archiver.ui;
 
+import de.neitzel.fx.view.ViewDependencies;
 import de.neitzel.archiver.archive.ArchiveDatabase.*;
 import de.neitzel.archiver.archive.MailAccounts.Phase;
 import de.neitzel.archiver.core.LocalArchive.*;
@@ -23,7 +24,7 @@ public final class ManagementExamples {
     private ManagementExamples() {}
 
     /** Provides editable account-management examples without connecting to a mail server. */
-    public static final class Accounts implements PreviewProvider<MailAccountModel, ApplicationContext> {
+    public static final class Accounts implements PreviewProvider<MailAccountModel, ViewDependencies> {
         /**
          * Identifies the model type supplied to the designer for this example.
          *
@@ -36,7 +37,7 @@ public final class ManagementExamples {
          * @param id identifier of the requested designer example
          * @return the disposable session for the requested designer example
          */
-        public PreviewSession<MailAccountModel, ApplicationContext> open(String id) {
+        public PreviewSession<MailAccountModel, ViewDependencies> open(String id) {
             boolean busy = switch (id) {
                 case "accounts-idle" -> false;
                 case "accounts-busy" -> true;
@@ -84,7 +85,7 @@ public final class ManagementExamples {
     }
 
     /** Provides retained sample entries for the archive trash preview. */
-    public static final class Trash implements PreviewProvider<TrashPane.Session, ApplicationContext> {
+    public static final class Trash implements PreviewProvider<TrashPane.Session, ViewDependencies> {
         /**
          * Identifies the model type supplied to the designer for this example.
          *
@@ -97,7 +98,7 @@ public final class ManagementExamples {
          * @param id identifier of the requested designer example
          * @return the disposable session for the requested designer example
          */
-        public PreviewSession<TrashPane.Session, ApplicationContext> open(String id) {
+        public PreviewSession<TrashPane.Session, ViewDependencies> open(String id) {
             var data = new TrashData();
             switch (id) {
                 case "trash-full" -> data.populate();

@@ -184,8 +184,8 @@ class MailControlsTest {
             services.addSingleton(Localizer.class, MailLanguage.LANGUAGES);
             var fxml = ConnectionForm.class.getResource("ConnectionForm.fxml");
             try (var models = new ViewModelContext();
-                 var first = ViewLoader.load(fxml, new ConnectionForm.Draft(imap(14)), services, models);
-                 var second = ViewLoader.load(fxml, new ConnectionForm.Draft(null), services, models)) {
+                 var first = ViewLoader.loadWithDependencies(fxml, new ConnectionForm.Draft(imap(14)), ArchiveViews.dependencies(services), models);
+                 var second = ViewLoader.loadWithDependencies(fxml, new ConnectionForm.Draft(null), ArchiveViews.dependencies(services), models)) {
                 var firstFields = (ConnectionForm.Fields) first.getViewModel();
                 var root = first.getRoot();
                 assertFalse(root.lookup("#port").isDisable());

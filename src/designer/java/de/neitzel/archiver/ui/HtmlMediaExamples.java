@@ -1,5 +1,6 @@
 package de.neitzel.archiver.ui;
 
+import de.neitzel.fx.view.ViewDependencies;
 import de.neitzel.fx.control.HtmlViewer;
 import de.neitzel.fxdesigner.preview.PreviewProvider;
 import de.neitzel.fxdesigner.preview.PreviewSession;
@@ -16,18 +17,18 @@ import javafx.scene.layout.BorderPane;
 import javafx.util.Subscription;
 
 /** Provides the bound document and a different loopback image for each additional viewer. */
-public final class HtmlMediaExamples implements PreviewProvider<HtmlDocumentForm.Model, ApplicationContext> {
+public final class HtmlMediaExamples implements PreviewProvider<HtmlDocumentForm.Model, ViewDependencies> {
     /** {@inheritDoc} */
     @Override public Class<HtmlDocumentForm.Model> modelType() { return HtmlDocumentForm.Model.class; }
 
     /** {@inheritDoc} */
-    @Override public PreviewSession<HtmlDocumentForm.Model, ApplicationContext> open(String id) throws IOException {
+    @Override public PreviewSession<HtmlDocumentForm.Model, ViewDependencies> open(String id) throws IOException {
         if (!id.equals("html-viewer-reference")) throw new IllegalArgumentException(id);
         return new Session();
     }
 
     /** Owns the model and lifecycle of one HTML media preview session. */
-    private static final class Session implements PreviewSession<HtmlDocumentForm.Model, ApplicationContext> {
+    private static final class Session implements PreviewSession<HtmlDocumentForm.Model, ViewDependencies> {
         /** Application context used to resolve the view and its dependencies. */
         private final FormExample.Context<HtmlDocumentForm> context = new FormExample.Context<>(HtmlDocumentForm.class);
         /** Loopback server supplying the sample receipt image. */
@@ -105,7 +106,7 @@ public final class HtmlMediaExamples implements PreviewProvider<HtmlDocumentForm
         /** {@inheritDoc} */
         @Override public HtmlDocumentForm.Model model() { return model; }
         /** {@inheritDoc} */
-        @Override public ApplicationContext context() { return context; }
+        @Override public ViewDependencies context() { return ArchiveViews.dependencies(context); }
 
         /** {@inheritDoc} */
         @Override public CompletionStage<Void> ready() {

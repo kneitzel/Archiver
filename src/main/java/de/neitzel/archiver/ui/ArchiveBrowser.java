@@ -214,8 +214,8 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         }
         var context = new ApplicationContext(ArchiveWindowController.class);
         try {
-            windowView = ViewLoader.load(ArchiveBrowser.class.getResource("ArchiveWindow.fxml"), this,
-                    context, windowModels);
+            windowView = ViewLoader.loadWithDependencies(ArchiveBrowser.class.getResource("ArchiveWindow.fxml"), this,
+                    ArchiveViews.dependencies(context), windowModels);
         } catch (RuntimeException failure) {
             windows.remove(this);
             windowModels.close();

@@ -26,7 +26,7 @@ class ImportExamplesTest {
         var directory = fx.call(() -> {
             try (var session = new ImportExamples().open("import-collision");
                  var models = new ViewModelContext()) {
-                var view = ViewLoader.load(ImportForm.class.getResource("ImportForm.fxml"),
+                var view = ViewLoader.loadWithDependencies(ImportForm.class.getResource("ImportForm.fxml"),
                         session.model(), session.context(), models);
                 session.ready().toCompletableFuture().join();
                 var draft = (ImportForm.DraftViewModel) view.getViewModel();

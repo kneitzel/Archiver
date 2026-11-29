@@ -22,7 +22,7 @@ final class RowMenu implements AutoCloseable {
      */
     RowMenu(String resource, Object target, ApplicationContext controllers) {
         try {
-            var view = ViewLoader.load(RowMenu.class.getResource(resource), target, controllers, lifetime);
+            var view = ViewLoader.loadWithDependencies(RowMenu.class.getResource(resource), target, ArchiveViews.dependencies(controllers), lifetime);
             popup = java.util.Objects.requireNonNull(((Control) view.getRoot()).getContextMenu(), resource);
         } catch (RuntimeException | Error failure) {
             lifetime.close();

@@ -22,7 +22,7 @@ class SavedDocumentsTest {
     @Test void replacementDetachesOldTagsAndCloseReleasesViewerAndBindings(FxFixture fx) throws Exception {
         var session = fx.call(() -> new SavedDocuments().open("saved-invoice"));
         try {
-            var view = fx.load(SavedDocumentForm.class.getResource("SavedDocument.fxml"), session.model(), session.context());
+            var view = fx.loadWithDependencies(SavedDocumentForm.class.getResource("SavedDocument.fxml"), session.model(), session.context());
             fx.run(() -> new Scene(view.getRoot()));
             session.ready().toCompletableFuture().get(10, TimeUnit.SECONDS);
             fx.run(() -> {

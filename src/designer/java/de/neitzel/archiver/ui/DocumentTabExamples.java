@@ -1,5 +1,6 @@
 package de.neitzel.archiver.ui;
 
+import de.neitzel.fx.view.ViewDependencies;
 import de.neitzel.archiver.core.LocalArchive;
 import de.neitzel.archiver.core.LocalArchive.Entry;
 import de.neitzel.archiver.preview.ExampleWindow;
@@ -21,7 +22,7 @@ import javafx.scene.layout.HBox;
 import javafx.util.Subscription;
 
 /** Two ordinary HTML document tabs with the archive's tag catalogue, isolated in a sample directory. */
-public final class DocumentTabExamples implements PreviewProvider<ExampleWindow, ApplicationContext> {
+public final class DocumentTabExamples implements PreviewProvider<ExampleWindow, ViewDependencies> {
     /**
      * Identifies the model type supplied to the designer for this example.
      *
@@ -36,7 +37,7 @@ public final class DocumentTabExamples implements PreviewProvider<ExampleWindow,
      * @return current archive or preview session
      * @throws Exception if the underlying operation cannot be completed
      */
-    public PreviewSession<ExampleWindow, ApplicationContext> open(String id) throws Exception {
+    public PreviewSession<ExampleWindow, ViewDependencies> open(String id) throws Exception {
         if (!Set.of("archive-window-documents", "archive-window-media", "archive-window-html-error").contains(id)) throw new IllegalArgumentException(id);
         var session = new Session(Files.createTempDirectory("archiver-document-tabs-"));
         try {
@@ -59,7 +60,7 @@ public final class DocumentTabExamples implements PreviewProvider<ExampleWindow,
     }
 
     /** Owns the model and lifecycle of one document tab preview session. */
-    private static final class Session implements PreviewSession<ExampleWindow, ApplicationContext> {
+    private static final class Session implements PreviewSession<ExampleWindow, ViewDependencies> {
         /** Filesystem directory on which the operation acts. */
         private final Path directory;
         /** Window that owns the controls or operation. */
@@ -214,7 +215,7 @@ public final class DocumentTabExamples implements PreviewProvider<ExampleWindow,
          *
          * @return application context used to resolve the view and its dependencies
          */
-        public ApplicationContext context() { return context; }
+        public ViewDependencies context() { return ArchiveViews.dependencies(context); }
         /**
          * Signals that the example view can be inspected by the designer.
          *

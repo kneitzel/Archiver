@@ -89,8 +89,8 @@ final class TrashPane extends VBox implements AutoCloseable {
      */
     TrashPane(ObservableBooleanValue busy, Actions actions) {
         var context = new ApplicationContext(TrashPane.class);
-        var loaded = ViewLoader.load(TrashPane.class.getResource("TrashPane.fxml"), new Session(busy, actions),
-                context, models);
+        var loaded = ViewLoader.loadWithDependencies(TrashPane.class.getResource("TrashPane.fxml"), new Session(busy, actions),
+                ArchiveViews.dependencies(context), models);
         presentation = (Presentation) loaded.getViewModel();
         getChildren().add(loaded.getRoot());
         setId("archive-trash");

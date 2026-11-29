@@ -1,5 +1,7 @@
 package de.neitzel.archiver.preview;
 
+import de.neitzel.archiver.ui.ArchiveViews;
+import de.neitzel.fx.view.ViewDependencies;
 import de.neitzel.fxdesigner.preview.PreviewProvider;
 import de.neitzel.fxdesigner.preview.PreviewSession;
 import de.neitzel.injection.ApplicationContext;
@@ -9,7 +11,7 @@ import javafx.beans.property.*;
 import javafx.collections.FXCollections;
 
 /** Two local saved documents and their tag catalogues, owned by one designer session. */
-public final class SavedDocuments implements PreviewProvider<SavedDocuments.Model, ApplicationContext> {
+public final class SavedDocuments implements PreviewProvider<SavedDocuments.Model, ViewDependencies> {
     /**
      * Identifies the model type supplied to the designer for this example.
      *
@@ -23,14 +25,14 @@ public final class SavedDocuments implements PreviewProvider<SavedDocuments.Mode
      * @param id identifier of the requested designer example
      * @return the disposable session for the requested designer example
      */
-    public PreviewSession<Model, ApplicationContext> open(String id) {
+    public PreviewSession<Model, ViewDependencies> open(String id) {
         var model = new Model();
         model.show(switch (id) {
             case "saved-invoice" -> false;
             case "saved-delivery" -> true;
             default -> throw new IllegalArgumentException("Unknown saved document " + id);
         });
-        return new Session(model, new ApplicationContext(SavedDocumentForm.class));
+        return new Session(model, ArchiveViews.dependencies(new ApplicationContext(SavedDocumentForm.class)));
     }
 
     /**
@@ -39,7 +41,7 @@ public final class SavedDocuments implements PreviewProvider<SavedDocuments.Mode
      * @param model bound input model for this view
      * @param context application context used to resolve the view and its dependencies
      */
-    private record Session(Model model, ApplicationContext context) implements PreviewSession<Model, ApplicationContext> {
+    private record Session(Model model, ViewDependencies context) implements PreviewSession<Model, ViewDependencies> {
         /**
          * Signals that the example view can be inspected by the designer.
          *

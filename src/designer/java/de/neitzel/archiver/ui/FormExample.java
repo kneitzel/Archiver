@@ -1,5 +1,6 @@
 package de.neitzel.archiver.ui;
 
+import de.neitzel.fx.view.ViewDependencies;
 import de.neitzel.fxdesigner.preview.PreviewSession;
 import de.neitzel.injection.ApplicationContext;
 import java.util.concurrent.CompletableFuture;
@@ -12,12 +13,12 @@ import java.util.function.Consumer;
  * @param <M> model type exposed to the designer
  * @param <C> type of the component context
  * @param model model presented by the current view
- * @param context application context used to resolve the view and its dependencies
+ * @param services application context used to resolve the view and its dependencies
  * @param initialize callback for setting up the preview or view
  * @param cleanup callback to release the resources owned by the session
  */
-record FormExample<M, C>(M model, Context<C> context, Consumer<C> initialize,
-                         Runnable cleanup) implements PreviewSession<M, ApplicationContext> {
+record FormExample<M, C>(M model, Context<C> services, Consumer<C> initialize,
+                         Runnable cleanup) implements PreviewSession<M, ViewDependencies> {
     /**
      * Initializes the form example with the supplied model.
      *
@@ -30,13 +31,16 @@ record FormExample<M, C>(M model, Context<C> context, Consumer<C> initialize,
         this(model, new Context<>(controller), initialize, cleanup);
     }
 
+    /** {@inheritDoc} */
+    @Override public ViewDependencies context() { return ArchiveViews.dependencies(services); }
+
     /**
      * Signals that the example view can be inspected by the designer.
      *
      * @return completion signal for the requested view lifecycle transition
      */
     public CompletionStage<Void> ready() {
-        initialize.accept(context.form);
+        initialize.accept(services.form);
         return CompletableFuture.completedFuture(null);
     }
 

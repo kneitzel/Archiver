@@ -1,5 +1,6 @@
 package de.neitzel.archiver.ui;
 
+import de.neitzel.fx.view.ViewDependencies;
 import de.neitzel.archiver.archive.MessageReader;
 import de.neitzel.archiver.archive.MessageReader.Attachment;
 import jakarta.mail.MessagingException;
@@ -25,7 +26,7 @@ public final class ReaderExamples {
     private ReaderExamples() {}
 
     /** Tracks a bounded page selection for the designer's reader toolbar. */
-    public static final class Pages implements PreviewProvider<ReaderToolbar.Navigation, ApplicationContext> {
+    public static final class Pages implements PreviewProvider<ReaderToolbar.Navigation, ViewDependencies> {
         /**
          * Identifies the model type supplied to the designer for this example.
          *
@@ -38,7 +39,7 @@ public final class ReaderExamples {
          * @param id identifier of the requested designer example
          * @return the disposable session for the requested designer example
          */
-        public PreviewSession<ReaderToolbar.Navigation, ApplicationContext> open(String id) {
+        public PreviewSession<ReaderToolbar.Navigation, ViewDependencies> open(String id) {
             var index = new SimpleIntegerProperty();
             var available = new SimpleBooleanProperty(true);
             var sample = new Label();
@@ -96,7 +97,7 @@ public final class ReaderExamples {
     }
 
     /** Prepares disposable files used to exercise attachment open and export actions. */
-    public static final class Attachments implements PreviewProvider<AttachmentToolbar.Actions, ApplicationContext> {
+    public static final class Attachments implements PreviewProvider<AttachmentToolbar.Actions, ViewDependencies> {
         /**
          * Identifies the model type supplied to the designer for this example.
          *
@@ -111,7 +112,7 @@ public final class ReaderExamples {
          * @throws IOException if the required file cannot be accessed or its contents are invalid
          * @throws MessagingException if the mail message or server response cannot be processed
          */
-        public PreviewSession<AttachmentToolbar.Actions, ApplicationContext> open(String id) throws IOException, MessagingException {
+        public PreviewSession<AttachmentToolbar.Actions, ViewDependencies> open(String id) throws IOException, MessagingException {
             if (!id.equals("reader-attachment")) throw new IllegalArgumentException(id);
             var directory = Files.createTempDirectory("archiver-attachment-");
             try {
