@@ -14,20 +14,38 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises folder contents context menu behavior using isolated fixtures. */
 class FolderContentsContextMenuTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
 
+    /**
+     * Starts the JavaFX test toolkit before exercising controls.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @BeforeAll static void toolkit() throws Exception {
         FolderContentsSelectionTest.toolkit();
         fx(() -> Platform.setImplicitExit(false));
     }
 
+    /**
+     * Runs the fixture action on the JavaFX application thread.
+     *
+     * @param action operation to perform for the current selection
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void fx(Runnable action) throws Exception {
         var task = new FutureTask<Void>(action, null);
         Platform.runLater(task);
         task.get(10, TimeUnit.SECONDS);
     }
 
+    /**
+     * Verifies that menus target right clicked row preserve multiple selection and apply mail and read only policy.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void menusTargetRightClickedRowPreserveMultipleSelectionAndApplyMailAndReadOnlyPolicy() throws Exception {
         Files.createDirectories(root.resolve("Server/Inbox"));
         Files.createDirectory(root.resolve("Ordner"));

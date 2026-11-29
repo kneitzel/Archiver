@@ -30,8 +30,20 @@ import org.apache.pdfbox.pdmodel.font.*;
 
 /** A private archive with the ordinary folder grid, FTS and display profiles. */
 public final class FolderActionExamples implements PreviewProvider<FolderTab.Input, ApplicationContext> {
+    /**
+     * Identifies the model type supplied to the designer for this example.
+     *
+     * @return model class supported by this example provider
+     */
     public Class<FolderTab.Input> modelType() { return FolderTab.Input.class; }
 
+    /**
+     * Creates the disposable session for the requested designer example.
+     *
+     * @param id identifier of the requested designer example
+     * @return current archive or preview session
+     * @throws Exception if the underlying operation cannot be completed
+     */
     public PreviewSession<FolderTab.Input, ApplicationContext> open(String id) throws Exception {
         if (!Set.of("folder-actions", "folder-metadata", "folder-readonly").contains(id)) throw new IllegalArgumentException(id);
         var session = new Session(Files.createTempDirectory("archiver-folder-preview-"), id);
@@ -44,6 +56,12 @@ public final class FolderActionExamples implements PreviewProvider<FolderTab.Inp
         }
     }
 
+    /**
+     * Writes the archive metadata used by the designer fixture.
+     *
+     * @param root root directory or model that bounds this operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private static void writeMetadataFiles(Path root) throws IOException {
         Files.writeString(root.resolve("Notiz.txt"), "Datei ohne Mail- oder Buchmetadaten.");
         writeMail(root.resolve("Z-Anfrage.eml"), "Anfrage", "Thu, 1 Jan 2026 12:00:00 +0100");
@@ -62,6 +80,14 @@ public final class FolderActionExamples implements PreviewProvider<FolderTab.Inp
         }
     }
 
+    /**
+     * Creates the archive fixture message used by the preview.
+     *
+     * @param file file accessed by the operation
+     * @param subject subject extracted from the message headers
+     * @param date message date used for ordering or retention
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private static void writeMail(Path file, String subject, String date) throws IOException {
         Files.writeString(file, """
                 From: ada@example.org
@@ -74,33 +100,65 @@ public final class FolderActionExamples implements PreviewProvider<FolderTab.Inp
                 """.formatted(subject, date));
     }
 
+    /**
+     * Writes one named text resource into the example ZIP document.
+     *
+     * @param zip opened EPUB or fixture ZIP container
+     * @param name name used to register, select or present the item
+     * @param content prepared document data or JavaFX content to display
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private static void entry(ZipOutputStream zip, String name, String content) throws IOException {
         zip.putNextEntry(new ZipEntry(name));
         zip.write(content.getBytes(StandardCharsets.UTF_8));
         zip.closeEntry();
     }
 
+    /** Owns the model and lifecycle of one folder action preview session. */
     private static final class Session implements PreviewSession<FolderTab.Input, ApplicationContext>, FolderContents.RowActions {
+        /** Filesystem directory on which the operation acts. */
         private final Path directory;
+        /** Application context used to resolve the view and its dependencies. */
         private final ApplicationContext context = new ApplicationContext(FolderTab.class);
+        /** Control used to display or edit feedback in folder action preview. */
         private final Label feedback = new Label();
+        /** Folder within the current archive or mailbox scope. */
         private final FolderContents folder = FolderContents.managed(this::places, this::summary, this);
+        /** Source text, stream or form data to consume. */
         private final FolderTab.Input input = folder.input();
+        /** Completion signal for ready in folder action preview. */
         private final CompletableFuture<Void> ready = new CompletableFuture<>();
+        /** Observable profile ready used by folder action preview. */
         private BooleanBinding profileReady;
+        /** Bound FXML form receiving updates from the current model. */
         private FolderTab form;
+        /** Archive session or root being accessed. */
         private LocalArchive archive;
+        /** Current catalog and folder observations. */
         private LocalArchive.Snapshot snapshot;
 
+        /** Identifier selecting the designer fixture. */
         private final String example;
+        /** Configuration values used for the operation. */
         private final FolderViewSettings settings;
 
+        /**
+         * Initializes the session for folder action preview with the supplied directory.
+         *
+         * @param directory filesystem directory on which the operation acts
+         * @param example identifier selecting the designer fixture
+         */
         Session(Path directory, String example) {
             this.directory = directory;
             this.example = example;
             settings = new FolderViewSettings(new UserSettings(directory.resolve("config.json")));
         }
 
+        /**
+         * Creates the temporary archive and files required by this preview scenario.
+         *
+         * @throws Exception if the underlying operation cannot be completed
+         */
         void prepare() throws Exception {
             var root = Files.createDirectory(directory.resolve("Archiv"));
             if (!example.equals("folder-actions")) {
@@ -145,9 +203,24 @@ public final class FolderActionExamples implements PreviewProvider<FolderTab.Inp
             snapshot = archive.refresh();
         }
 
+        /**
+         * Supplies the example model used by the preview.
+         *
+         * @return source text, stream or form data to consume
+         */
         public FolderTab.Input model() { return input; }
+        /**
+         * Supplies the dependency context used to load the example FXML.
+         *
+         * @return application context used to resolve the view and its dependencies
+         */
         public ApplicationContext context() { return context; }
 
+        /**
+         * Signals that the example view can be inspected by the designer.
+         *
+         * @return condition indicating the initial view is ready
+         */
         public CompletionStage<Void> ready() {
             form = folder.connect();
             profileReady = folder.configureViews(settings, error -> {
@@ -175,10 +248,17 @@ public final class FolderActionExamples implements PreviewProvider<FolderTab.Inp
             return ready;
         }
 
+        /** Listener observing changes to the selected presentation profile. */
         private final ChangeListener<Boolean> profileChanged = (observable, before, after) -> checkReady(form.grid.stateProperty().get());
+        /** Changed retained by folder action preview. */
         private final ChangeListener<GridCoordinator.State<String, Row>> changed =
                 (observable, before, after) -> checkReady(after);
 
+        /**
+         * Checks that the designer fixture completed its initial state transition.
+         *
+         * @param grid DataGrid whose presentation or selection is accessed
+         */
         private void checkReady(GridCoordinator.State<String, Row> grid) {
             if (grid.phase() == GridCoordinator.Phase.ERROR) ready.completeExceptionally(grid.error());
             if (grid.phase() == GridCoordinator.Phase.READY && grid.result() != null && profileReady.get()) {
@@ -186,22 +266,62 @@ public final class FolderActionExamples implements PreviewProvider<FolderTab.Inp
             }
         }
 
+        /** Copies the folder result summary into the preview feedback label. */
         private void summary() { if (form != null) feedback.setText(folder.resultSummary()); }
+        /** Displays the indexed search locations for the selected preview row. */
         private void places() {
             var row = folder.selection().get();
             if (row == null) return;
             var hit = folder.result(row.entry());
             feedback.setText("Fundstelle · " + row.path() + " · " + (hit == null ? "" : hit.snippet()));
         }
+        /**
+         * Returns false for folder action preview.
+         *
+         * @return false for folder action preview
+         */
         public boolean busy() { return false; }
+        /**
+         * Creates the disposable session for the requested designer example.
+         *
+         * @param owner owner of the operation or view
+         * @param row row selected for display or persistence
+         * @param newTab new tab
+         */
         public void open(FolderContents owner, Row row, boolean newTab) { report("Öffnen", List.of(row)); }
+        /**
+         * Reports which sample row was selected for external opening.
+         *
+         * @param row row selected for display or persistence
+         */
         public void external(Row row) { report("Extern öffnen", List.of(row)); }
+        /**
+         * Reports which sample rows would be moved.
+         *
+         * @param rows rows in the order supplied by the caller
+         */
         public void move(List<Row> rows) { report("Verschieben", rows); }
+        /**
+         * Reports which sample rows would be deleted.
+         *
+         * @param rows rows in the order supplied by the caller
+         */
         public void delete(List<Row> rows) { report("Löschen", rows); }
+        /**
+         * Shows the requested action and selected sample paths in the feedback area.
+         *
+         * @param action operation to perform for the current selection
+         * @param rows rows in the order supplied by the caller
+         */
         private void report(String action, List<Row> rows) {
             feedback.setText(action + " · " + String.join(", ", rows.stream().map(Row::key).toList()));
         }
 
+        /**
+         * Ends the example session and releases its owned resources.
+         *
+         * @throws Exception if the underlying operation cannot be completed
+         */
         public void close() throws Exception {
             ready.cancel(false);
             try {

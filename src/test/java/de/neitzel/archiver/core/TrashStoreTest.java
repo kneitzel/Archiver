@@ -8,9 +8,16 @@ import java.sql.*;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises trash store behavior using isolated fixtures. */
 class TrashStoreTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
 
+    /**
+     * Verifies that permanently deleting a selection leaves other trash entries and their search data intact.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void permanentlyDeletingASelectionLeavesOtherTrashEntriesAndTheirSearchDataIntact() throws Exception {
         Files.writeString(root.resolve("A.md"), "ErsterPapierkorbtext");
         Files.writeString(root.resolve("B.md"), "ZweiterPapierkorbtext");
@@ -29,6 +36,11 @@ class TrashStoreTest {
         }
     }
 
+    /**
+     * Verifies that duplicate names retain identity metadata original locations and search across restart.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void duplicateNamesRetainIdentityMetadataOriginalLocationsAndSearchAcrossRestart() throws Exception {
         Files.createDirectory(root.resolve("A")); Files.createDirectory(root.resolve("B"));
         Files.writeString(root.resolve("A/Notiz.md"), "ErsterSuchtext");
@@ -72,6 +84,11 @@ class TrashStoreTest {
         }
     }
 
+    /**
+     * Verifies that the trash store restores whole folders including empty children and never overwrites collisions.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void restoresWholeFoldersIncludingEmptyChildrenAndNeverOverwritesCollisions() throws Exception {
         Files.createDirectories(root.resolve("Ordner/Leer"));
         Files.writeString(root.resolve("Ordner/A.md"), "SuchbarerInhalt");
@@ -89,6 +106,11 @@ class TrashStoreTest {
         }
     }
 
+    /**
+     * Verifies that active server membership blocks both files and ancestors before any batch changes.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void activeServerMembershipBlocksBothFilesAndAncestorsBeforeAnyBatchChanges() throws Exception {
         Files.createDirectories(root.resolve("Konto/Inbox"));
         Files.createDirectory(root.resolve("Ziel"));
@@ -111,6 +133,11 @@ class TrashStoreTest {
         }
     }
 
+    /**
+     * Verifies that read only archives can browse and search trash but cannot change it.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void readOnlyArchivesCanBrowseAndSearchTrashButCannotChangeIt() throws Exception {
         Files.writeString(root.resolve("A.md"), "NurImPapierkorb");
         try (var archive = new LocalArchive(root, false)) {
@@ -127,6 +154,11 @@ class TrashStoreTest {
         }
     }
 
+    /**
+     * Verifies that startup completes trash journals before and after the filesystem rename.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void startupCompletesTrashJournalsBeforeAndAfterTheFilesystemRename() throws Exception {
         for (boolean moved : List.of(false, true)) {
             String name = moved ? "Nachher.md" : "Vorher.md";
@@ -151,6 +183,11 @@ class TrashStoreTest {
         }
     }
 
+    /**
+     * Verifies that startup completes an interrupted restore and purge idempotently.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void startupCompletesAnInterruptedRestoreAndPurgeIdempotently() throws Exception {
         Files.writeString(root.resolve("A.md"), "WiederherstellbarerInhalt");
         try (var archive = new LocalArchive(root, false)) {
@@ -172,6 +209,11 @@ class TrashStoreTest {
         }
     }
 
+    /**
+     * Verifies that purge failures stay listed and retry without duplicating journal entries.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void purgeFailuresStayListedAndRetryWithoutDuplicatingJournalEntries() throws Exception {
         Files.writeString(root.resolve("A.md"), "NurGeloeschterInhalt");
         try (var archive = new LocalArchive(root, false)) {
@@ -194,6 +236,11 @@ class TrashStoreTest {
         }
     }
 
+    /**
+     * Verifies that repeated deletion at the same original path does not merge documents.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void repeatedDeletionAtTheSameOriginalPathDoesNotMergeDocuments() throws Exception {
         Files.writeString(root.resolve("A.md"), "ErsterInhalt");
         try (var archive = new LocalArchive(root, false)) {
@@ -210,6 +257,11 @@ class TrashStoreTest {
         }
     }
 
+    /**
+     * Verifies that internal storage cannot be imported moved into or trashed directly.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void internalStorageCannotBeImportedMovedIntoOrTrashedDirectly() throws Exception {
         Files.writeString(root.resolve("A.md"), "A");
         try (var archive = new LocalArchive(root, false)) {
@@ -223,6 +275,16 @@ class TrashStoreTest {
         }
     }
 
+    /**
+     * Injects an interrupted trash operation into the recovery journal.
+     *
+     * @param db database connection or fixture catalog
+     * @param item entry targeted by the operation
+     * @param action operation to perform for the current selection
+     * @param source input location, object or synchronization source
+     * @param target destination of the requested operation
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private void journal(Connection db, LocalArchive.TrashItem item, String action, String source, String target) throws Exception {
         String state = action.equals("TRASH") ? "PREPARED" : action.equals("RESTORE") ? "RESTORING" : "PURGING";
         try (var update = db.prepareStatement("UPDATE trash_items SET state=? WHERE id=?")) {
@@ -234,8 +296,20 @@ class TrashStoreTest {
             insert.setString(1, operation.id()); insert.setString(2, new com.google.gson.Gson().toJson(operation)); insert.executeUpdate();
         }
     }
+    /**
+     * Counts pending operations in the fixture's trash journal.
+     *
+     * @return the resulting count or position
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private int operations() throws Exception {
         try (var db = db(); var sql = db.createStatement(); var rows = sql.executeQuery("SELECT count(*) FROM trash_operations")) { return rows.getInt(1); }
     }
+    /**
+     * Prepares the db used to exercise trash store fixture.
+     *
+     * @return the open SQLite connection
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private Connection db() throws Exception { return ArchiveCatalog.open(root.resolve(LocalArchive.DATABASE_NAME), false); }
 }

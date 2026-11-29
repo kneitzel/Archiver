@@ -6,10 +6,23 @@ import de.neitzel.fx.view.ViewLoader;
 import de.neitzel.fx.view.ViewModelContext;
 import de.neitzel.injection.ApplicationContext;
 
-/** Loads one document view and owns its model registrations. */
+/**
+ * Loads one document view and owns its model registrations.
+ *
+ * @param view JavaFX content being installed or managed
+ * @param models view-model context used to resolve dependencies
+ */
 record DocumentFxml(LoadedView view, ViewModelContext models) implements AutoCloseable {
+    /** Controllers used by document FXML. */
     private static final ApplicationContext CONTROLLERS = controllers();
 
+    /**
+     * Loads document FXML using the supplied view model context.
+     *
+     * @param name name used to register, select or present the item
+     * @param model model presented by the current view
+     * @return document FXML using the supplied view model context
+     */
     static DocumentFxml load(String name, Object model) {
         var models = new ViewModelContext();
         try {
@@ -25,12 +38,18 @@ record DocumentFxml(LoadedView view, ViewModelContext models) implements AutoClo
         }
     }
 
+    /**
+     * Registers the controllers needed to construct the FXML view.
+     *
+     * @return application context used to resolve the view and its dependencies
+     */
     private static ApplicationContext controllers() {
         var context = new ApplicationContext(DocumentFxml.class);
         context.addSingleton(Localizer.class, MailLanguage.LANGUAGES);
         return context;
     }
 
+    /** {@inheritDoc} */
     @Override
     public void close() {
         // Closing the model context also closes its loaded view.

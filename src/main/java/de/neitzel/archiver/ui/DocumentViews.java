@@ -26,29 +26,118 @@ import javafx.scene.web.WebView;
 import javafx.stage.FileChooser;
 import javafx.stage.Window;
 
+/** Selects the appropriate reader for an archive entry and owns the resulting view's cleanup. */
 final class DocumentViews {
+    /** Format-specific payload retained by a prepared document reader. */
     sealed interface Content permits Pdf, Epub, Markup, HtmlDocumentForm.Model {}
+    /**
+     * Opened PDF paired with the resolved starting reader position.
+     *
+     * @param file file accessed by the operation
+     * @param start initial offset or reader location
+     */
     record Pdf(PdfFile file, Restored start) implements Content {}
+    /**
+     * EPUB content paired with the resolved starting location for its reader.
+     *
+     * @param book book metadata or opened publication
+     * @param start initial offset or reader location
+     */
     record Epub(EpubBook book, Restored start) implements Content {}
+    /**
+     * Prepared HTML body for the document viewer.
+     *
+     * @param body content used to build the message, request or document
+     */
     record Markup(String body) implements Content {}
+    /**
+     * Constructed JavaFX content with the cleanup required when its tab closes.
+     *
+     * @param content prepared document data or JavaFX content to display
+     * @param close cleanup callback for the associated view
+     */
     record View(Node content, Runnable close) {}
+    /** Document with a resolved tab title and a factory for its reader view. */
     sealed interface Prepared permits Document, Mail {
+        /**
+         * Supplies the title used when the prepared document is added to a tab.
+         *
+         * @return text formatted for the current view
+         */
         String title();
+        /**
+         * Creates the reader view and its cleanup action for this prepared document.
+         *
+         * @param details view presenting document metadata and tags
+         * @return prepared JavaFX content and its cleanup action
+         */
         View view(DocumentDetails details);
     }
+    /**
+     * Prepared document with resolved local path, reader content and initial position.
+     *
+     * @param path location of the file or archive entry
+     * @param content prepared document data or JavaFX content to display
+     * @param progress recipient of progress updates or saved reading position
+     */
     record Document(Path path, Content content, ReadingProgress progress) implements Prepared {
+        /**
+         * Uses the document filename as the tab title.
+         *
+         * @return text formatted for the current view
+         */
         public String title() { return path.getFileName().toString(); }
+        /**
+         * Creates the document reader bound to the supplied details view.
+         *
+         * @param details view presenting document metadata and tags
+         * @return prepared JavaFX content and its cleanup action
+         */
         public View view(DocumentDetails details) { return documentView(this, details); }
     }
+    /**
+     * Prepared local email and the preview used to construct its message tab.
+     *
+     * @param path location of the file or archive entry
+     * @param reader component that parses or displays the document
+     * @param preview prepared content for display before committing or opening
+     */
     record Mail(Path path, MessageReader reader, MessageReader.Preview preview) implements Prepared {
+        /**
+         * Uses the mail subject for the tab title with a filename fallback.
+         *
+         * @return text formatted for the current view
+         */
         public String title() { return preview.headers().subject().isBlank() ? path.getFileName().toString() : preview.headers().subject(); }
+        /**
+         * Creates the mail reader bound to the supplied details view.
+         *
+         * @param details view presenting document metadata and tags
+         * @return prepared JavaFX content and its cleanup action
+         */
         public View view(DocumentDetails details) { return mailView(this, details); }
     }
 
+    /**
+     * Checks whether an internal reader supports this file format.
+     *
+     * @param extension filename extension used for format and policy checks
+     * @return true when an internal reader supports this file format
+     */
     static boolean supported(String extension) {
         return ArchiveImages.supports(extension) || DocumentContent.supported(extension);
     }
 
+    /**
+     * Resolves the active document path and prepares its format-specific reader data.
+     *
+     * @param archive archive session or root being accessed
+     * @param entry archive entry to inspect or modify
+     * @param place reader location associated with the match
+     * @return the prepared produced by this operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static Prepared prepare(LocalArchive archive, LocalArchive.Entry entry,
                             SearchResult.Place place) throws IOException, SQLException {
         var path = archive.documentPath(entry);
@@ -67,6 +156,13 @@ final class DocumentViews {
         return new Document(path, content, progress);
     }
 
+    /**
+     * Constructs a reader for a prepared archived message.
+     *
+     * @param mail mail account, message or metadata involved in the operation
+     * @param details view presenting document metadata and tags
+     * @return a reader for a prepared archived message
+     */
     private static View mailView(Mail mail, DocumentDetails details) {
         var view = new BorderPane();
         // The owner follows the content when its tab moves to another window.
@@ -88,6 +184,16 @@ final class DocumentViews {
         });
     }
 
+    /**
+     * Opens the PDF and resolves the initial reading position.
+     *
+     * @param path location of the file or archive entry
+     * @param progress recipient of progress updates or saved reading position
+     * @param place reader location associated with the match
+     * @return opened PDF and resolved reader position
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static Pdf pdf(Path path, ReadingProgress progress, SearchResult.Place place)
             throws IOException, SQLException {
         var pdf = new PdfFile(path);
@@ -106,6 +212,16 @@ final class DocumentViews {
         }
     }
 
+    /**
+     * Loads the EPUB package and resolves the initial chapter or passage.
+     *
+     * @param path location of the file or archive entry
+     * @param progress recipient of progress updates or saved reading position
+     * @param place reader location associated with the match
+     * @return publication and resolved starting chapter
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static Epub epub(Path path, ReadingProgress progress, SearchResult.Place place)
             throws IOException, SQLException {
         var book = EpubBook.read(path);
@@ -115,6 +231,13 @@ final class DocumentViews {
         return new Epub(book, start);
     }
 
+    /**
+     * Constructs the format-specific reader and its closing action.
+     *
+     * @param prepared document content prepared for the reader
+     * @param details view presenting document metadata and tags
+     * @return prepared JavaFX content and its cleanup action
+     */
     private static View documentView(Document prepared, DocumentDetails details) {
         var view = new BorderPane();
         var status = new Label();
@@ -166,12 +289,26 @@ final class DocumentViews {
         });
     }
 
+    /**
+     * Builds reader controls for the selected document, including external opening.
+     *
+     * @param details view presenting document metadata and tags
+     * @param owner owner of the operation or view
+     * @return controls bound to the active view
+     */
     static HBox controls(DocumentDetails details, Supplier<Window> owner) {
         var controls = new HBox(10, externalButton(details, owner));
         controls.setPadding(new Insets(8, 10, 5, 10));
         return controls;
     }
 
+    /**
+     * Creates the button used to open the file in its external application.
+     *
+     * @param details view presenting document metadata and tags
+     * @param owner owner of the operation or view
+     * @return external
+     */
     private static javafx.scene.control.Button externalButton(DocumentDetails details, Supplier<Window> owner) {
         var external = ArchiveIcons.EXTERNAL.button("Extern öffnen");
         external.setOnAction(event -> {
@@ -184,10 +321,23 @@ final class DocumentViews {
         return external;
     }
 
+    /**
+     * Wraps document markup with a policy controlling which external resources can load.
+     *
+     * @param body content used to build the message, request or document
+     * @return HTML content prepared for the reader
+     */
     static String html(String body) {
         return html(body, false);
     }
 
+    /**
+     * Wraps document markup with a policy controlling which external resources can load.
+     *
+     * @param body content used to build the message, request or document
+     * @param externalImages external images
+     * @return HTML content prepared for the reader
+     */
     static String html(String body, boolean externalImages) {
         String images = externalImages ? "data: https: http:" : "data:";
         return """
@@ -205,6 +355,14 @@ final class DocumentViews {
                 """.replace("IMAGE_SOURCES", images) + body + "</html>";
     }
 
+    /**
+     * Writes the chosen MIME attachment to the selected output location.
+     *
+     * @param owner owner of the operation or view
+     * @param details view presenting document metadata and tags
+     * @param mail mail account, message or metadata involved in the operation
+     * @param attachment MIME part selected for opening or export
+     */
     private static void saveAttachment(Window owner, DocumentDetails details, Mail mail, MessageReader.Attachment attachment) {
         var chooser = new FileChooser();
         chooser.setTitle("Anhang speichern");
@@ -215,6 +373,14 @@ final class DocumentViews {
         }
     }
 
+    /**
+     * Opens the selected attachment using its associated external application.
+     *
+     * @param owner owner of the operation or view
+     * @param details view presenting document metadata and tags
+     * @param mail mail account, message or metadata involved in the operation
+     * @param attachment MIME part selected for opening or export
+     */
     private static void openAttachment(Window owner, DocumentDetails details, Mail mail, MessageReader.Attachment attachment) {
         attachmentAction(owner, () -> {
             var folder = Files.createTempDirectory("archiver-attachment-");
@@ -227,10 +393,22 @@ final class DocumentViews {
         });
     }
 
+    /** Callback for opening or exporting a selected MIME attachment. */
     @FunctionalInterface private interface AttachmentAction {
+        /**
+         * Executes the work supplied by the caller and reports any failure.
+         *
+         * @throws Exception if the underlying operation cannot be completed
+         */
         void run() throws Exception;
     }
 
+    /**
+     * Dispatches the action for the selected message attachment.
+     *
+     * @param owner owner of the operation or view
+     * @param action operation to perform for the current selection
+     */
     private static void attachmentAction(Window owner, AttachmentAction action) {
         Thread.ofVirtual().name("archiver-attachment").start(() -> {
             try {
@@ -241,6 +419,12 @@ final class DocumentViews {
         });
     }
 
+    /**
+     * Hands the selected file to its desktop application.
+     *
+     * @param path location of the file or archive entry
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     static void openExternally(Path path) throws IOException {
         if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
             throw new IOException("Auf diesem System ist kein externes Öffnen verfügbar.");
@@ -248,11 +432,18 @@ final class DocumentViews {
         Desktop.getDesktop().open(path.toFile());
     }
 
+    /**
+     * Displays the error raised by the current operation.
+     *
+     * @param owner owner of the operation or view
+     * @param failure error to report or callback receiving a failure
+     */
     private static void showError(Window owner, Exception failure) {
         var alert = new Alert(Alert.AlertType.ERROR, failure.getMessage());
         alert.initOwner(owner);
         alert.show();
     }
 
+    /** Restricts construction to the static operations on this type. */
     private DocumentViews() {}
 }

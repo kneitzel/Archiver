@@ -12,8 +12,15 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises import examples behavior using isolated fixtures. */
 @FxTest
 class ImportExamplesTest {
+    /**
+     * Verifies that accepted name reaches the managed draft and closing removes only its example files.
+     *
+     * @param fx JavaFX fixture used to drive the controls
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void acceptedNameReachesTheManagedDraftAndClosingRemovesOnlyItsExampleFiles(FxFixture fx) throws Exception {
         var directory = fx.call(() -> {

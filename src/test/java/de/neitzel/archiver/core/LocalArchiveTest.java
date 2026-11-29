@@ -10,9 +10,16 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+/** Exercises local archive behavior using isolated fixtures. */
 class LocalArchiveTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path workspace;
 
+    /**
+     * Verifies that the local archive shows saved folders and entries before checking current files.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void showsSavedFoldersAndEntriesBeforeCheckingCurrentFiles() throws Exception {
         var root = Files.createDirectory(workspace.resolve("Archiv"));
@@ -47,6 +54,11 @@ class LocalArchiveTest {
         }
     }
 
+    /**
+     * Verifies that the local archive applies inherited resets and mail limits without hiding files.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void appliesInheritedResetsAndMailLimitsWithoutHidingFiles() throws Exception {
         var root = Files.createDirectory(workspace.resolve("Archiv %"));
@@ -87,6 +99,11 @@ class LocalArchiveTest {
         assertTrue(Files.isRegularFile(root.resolve(LocalArchive.DATABASE_NAME)));
     }
 
+    /**
+     * Verifies that previews changes and preserves existing files and other config.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void previewsChangesAndPreservesExistingFilesAndOtherConfig() throws Exception {
         var root = Files.createDirectory(workspace.resolve("Archiv"));
@@ -121,6 +138,11 @@ class LocalArchiveTest {
         assertTrue(archive.refresh().entries().stream().allMatch(LocalArchive.Entry::allowed));
     }
 
+    /**
+     * Verifies that the local archive opens moved catalog read only and inspects new files without writing.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void opensMovedCatalogReadOnlyAndInspectsNewFilesWithoutWriting() throws Exception {
         var root = Files.createDirectory(workspace.resolve("Alt"));
@@ -151,6 +173,11 @@ class LocalArchiveTest {
         assertFalse(Files.exists(raw.resolve(LocalArchive.DATABASE_NAME)));
     }
 
+    /**
+     * Verifies that the local archive leaves foreign database and invalid configurations intact.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void leavesForeignDatabaseAndInvalidConfigurationsIntact() throws Exception {
         var root = Files.createDirectory(workspace.resolve("Alt"));
@@ -167,6 +194,13 @@ class LocalArchiveTest {
         assertEquals("Originaldatei", Files.readString(database));
     }
 
+    /**
+     * Prepares the folder used to exercise local archive fixture.
+     *
+     * @param snapshot current catalog and folder observations
+     * @param path location of the file or archive entry
+     * @return the folder produced by this operation
+     */
     private static LocalArchive.Folder folder(LocalArchive.Snapshot snapshot, String path) {
         return snapshot.folders().stream().filter(folder -> folder.path().equals(path))
                 .findFirst().orElseThrow();

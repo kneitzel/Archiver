@@ -8,13 +8,40 @@ import java.util.*;
 
 /** One publication boundary for local filesystem, document catalog and search mutations. */
 final class ArchiveFiles {
+    /**
+     * Inventory of folders and files below a selection considered for relocation.
+     *
+     * @param folders folder names or records in the current scope
+     * @param files files affected by the current selection or scan
+     */
     record Contents(List<LocalArchive.Folder> folders, List<Path> files) {
+        /** Empty option in the contents selection. */
         static final Contents EMPTY = new Contents(List.of(), List.of());
     }
+    /**
+     * Validated source-to-destination move with the subtree affected by the operation.
+     *
+     * @param source input location, object or synchronization source
+     * @param target destination of the requested operation
+     * @param contents entries or view associated with the current folder
+     */
     record Relocation(Path source, Path target, Contents contents) {
+        /**
+         * Initializes the relocation for archive files with the supplied source.
+         *
+         * @param source input location, object or synchronization source
+         * @param target destination of the requested operation
+         */
         Relocation(Path source, Path target) { this(source, target, Contents.EMPTY); }
     }
 
+    /**
+     * Reads the archive folders registered as local mail accounts.
+     *
+     * @param db database connection or fixture catalog
+     * @return roots
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static Set<String> mailAccountRoots(Connection db) throws SQLException {
         if (!ArchiveCatalog.hasTable(db, "accounts")) return Set.of();
         var roots = new HashSet<String>();
@@ -25,6 +52,13 @@ final class ArchiveFiles {
         return roots;
     }
 
+    /**
+     * Collects archive paths whose server bindings restrict relocation and deletion.
+     *
+     * @param db database connection or fixture catalog
+     * @return distinct matching values
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static Set<String> serverBoundPaths(Connection db) throws SQLException {
         if (!ArchiveCatalog.hasTable(db, "remote_file") || !ArchiveCatalog.hasTable(db, "accounts")) return Set.of();
         var paths = new HashSet<String>();
@@ -40,6 +74,18 @@ final class ArchiveFiles {
         return Set.copyOf(paths);
     }
 
+    /**
+     * Validates the entire selection before moving it to the requested folder.
+     *
+     * @param archive archive session or root being accessed
+     * @param selected value or rows currently selected
+     * @param folder folder within the current archive or mailbox scope
+     * @param names ordered names or patterns considered by the operation
+     * @param expected expected state or content used for verification
+     * @return refreshed inventory reflecting the completed archive operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static LocalArchive.Snapshot move(LocalArchive archive, List<String> selected, String folder,
                                       Map<String, String> names, LocalArchive.Entry expected) throws IOException, SQLException {
         Path root = archive.getRoot();
@@ -59,10 +105,30 @@ final class ArchiveFiles {
         return change(archive, sources, plan, expected);
     }
 
+    /**
+     * Moves the validated selection into recoverable archive trash.
+     *
+     * @param archive archive session or root being accessed
+     * @param selected value or rows currently selected
+     * @return refreshed inventory reflecting the completed archive operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static LocalArchive.Snapshot delete(LocalArchive archive, List<String> selected) throws IOException, SQLException {
         return TrashStore.trash(archive, selected);
     }
 
+    /**
+     * Coordinates filesystem moves with the corresponding catalog and search updates.
+     *
+     * @param archive archive session or root being accessed
+     * @param sources original paths or remote sources to process
+     * @param plan filesystem and catalog changes to execute
+     * @param expected expected state or content used for verification
+     * @return new state to publish
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static LocalArchive.Snapshot change(LocalArchive archive, List<Path> sources,
             List<Relocation> plan, LocalArchive.Entry expected) throws IOException, SQLException {
         Path root = archive.getRoot();
@@ -142,6 +208,14 @@ final class ArchiveFiles {
         }
     }
 
+    /**
+     * Resolves selected source paths and rejects invalid or overlapping selections.
+     *
+     * @param root root directory or model that bounds this operation
+     * @param selected value or rows currently selected
+     * @return ordered results
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     static List<Path> sources(Path root, List<String> selected) throws IOException {
         if (selected.isEmpty()) throw new IOException("Bitte mindestens einen Eintrag auswählen.");
         var paths = new TreeSet<Path>(Comparator.comparingInt(Path::getNameCount).thenComparing(Path::toString));
@@ -160,6 +234,16 @@ final class ArchiveFiles {
         return paths.stream().filter(p -> paths.stream().noneMatch(other -> !p.equals(other) && p.startsWith(other))).toList();
     }
 
+    /**
+     * Checks source and destination constraints before mutating filesystem or catalog paths.
+     *
+     * @param root root directory or model that bounds this operation
+     * @param source input location, object or synchronization source
+     * @param target destination of the requested operation
+     * @param inherited effective value inherited from the containing folder
+     * @return files and directories in the affected subtree
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     static Contents inspectMove(Path root, Path source, Path target, FolderRules.Effective inherited) throws IOException {
         var rules = new HashMap<Path, FolderRules.Effective>();
         var folders = new ArrayList<LocalArchive.Folder>();
@@ -189,6 +273,15 @@ final class ArchiveFiles {
         return new Contents(List.copyOf(folders), List.copyOf(files));
     }
 
+    /**
+     * Updates folder inventory for the affected move.
+     *
+     * @param db database connection or fixture catalog
+     * @param root root directory or model that bounds this operation
+     * @param plan filesystem and catalog changes to execute
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private static void updateFolders(Connection db, Path root, List<Relocation> plan)
             throws SQLException, IOException {
         var paths = new ArrayList<String>();
@@ -210,6 +303,15 @@ final class ArchiveFiles {
         for (var move : plan) ArchiveCatalog.saveFolders(db, move.contents().folders());
     }
 
+    /**
+     * Rewrites the search rows affected by changed archive paths.
+     *
+     * @param db database connection or fixture catalog
+     * @param root root directory or model that bounds this operation
+     * @param before previous state used for comparison
+     * @param after state from which to resume processing
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static void updateSearch(Connection db, Path root, Map<String, ArchiveCatalog.Row> before,
                                       Map<String, ArchiveCatalog.Row> after) throws SQLException {
         var removed = new HashSet<String>();
@@ -230,6 +332,15 @@ final class ArchiveFiles {
         DocumentIndex.indexNew(db, root, added);
     }
 
+    /**
+     * Updates local paths recorded in mail bindings after relocation.
+     *
+     * @param db database connection or fixture catalog
+     * @param root root directory or model that bounds this operation
+     * @param plan filesystem and catalog changes to execute
+     * @param delete action for removing the current selection
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static void updateMailPaths(Connection db, Path root, List<Relocation> plan, boolean delete)
             throws SQLException {
         if (!ArchiveCatalog.hasTable(db, "accounts")) return;
@@ -274,18 +385,54 @@ final class ArchiveFiles {
         }
     }
 
+    /**
+     * Runs the prepared catalog update for one row identifier.
+     *
+     * @param db database connection or fixture catalog
+     * @param sql SQL statement executed against the local catalog
+     * @param id identifier used to look up the corresponding record
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static void execute(Connection db, String sql, long id) throws SQLException {
         try (var update = db.prepareStatement(sql)) { update.setLong(1, id); update.executeUpdate(); }
     }
 
+    /**
+     * Updates a stored location after an archive document moves.
+     *
+     * @param root root directory or model that bounds this operation
+     * @param path location of the file or archive entry
+     * @param move move
+     * @return the resulting text
+     */
     private static String relocate(Path root, String path, Relocation move) {
         return key(root, move.target().resolve(move.source().relativize(root.resolve(path))));
     }
 
+    /**
+     * Tests whether the candidate lies at or below the specified directory boundary.
+     *
+     * @param path location of the file or archive entry
+     * @param parent containing folder or owning view
+     * @return true when the candidate lies at or below the specified directory boundary
+     */
     private static boolean within(String path, String parent) { return path.equals(parent) || path.startsWith(parent + "/"); }
 
+    /**
+     * Converts a filesystem path into a portable archive-relative key.
+     *
+     * @param root root directory or model that bounds this operation
+     * @param path location of the file or archive entry
+     * @return a filesystem path into a portable archive-relative key
+     */
     private static String key(Path root, Path path) { return root.relativize(path).toString().replace('\\', '/'); }
 
+    /**
+     * Deletes the directory tree and its contents.
+     *
+     * @param root root directory or model that bounds this operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     static void removeTree(Path root) throws IOException {
         Files.walkFileTree(root, new SimpleFileVisitor<>() {
             @Override public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
@@ -298,5 +445,6 @@ final class ArchiveFiles {
         });
     }
 
+    /** Restricts construction to the static operations on this type. */
     private ArchiveFiles() {}
 }

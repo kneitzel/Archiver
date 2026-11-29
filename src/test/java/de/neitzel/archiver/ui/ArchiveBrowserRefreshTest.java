@@ -15,19 +15,38 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+/** Exercises archive browser refresh behavior using isolated fixtures. */
 class ArchiveBrowserRefreshTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path directory;
 
+    /**
+     * Starts the JavaFX test toolkit before exercising controls.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @BeforeAll static void toolkit() throws Exception {
         FolderContentsSelectionTest.toolkit();
         fx(() -> Platform.setImplicitExit(false));
     }
+    /**
+     * Runs the fixture action on the JavaFX application thread.
+     *
+     * @param action operation to perform for the current selection
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void fx(Runnable action) throws Exception {
         var task = new FutureTask<Void>(action, null);
         Platform.runLater(task);
         task.get(10, TimeUnit.SECONDS);
     }
 
+    /**
+     * Verifies that context menu deletion refreshes the main window without navigating.
+     *
+     * @param mode selected synchronization or presentation mode
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @ParameterizedTest @ValueSource(strings = {"root", "subfolder", "cached-subfolder", "read-first"})
     void contextMenuDeletionRefreshesTheMainWindowWithoutNavigating(String mode) throws Exception {
         boolean readFirst = mode.equals("read-first");

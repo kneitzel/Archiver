@@ -44,18 +44,49 @@ import lombok.Getter;
 
 /** Archive-local trash, with original locations and a file list for selected folders. */
 final class TrashPane extends VBox implements AutoCloseable {
+    /** Connects the trash pane controls to their model and actions. */
     interface Actions {
+        /**
+         * Opens a file retained in trash for viewing.
+         *
+         * @param entry archive entry to inspect or modify
+         */
         void open(Entry entry);
+        /**
+         * Restores the selected trash entries.
+         *
+         * @param items selected or retained items to process
+         */
         void restore(List<TrashItem> items);
+        /**
+         * Permanently deletes the selected trash entries.
+         *
+         * @param items selected or retained items to process
+         */
         void delete(List<TrashItem> items);
+        /** Permanently clears all retained entries. */
         void empty();
     }
 
+    /**
+     * Host busy state and callbacks used by the docked trash view.
+     *
+     * @param busy observable flag blocking conflicting actions while work is running
+     * @param actions callbacks invoked for the available user commands
+     */
     record Session(ObservableBooleanValue busy, Actions actions) {}
 
+    /** Context that resolves and owns the view models for this component. */
     private final ViewModelContext models = new ViewModelContext();
+    /** Shared observable state used by the trash table and its commands. */
     private final Presentation presentation;
 
+    /**
+     * Initializes the trash pane with the supplied busy.
+     *
+     * @param busy observable flag blocking conflicting actions while work is running
+     * @param actions callbacks invoked for the available user commands
+     */
     TrashPane(ObservableBooleanValue busy, Actions actions) {
         var context = new ApplicationContext(TrashPane.class);
         var loaded = ViewLoader.load(TrashPane.class.getResource("TrashPane.fxml"), new Session(busy, actions),
@@ -66,14 +97,27 @@ final class TrashPane extends VBox implements AutoCloseable {
         setVgrow(loaded.getRoot(), Priority.ALWAYS);
     }
 
+    /**
+     * Builds the context menu for the selected trash item.
+     *
+     * @param item entry targeted by the operation
+     * @return the context menu for the selected trash item
+     */
     ContextMenu itemContextMenu(TrashItem item) {
         return presentation.view.itemContextMenu(item);
     }
 
+    /**
+     * Publishes the current archive snapshot and write permissions to the trash view.
+     *
+     * @param snapshot current catalog and folder observations
+     * @param canWrite can write
+     */
     void update(LocalArchive.Snapshot snapshot, boolean canWrite) {
         presentation.view.update(snapshot, canWrite);
     }
 
+    /** {@inheritDoc} */
     @Override
     public void close() {
         models.close();
@@ -81,18 +125,34 @@ final class TrashPane extends VBox implements AutoCloseable {
 
     /** Holds the current archive snapshot and the actions shared by all affordances. */
     public static final class Presentation extends ViewModel {
+        /** Current archive or preview session. */
         private final Session session;
+        /** Whether the active archive permits persistent changes. */
         private final SimpleBooleanProperty writable = new SimpleBooleanProperty();
+        /** Observable active used by trash pane. */
         private final SimpleBooleanProperty active = new SimpleBooleanProperty(true);
+        /** Observable summary used by trash pane. */
         private final ReadOnlyStringWrapper summary = new ReadOnlyStringWrapper();
+        /** Document or message entries in the current scope. */
         private final ObservableList<TrashItem> entries = FXCollections.observableArrayList();
+        /** Items targeted by the command. */
         private final ObservableList<TrashItem> selection = FXCollections.observableArrayList();
+        /** Number of remote messages removed by the retention pass. */
         private final ObservableList<Entry> deleted = FXCollections.observableArrayList();
+        /** Command for the delete selection action in trash pane. */
         @Getter private final Command deleteSelection;
+        /** Command for the restore selection action in trash pane. */
         @Getter private final Command restoreSelection;
+        /** Command for the empty trash action in trash pane. */
         @Getter private final Command emptyTrash;
+        /** JavaFX content being installed or managed. */
         private Controller view;
 
+        /**
+         * Captures the presentation state with a defensive copy of the supplied collection.
+         *
+         * @param session current archive or preview session
+         */
         Presentation(Session session) {
             super(session);
             this.session = session;
@@ -106,10 +166,21 @@ final class TrashPane extends VBox implements AutoCloseable {
             emptyTrash = new Command(editable.and(Bindings.isNotEmpty(entries)), session.actions()::empty);
         }
 
+        /**
+         * Exposes observable summary for bindings in trash pane.
+         *
+         * @return the observable summary used by the view
+         */
         public ReadOnlyStringProperty summaryProperty() {
             return summary.getReadOnlyProperty();
         }
 
+        /**
+         * Updates the observable trash inventory and its mutation permissions.
+         *
+         * @param snapshot current catalog and folder observations
+         * @param canWrite can write
+         */
         private void update(LocalArchive.Snapshot snapshot, boolean canWrite) {
             writable.set(canWrite);
             deleted.setAll(snapshot.deletedEntries());
@@ -120,16 +191,34 @@ final class TrashPane extends VBox implements AutoCloseable {
                     + (canWrite ? "" : " · Schreibgeschützt"));
         }
 
+        /**
+         * Opens the selected archive file using its format-specific viewer.
+         *
+         * @param entry archive entry to inspect or modify
+         */
         private void openFile(Entry entry) {
             if (active.get() && !session.busy().get() && deleted.contains(entry)) session.actions().open(entry);
         }
 
+        /**
+         * Creates a guarded command to open the selected retained file.
+         *
+         * @param entry archive entry to inspect or modify
+         * @return the command bound to this action
+         */
         private Command open(Entry entry) {
             return new Command(Bindings.createBooleanBinding(
                     () -> active.get() && !session.busy().get() && deleted.contains(entry),
                     active, session.busy(), deleted), () -> session.actions().open(entry));
         }
 
+        /**
+         * Creates a guarded command to open the selected retained file.
+         *
+         * @param item entry targeted by the operation
+         * @param showDirectory show directory
+         * @return the command bound to this action
+         */
         private Command open(TrashItem item, Runnable showDirectory) {
             return new Command(Bindings.createBooleanBinding(
                     () -> active.get() && !session.busy().get() && entries.contains(item)
@@ -140,22 +229,52 @@ final class TrashPane extends VBox implements AutoCloseable {
                     });
         }
 
+        /**
+         * Finds a retained file using its document identity.
+         *
+         * @param item entry targeted by the operation
+         * @return a retained file using its document identity
+         */
         private Entry file(TrashItem item) {
             return deleted.stream().filter(entry -> entry.path().equals(item.storagePath())).findFirst().orElse(null);
         }
     }
 
+    /**
+     * Selected trash entries and the open command available for their context menu.
+     *
+     * @param open command to open the selected item
+     * @param selection items targeted by the command
+     */
     public record ItemTarget(Command open, Presentation selection) {}
+    /**
+     * Open command bound to the file targeted by a trash context menu.
+     *
+     * @param open command to open the selected item
+     */
     public record FileTarget(Command open) {}
 
+    /** Connects the context menu entries to the actions available for the selected item. */
     @Singleton @ViewModelClass(ItemCommands.class)
     public static final class ItemMenuController {}
+    /** Connects the context menu entries to the actions available for the selected file. */
     @Singleton @ViewModelClass(FileCommands.class)
     public static final class FileMenuController {}
 
+    /** Actions available for the selected trash entries. */
     @Getter
     public static final class ItemCommands {
-        private final Command open, restoreSelection, deleteSelection;
+        /** Command for the open action in trash pane. */
+        private final Command open;
+        /** Command for the restore selection action in trash pane. */
+        private final Command restoreSelection;
+        /** Command for the delete selection action in trash pane. */
+        private final Command deleteSelection;
+        /**
+         * Initializes the item commands for trash pane with the supplied target.
+         *
+         * @param target destination of the requested operation
+         */
         public ItemCommands(ItemTarget target) {
             open = target.open();
             restoreSelection = target.selection().getRestoreSelection();
@@ -163,9 +282,16 @@ final class TrashPane extends VBox implements AutoCloseable {
         }
     }
 
+    /** Actions available for files retained by the selected trash item. */
     @Getter
     public static final class FileCommands {
+        /** Command for the open action in trash pane. */
         private final Command open;
+        /**
+         * Initializes the file commands for trash pane with the supplied target.
+         *
+         * @param target destination of the requested operation
+         */
         public FileCommands(FileTarget target) { open = target.open(); }
     }
 
@@ -173,23 +299,35 @@ final class TrashPane extends VBox implements AutoCloseable {
     @Singleton
     @ViewModelClass(Presentation.class)
     public static final class Controller implements HasViewModel, AutoCloseable {
+        /** Formatter for date in the archive interface. */
         private static final DateTimeFormatter DATE = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
                 .withZone(ZoneId.systemDefault());
+        /** FXML table view for items in the trash pane view. */
         @FXML TableView<TrashItem> items;
+        /** FXML table view for files in the trash pane view. */
         @FXML private TableView<Entry> files;
+        /** FXML button for delete in the trash pane view. */
         @FXML private Button delete;
+        /** FXML button for empty in the trash pane view. */
         @FXML private Button empty;
+        /** FXML label for file placeholder in the trash pane view. */
         @FXML private Label filePlaceholder;
 
+        /** Shared observable state used by the trash table and its commands. */
         private Presentation presentation;
+        /** Listener that refreshes actions when the account selection changes. */
         private final InvalidationListener selectionChanged = ignored -> {
             presentation.selection.setAll(items.getSelectionModel().getSelectedItems());
             showFiles();
         };
+        /** FXML controllers retained for active context menu bindings. */
         private final ApplicationContext menuControllers = new ApplicationContext(TrashPane.class);
+        /** Menu retained by trash pane. */
         private RowMenu menu;
+        /** Subscriptions attached to the previously active row. */
         private Runnable detachRow;
 
+        /** {@inheritDoc} */
         @Override
         public void setViewModel(ViewModel viewModel) {
             presentation = (Presentation) viewModel;
@@ -241,6 +379,7 @@ final class TrashPane extends VBox implements AutoCloseable {
             });
         }
 
+        /** {@inheritDoc} */
         @Override
         public void close() {
             if (presentation == null) return;
@@ -256,6 +395,14 @@ final class TrashPane extends VBox implements AutoCloseable {
             files.setOnContextMenuRequested(null);
         }
 
+        /**
+         * Displays actions for the trash row receiving the context request.
+         *
+         * @param <T> type of the value produced by the operation
+         * @param table table or schema object being queried
+         * @param event JavaFX event delivered by the control
+         * @param create whether to create a missing catalog or storage object
+         */
         private <T> void showRowMenu(TableView<T> table, ContextMenuEvent event, Function<T, ContextMenu> create) {
             Node target = event.getTarget() instanceof Node node ? node : null;
             while (target != null && target != table) {
@@ -272,6 +419,12 @@ final class TrashPane extends VBox implements AutoCloseable {
             }
         }
 
+        /**
+         * Builds the context menu for the selected trash item.
+         *
+         * @param item entry targeted by the operation
+         * @return the context menu for the selected trash item
+         */
         private ContextMenu itemContextMenu(TrashItem item) {
             clearMenu();
             var selectionModel = items.getSelectionModel();
@@ -287,12 +440,20 @@ final class TrashPane extends VBox implements AutoCloseable {
             return showMenu("TrashRowMenu.fxml", new ItemTarget(open, presentation));
         }
 
+        /**
+         * Displays a context menu bound to the current trash selection.
+         *
+         * @param resource resource path or key to resolve
+         * @param target destination of the requested operation
+         * @return menu whose actions are bound to the targeted row
+         */
         private ContextMenu showMenu(String resource, Object target) {
             menu = new RowMenu(resource, target, menuControllers);
             menu.popup.setOnHidden(event -> clearMenu());
             return menu.popup;
         }
 
+        /** Releases a transient context menu and its bindings. */
         private void clearMenu() {
             if (detachRow != null) {
                 detachRow.run();
@@ -304,6 +465,12 @@ final class TrashPane extends VBox implements AutoCloseable {
             }
         }
 
+        /**
+         * Refreshes trash rows and preserves any surviving selected item identifiers.
+         *
+         * @param snapshot current catalog and folder observations
+         * @param canWrite can write
+         */
         void update(LocalArchive.Snapshot snapshot, boolean canWrite) {
             var ids = presentation.selection.stream().map(TrashItem::id).toList();
             presentation.update(snapshot, canWrite);
@@ -315,11 +482,13 @@ final class TrashPane extends VBox implements AutoCloseable {
             showFiles();
         }
 
+        /** Opens the selected file retained in archive trash. */
         private void openSelectedFile() {
             var selected = files.getSelectionModel().getSelectedItem();
             if (selected != null) presentation.openFile(selected);
         }
 
+        /** Displays the files belonging to the selected trash item. */
         private void showFiles() {
             var selected = presentation.selection;
             filePlaceholder.setText(selected.isEmpty()
@@ -330,6 +499,15 @@ final class TrashPane extends VBox implements AutoCloseable {
             if (!files.getItems().isEmpty()) files.getSelectionModel().selectFirst();
         }
 
+        /**
+         * Creates a trash table column backed by the supplied value mapping.
+         *
+         * @param <T> type of the value produced by the operation
+         * @param title title displayed for the document or view
+         * @param text text to parse, index or display
+         * @param width requested display width
+         * @return column definition to inspect or update
+         */
         private static <T> TableColumn<T, String> column(String title, Function<T, String> text, double width) {
             var column = new TableColumn<T, String>(title);
             column.setCellValueFactory(cell -> new ReadOnlyStringWrapper(text.apply(cell.getValue())));

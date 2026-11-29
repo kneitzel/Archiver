@@ -10,8 +10,15 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises saved documents behavior using isolated fixtures. */
 @FxTest
 class SavedDocumentsTest {
+    /**
+     * Verifies that replacement detaches old tags and close releases viewer and bindings.
+     *
+     * @param fx JavaFX fixture used to drive the controls
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void replacementDetachesOldTagsAndCloseReleasesViewerAndBindings(FxFixture fx) throws Exception {
         var session = fx.call(() -> new SavedDocuments().open("saved-invoice"));
         try {

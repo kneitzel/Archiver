@@ -14,9 +14,16 @@ import java.util.concurrent.atomic.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises folder contents selection behavior using isolated fixtures. */
 class FolderContentsSelectionTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path directory;
 
+    /**
+     * Starts the JavaFX test toolkit before exercising controls.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @BeforeAll static void toolkit() throws Exception {
         var started = new CountDownLatch(1);
         try { Platform.startup(started::countDown); }
@@ -24,12 +31,24 @@ class FolderContentsSelectionTest {
         assertTrue(started.await(10, TimeUnit.SECONDS));
     }
 
+    /**
+     * Runs the fixture action on the JavaFX application thread.
+     *
+     * @param action operation to perform for the current selection
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void fx(Runnable action) throws Exception {
         var task = new FutureTask<Void>(action, null);
         Platform.runLater(task);
         task.get(10, TimeUnit.SECONDS);
     }
 
+    /**
+     * Walks the scene parents to find the owning grid control.
+     *
+     * @param grid DataGrid whose presentation or selection is accessed
+     * @return entries or view associated with the current folder
+     */
     static FolderContents ownerOf(DataGrid<?, ?> grid) {
         for (var parent = grid.getParent(); parent != null; parent = parent.getParent()) {
             if (parent instanceof FolderContents contents) return contents;
@@ -37,6 +56,11 @@ class FolderContentsSelectionTest {
         throw new AssertionError("DataGrid is outside its folder tab");
     }
 
+    /**
+     * Verifies that multi selection disables single file actions and reports count.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void multiSelectionDisablesSingleFileActionsAndReportsCount() throws Exception {
         Files.writeString(directory.resolve("a.txt"), "A");
         Files.writeString(directory.resolve("b.txt"), "B");

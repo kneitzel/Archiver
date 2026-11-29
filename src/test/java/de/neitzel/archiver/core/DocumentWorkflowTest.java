@@ -12,9 +12,16 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+/** Exercises document workflow behavior using isolated fixtures. */
 class DocumentWorkflowTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path workspace;
 
+    /**
+     * Verifies that the document workflow keeps identity and metadata for known moves but not for copies.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void keepsIdentityAndMetadataForKnownMovesButNotForCopies() throws Exception {
         var root = Files.createDirectory(workspace.resolve("Archiv"));
@@ -50,6 +57,11 @@ class DocumentWorkflowTest {
         assertNull(imported.position());
     }
 
+    /**
+     * Verifies that only associates ambiguous moves after explicit selection.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void onlyAssociatesAmbiguousMovesAfterExplicitSelection() throws Exception {
         var root = Files.createDirectory(workspace.resolve("Archiv"));
@@ -74,6 +86,11 @@ class DocumentWorkflowTest {
         assertTrue(archive.refresh().pending().isEmpty());
     }
 
+    /**
+     * Verifies that treats edited markdown and new editions as separate entries.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void treatsEditedMarkdownAndNewEditionsAsSeparateEntries() throws Exception {
         var root = Files.createDirectory(workspace.resolve("Archiv"));
@@ -111,6 +128,11 @@ class DocumentWorkflowTest {
         assertTrue(restarted.refresh().pending().isEmpty());
     }
 
+    /**
+     * Verifies that the document workflow keeps unselected metadata available for later assignment.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void keepsUnselectedMetadataAvailableForLaterAssignment() throws Exception {
         var root = Files.createDirectory(workspace.resolve("Archiv"));
@@ -131,6 +153,11 @@ class DocumentWorkflowTest {
         assertTrue(archive.refresh().pending().isEmpty());
     }
 
+    /**
+     * Verifies that evaluates folder rules once and revalidates at placement.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void evaluatesFolderRulesOnceAndRevalidatesAtPlacement() throws Exception {
         var root = Files.createDirectory(workspace.resolve("Archiv"));
@@ -189,6 +216,11 @@ class DocumentWorkflowTest {
                 archive.previewImport(source, folder.path(), false, null).name());
     }
 
+    /**
+     * Verifies that the document workflow migrates the first stage catalog and preserves first seen.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void migratesTheFirstStageCatalogAndPreservesFirstSeen() throws Exception {
         var root = Files.createDirectory(workspace.resolve("Altarchiv"));
@@ -213,6 +245,14 @@ class DocumentWorkflowTest {
         assertEquals(List.of("Alt"), entry(new LocalArchive(root, true), "Notiz.md").tags());
     }
 
+    /**
+     * Refreshes the archive and locates the entry with the requested test path.
+     *
+     * @param archive archive session or root being accessed
+     * @param path location of the file or archive entry
+     * @return entry carrying its resolved identity and current metadata
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static LocalArchive.Entry entry(LocalArchive archive, String path) throws Exception {
         return archive.refresh().entries().stream().filter(file -> file.path().equals(path))
                 .findFirst().orElseThrow();

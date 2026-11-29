@@ -20,11 +20,33 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+/** Reconciles file observations with stored document identities, including rename and content-change cases. */
 final class DocumentIdentity {
+    /**
+     * File path, content digest and policy result collected during inventory.
+     *
+     * @param path location of the file or archive entry
+     * @param digest content fingerprint used to match document versions
+     * @param allowed whether the effective folder policy admits this file
+     */
     record Observation(String path, String digest, boolean allowed) {}
 
+    /**
+     * Reconciled catalog rows and files that violate effective folder policy.
+     *
+     * @param rows rows in the order supplied by the caller
+     * @param violations entries disallowed by the effective folder policy
+     */
     record Result(Map<String, ArchiveCatalog.Row> rows, long violations) {}
 
+    /**
+     * Matches observations with stored identities while preserving tags and reading progress.
+     *
+     * @param known values already registered in the catalog or model
+     * @param observations observations
+     * @param now reference time used for the current decision
+     * @return counts and state produced by the completed operation
+     */
     static Result reconcile(Map<String, ArchiveCatalog.Row> known, List<Observation> observations,
                             Instant now) {
         var active = known.values().stream().filter(row -> !row.retired())
@@ -68,23 +90,58 @@ final class DocumentIdentity {
         return new Result(rows, violations);
     }
 
+    /**
+     * Creates a catalog identity for a newly discovered document.
+     *
+     * @param file file accessed by the operation
+     * @param now reference time used for the current decision
+     * @param tags labels associated with the document
+     * @return a catalog identity for a newly discovered document
+     */
     static ArchiveCatalog.Row newRow(Observation file, Instant now, List<String> tags) {
         return new ArchiveCatalog.Row(UUID.randomUUID().toString(), file.path(), file.digest(),
                 now, file.allowed(), false, tags, null, null);
     }
 
+    /**
+     * Captures the current instant at the millisecond resolution of the catalog.
+     *
+     * @return the current instant at the millisecond resolution of the catalog
+     */
     static Instant now() {
         return Instant.now().truncatedTo(ChronoUnit.MILLIS);
     }
 
+    /**
+     * Normalizes assigned labels and removes empty or duplicate tags.
+     *
+     * @param tags labels associated with the document
+     * @return ordered results
+     */
     static List<String> tags(Collection<String> tags) {
         return tags.stream().map(String::strip).filter(tag -> !tag.isEmpty()).distinct().sorted().toList();
     }
 
+    /**
+     * Streams the file through SHA-256, honoring the supplied progress checkpoint when present.
+     *
+     * @param file file accessed by the operation
+     * @return encoded content digest
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     static String digest(Path file) throws IOException {
         return digest(file, () -> {}, new byte[8192]);
     }
 
+    /**
+     * Streams the file through SHA-256, honoring the supplied progress checkpoint when present.
+     *
+     * @param file file accessed by the operation
+     * @param checkpoint last synchronized server state
+     * @param bytes raw message or resource bytes
+     * @return encoded content digest
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     static String digest(Path file, Runnable checkpoint, byte[] bytes) throws IOException {
         MessageDigest sha;
         try {
@@ -102,5 +159,6 @@ final class DocumentIdentity {
         return HexFormat.of().formatHex(sha.digest());
     }
 
+    /** Restricts construction to the static operations on this type. */
     private DocumentIdentity() {}
 }

@@ -5,8 +5,14 @@ import lombok.Getter;
 
 /** A static reader action whose symbol and accessible description are authored in FXML. */
 public final class ArchiveIconButton extends Button {
+    /** Archive action icon installed on the button. */
     @Getter private ArchiveIcons symbol;
 
+    /**
+     * Updates the icon displayed by the archive button.
+     *
+     * @param symbol archive action icon to install
+     */
     public void setSymbol(ArchiveIcons symbol) {
         this.symbol = symbol;
         if (symbol != null) {

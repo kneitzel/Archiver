@@ -6,9 +6,16 @@ import java.nio.file.*;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises incremental file actions behavior using isolated fixtures. */
 class IncrementalFileActionsTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
 
+    /**
+     * Verifies that deleting and moving do not read unrelated directories or reindex changed unrelated files.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void deletingAndMovingDoNotReadUnrelatedDirectoriesOrReindexChangedUnrelatedFiles() throws Exception {
         Files.createDirectory(root.resolve("Unbeteiligt"));
         Files.createDirectory(root.resolve("Ziel"));
@@ -33,6 +40,11 @@ class IncrementalFileActionsTest {
         }
     }
 
+    /**
+     * Verifies that folder moves update empty directories and index only new files inside the moved tree.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void folderMovesUpdateEmptyDirectoriesAndIndexOnlyNewFilesInsideTheMovedTree() throws Exception {
         Files.createDirectories(root.resolve("Quelle/Leer"));
         Files.writeString(root.resolve("Quelle/Alt.md"), "VorhandenerText");
@@ -53,6 +65,11 @@ class IncrementalFileActionsTest {
         }
     }
 
+    /**
+     * Verifies that renaming preserves content fragments and only changes the filename in search.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void renamingPreservesContentFragmentsAndOnlyChangesTheFilenameInSearch() throws Exception {
         Files.writeString(root.resolve("AlterName.md"), "# Überschrift\n\nDateiinhalt mit AlterName im Text");
         try (var archive = new LocalArchive(root, false)) {
@@ -74,6 +91,11 @@ class IncrementalFileActionsTest {
         }
     }
 
+    /**
+     * Verifies that upgrades an existing index without reading original files and keeps its row lookup consistent.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void upgradesAnExistingIndexWithoutReadingOriginalFilesAndKeepsItsRowLookupConsistent() throws Exception {
         Files.createDirectory(root.resolve("Unbeteiligt"));
         Files.writeString(root.resolve("Unbeteiligt/A.md"), "ErhaltenerSuchtext");

@@ -18,24 +18,53 @@ import javafx.scene.input.MouseEvent;
 import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.BorderPane;
 
+/** Displays a PDF page and translates scroll and zoom changes into reader anchors. */
 final class PdfPane extends BorderPane {
+    /** PDF retained by PDF pane. */
     private final PdfFile pdf;
+    /** Captures reader anchors as the visible position changes. */
     private final ReadingTracker tracker;
+    /** Current operation or selection message shown in the view. */
     private final Label status;
+    /** Image to render in the reader. */
     private final ImageView image = new ImageView();
+    /** Viewport used to track the reader position. */
     private final ScrollPane scroll = new ScrollPane(image);
+    /** Bound reader navigation controls. */
     private final DocumentFxml toolbar;
+    /** Observable page used by PDF pane. */
     private final SimpleIntegerProperty page = new SimpleIntegerProperty(-1);
+    /** Observable rendering used by PDF pane. */
     private final SimpleBooleanProperty rendering = new SimpleBooleanProperty();
+    /** Observable closed used by PDF pane. */
     private final SimpleBooleanProperty closed = new SimpleBooleanProperty();
+    /** Horizontal position within the rendered content. */
     private double x;
+    /** Vertical position within the rendered content. */
     private double y;
+    /** Scale factor used to render the current PDF page. */
     private double zoom = 1;
+    /** Saved location within a document. */
     private String anchor = "";
+    /** Active load or subscription controlling the current view. */
     private Task<Rendered> loading;
 
+    /**
+     * Rendered page image paired with its text anchor.
+     *
+     * @param image image to render in the reader
+     * @param anchor saved location within a document
+     */
     private record Rendered(BufferedImage image, String anchor) {}
 
+    /**
+     * Initializes the PDF pane with the supplied PDF.
+     *
+     * @param pdf PDF
+     * @param start initial offset or reader location
+     * @param tracker tracker
+     * @param status processing outcome shown to the caller or view
+     */
     PdfPane(PdfFile pdf, Anchor start, ReadingTracker tracker, Label status) {
         this.pdf = pdf;
         this.tracker = tracker;
@@ -74,12 +103,25 @@ final class PdfPane extends BorderPane {
         }
     }
 
+    /**
+     * Navigates to the requested PDF page if the reader remains open.
+     *
+     * @param target destination of the requested operation
+     */
     private void go(int target) {
         if (!closed.get() && target != page.get() && target >= 0 && target < pdf.pages() && !rendering.get()) {
             load(target, 0, 0, true);
         }
     }
 
+    /**
+     * Renders a page on a background task and publishes the resulting image.
+     *
+     * @param target destination of the requested operation
+     * @param requestedX requested x
+     * @param requestedY requested y
+     * @param userNavigated user navigated
+     */
     private void load(int target, double requestedX, double requestedY, boolean userNavigated) {
         rendering.set(true);
         var task = new Task<Rendered>() {
@@ -118,6 +160,7 @@ final class PdfPane extends BorderPane {
         Thread.ofVirtual().name("archiver-pdf-render").start(task);
     }
 
+    /** Recomputes the displayed page geometry for the current PDF zoom level. */
     private void layoutPage() {
         if (image.getImage() == null || scroll.getViewportBounds().getWidth() < 1) {
             return;
@@ -133,6 +176,7 @@ final class PdfPane extends BorderPane {
         });
     }
 
+    /** Observes viewport changes used for reading-position persistence. */
     private void observeScroll() {
         if (closed.get() || loading != null || page.get() < 0) {
             return;
@@ -150,14 +194,29 @@ final class PdfPane extends BorderPane {
         }
     }
 
+    /** Records the current PDF page and image-relative reader coordinates. */
     private void record() {
         tracker.moved(new Anchor(page.get(), -1, x, y, anchor));
     }
 
+    /**
+     * Converts the saved page position into the scroll pane coordinate.
+     *
+     * @param fraction relative position within the displayed content
+     * @param size byte size used for file verification
+     * @param visible whether to show the column or item
+     * @return the saved page position into the scroll pane coordinate
+     */
     private static double toScroll(double fraction, double size, double visible) {
         return size > visible ? Math.clamp(fraction * size / (size - visible), 0.0, 1.0) : 0;
     }
 
+    /**
+     * Converts the viewport position into an image-relative coordinate.
+     *
+     * @param image image to render in the reader
+     * @return the viewport position into an image-relative coordinate
+     */
     private static WritableImage toImage(BufferedImage image) {
         int width = image.getWidth();
         int height = image.getHeight();
@@ -170,6 +229,7 @@ final class PdfPane extends BorderPane {
         return result;
     }
 
+    /** Releases the resources held by PDF pane. */
     void close() {
         if (closed.get()) return;
         closed.set(true);

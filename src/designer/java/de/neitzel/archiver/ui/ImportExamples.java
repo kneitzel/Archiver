@@ -19,8 +19,20 @@ import java.util.concurrent.CompletionStage;
 
 /** Each import draft sees its own real source, archive folders and occupied destination name. */
 public final class ImportExamples implements PreviewProvider<ImportForm.Draft, ApplicationContext> {
+    /**
+     * Identifies the model type supplied to the designer for this example.
+     *
+     * @return model class supported by this example provider
+     */
     public Class<ImportForm.Draft> modelType() { return ImportForm.Draft.class; }
 
+    /**
+     * Creates the disposable session for the requested designer example.
+     *
+     * @param id identifier of the requested designer example
+     * @return the disposable session for the requested designer example
+     * @throws Exception if the underlying operation cannot be completed
+     */
     public PreviewSession<ImportForm.Draft, ApplicationContext> open(String id) throws Exception {
         if (!List.of("import-free", "import-collision", "import-busy", "import-retry").contains(id)) {
             throw new IllegalArgumentException("Unknown import example " + id);
@@ -52,11 +64,32 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
         }
     }
 
+    /**
+     * Owns the model and lifecycle of one import preview session.
+     *
+     * @param id identifier of the requested designer example
+     * @param directory filesystem directory on which the operation acts
+     * @param model model presented by the current view
+     * @param context application context used to resolve the view and its dependencies
+     */
     private record Session(String id, Path directory, ImportForm.Draft model, ImportContext context)
             implements PreviewSession<ImportForm.Draft, ApplicationContext> {
+        /**
+         * Initializes the session for import preview with the supplied id.
+         *
+         * @param id identifier of the requested designer example
+         * @param directory filesystem directory on which the operation acts
+         * @param model model presented by the current view
+         * @param context application context used to resolve the view and its dependencies
+         */
         private Session {
             if (id.equals("import-retry")) context.retry = new RetryScenario(model);
         }
+        /**
+         * Signals that the example view can be inspected by the designer.
+         *
+         * @return completion signal for the requested view lifecycle transition
+         */
         public CompletionStage<Void> ready() {
             var draft = context.form.getDraft();
             if (id.equals("import-collision")) draft.nameProperty().set("Rechnung.md");
@@ -67,6 +100,11 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
             return CompletableFuture.completedFuture(null);
         }
 
+        /**
+         * Ends the example session and releases its owned resources.
+         *
+         * @throws Exception if the underlying operation cannot be completed
+         */
         public void close() throws Exception {
             try (var archive = model.archive(); var retry = context.retry) {
                 // Close the dialog and worker while the sample archive is still open.
@@ -78,11 +116,15 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
 
     /** The managed View creates a fresh controller in this session's context. */
     private static final class ImportContext extends ApplicationContext {
+        /** Bound FXML form receiving updates from the current model. */
         private ImportForm form;
+        /** Scenario that controls failure and release of the sample import. */
         private RetryScenario retry;
 
+        /** Initializes the import context for import preview. */
         ImportContext() { super(ImportForm.class); }
 
+        /** {@inheritDoc} */
         @Override
         public <T> T createComponent(Class<? extends T> type) {
             T component = super.createComponent(type);
@@ -93,19 +135,37 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
 
     /** Pauses the real import task until the preview operator chooses how to continue. */
     private static final class RetryScenario implements AutoCloseable {
+        /** Bound model providing data and callbacks for the current view. */
         private final ImportForm.Draft model;
+        /** Executor for background import preview work. */
         private final ExecutorService worker = Executors.newVirtualThreadPerTaskExecutor();
+        /** Control used to display or edit inventory in import preview. */
         private final Label inventory = new Label();
+        /** Control used to display or edit launch in import preview. */
         private final Button launch = new Button("Ablagedialog öffnen");
+        /** Control used to display or edit fail in import preview. */
         private final Button fail = new Button("Quelldatei für Auftrag ausblenden");
+        /** Control used to display or edit run in import preview. */
         private final Button run = new Button("Auftrag ausführen");
+        /** Dialog associated with the current view. */
         private ImportDialog dialog;
+        /** Import task held until the retry preview releases it. */
         private Runnable queued;
 
+        /**
+         * Initializes the retry scenario for import preview with the supplied model.
+         *
+         * @param model model presented by the current view
+         */
         RetryScenario(ImportForm.Draft model) {
             this.model = model;
         }
 
+        /**
+         * Installs the retry scenario controls and connects them to the managed draft.
+         *
+         * @param form form
+         */
         void attach(ImportForm form) {
             launch.setId("example-import-open");
             inventory.setId("example-import-inventory");
@@ -116,6 +176,11 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
             updateInventory();
         }
 
+        /**
+         * Opens the import dialog or returns focus to the existing preview dialog.
+         *
+         * @param form form
+         */
         private void openDialog(ImportForm form) {
             if (dialog != null && dialog.isShowing()) return;
             dialog = new ImportDialog(form.getForm().getScene().getWindow(), model.archive(), model.source(),
@@ -136,6 +201,7 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
             dialog.show();
         }
 
+        /** Updates the preview inventory after an example file operation. */
         private void updateInventory() {
             try {
                 var entries = model.archive().refresh().entries();
@@ -148,11 +214,21 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
             }
         }
 
+        /**
+         * Updates availability of the example release action.
+         *
+         * @param disabled whether the associated action must be disabled
+         */
         private void setReleaseDisabled(boolean disabled) {
             fail.setDisable(disabled);
             run.setDisable(disabled);
         }
 
+        /**
+         * Releases the queued import operation so the example can continue.
+         *
+         * @param failImport fail import
+         */
         private void release(boolean failImport) {
             var task = queued;
             if (task == null) return;
@@ -171,6 +247,7 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
             worker.execute(task);
         }
 
+        /** {@inheritDoc} */
         @Override public void close() {
             queued = null;
             if (dialog != null && dialog.isShowing()) {
@@ -181,6 +258,12 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, A
         }
     }
 
+    /**
+     * Removes the temporary directory owned by this example.
+     *
+     * @param directory filesystem directory on which the operation acts
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private static void deleteDirectory(Path directory) throws IOException {
         try (var paths = Files.walk(directory)) {
             for (var path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);

@@ -30,15 +30,28 @@ import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 
+/** Coordinates account configuration, synchronization and the permissions required for retention. */
 public final class MailDialog extends MailAccountModel {
+    /** Controllers used by mail dialog. */
     private static final ApplicationContext CONTROLLERS = new ApplicationContext(MailControls.class);
 
+    /** Control used to display or edit window in mail dialog. */
     private final Stage window = new Stage();
+    /** Mail account, message or metadata involved in the operation. */
     private final MailAccounts mail;
+    /** Context that resolves and owns the view models for this component. */
     private final ViewModelContext models = new ViewModelContext();
+    /** Mail operation that owns the current busy state. */
     private AsyncCommand<?> activeRun;
+    /** Whether changed applies to the current mail dialog. */
     private boolean changed;
 
+    /**
+     * Initializes the mail dialog with the supplied owner.
+     *
+     * @param owner owner of the operation or view
+     * @param mail mail account, message or metadata involved in the operation
+     */
     MailDialog(Window owner, MailAccounts mail) {
         this.mail = mail;
         window.initOwner(owner);
@@ -63,17 +76,30 @@ public final class MailDialog extends MailAccountModel {
         });
     }
 
+    /** Reloads available mail accounts and displays their management window. */
     void show() {
         reload(null, "");
         window.showAndWait();
     }
 
+    /**
+     * Returns changed for mail dialog.
+     *
+     * @return changed for mail dialog
+     */
     boolean changed() {
         return changed;
     }
 
+    /**
+     * Account name and selected local folder accepted by the creation dialog.
+     *
+     * @param name name used to register, select or present the item
+     * @param folder folder within the current archive or mailbox scope
+     */
     private record NewAccount(String name, String folder) {}
 
+    /** Collects the local account name and folder before creating a mail account. */
     private void create() {
         var name = new TextField();
         name.setId("mail-account-name");
@@ -101,6 +127,7 @@ public final class MailDialog extends MailAccountModel {
                 }));
     }
 
+    /** Opens the connection settings for the selected account. */
     private void configure() {
         var account = selected();
         ConnectionDialog.settings(window, source.get()).ifPresent(login ->
@@ -113,6 +140,7 @@ public final class MailDialog extends MailAccountModel {
                 }));
     }
 
+    /** Starts the appropriate confirmation step for retention release. */
     private void release() {
         if (phase.get() == Phase.VERIFIED) {
             confirmRelease(selected(), source.get(), "");
@@ -121,6 +149,13 @@ public final class MailDialog extends MailAccountModel {
         }
     }
 
+    /**
+     * Obtains confirmation before granting the selected server permission.
+     *
+     * @param account account whose archive or server bindings are being accessed
+     * @param connection open connection used by the operation
+     * @param summary summary to display for the current result
+     */
     private void confirmRelease(Account account, Source connection, String summary) {
         var message = new Alert(Alert.AlertType.CONFIRMATION,
                 "Serverlöschungen für „" + account.name() + "“ an diesem Speicherort freigeben?\n"
@@ -138,12 +173,30 @@ public final class MailDialog extends MailAccountModel {
         }
     }
 
-    private enum Run { FETCH, VERIFY, DELETE }
+    /** Captures one invocation of the synchronization fixture. */
+    private enum Run {
+        /** Fetch option in the run selection. */
+        FETCH,
+        /** Verify option in the run selection. */
+        VERIFY,
+        /** Delete option in the run selection. */
+        DELETE }
 
+    /**
+     * Starts the selected mail synchronization phase.
+     *
+     * @param mode selected synchronization or presentation mode
+     */
     private void sync(Run mode) {
         sync(mode, false);
     }
 
+    /**
+     * Starts the selected mail synchronization phase.
+     *
+     * @param mode selected synchronization or presentation mode
+     * @param offerRelease offer release
+     */
     private void sync(Run mode, boolean offerRelease) {
         var account = selected();
         var connection = source.get();
@@ -190,6 +243,12 @@ public final class MailDialog extends MailAccountModel {
         });
     }
 
+    /**
+     * Reloads the accounts in the background and restores the requested selection.
+     *
+     * @param selection items targeted by the command
+     * @param message message being processed or text displayed to the user
+     */
     private void reload(Account selection, String message) {
         run("Mailkonten werden geladen …", mail::accounts, items -> {
             busy.set(true);
@@ -204,10 +263,16 @@ public final class MailDialog extends MailAccountModel {
         });
     }
 
+    /**
+     * Returns get for mail dialog.
+     *
+     * @return get for mail dialog
+     */
     private Account selected() {
         return account.get();
     }
 
+    /** {@inheritDoc} */
     @Override
     void selection() {
         if (!busy.get()) {
@@ -215,10 +280,21 @@ public final class MailDialog extends MailAccountModel {
         }
     }
 
+    /**
+     * Builds a command targeting the currently selected mail account.
+     *
+     * @param message message being processed or text displayed to the user
+     * @param task background work to execute
+     */
     private void accountAction(String message, Callable<String> task) {
         run(message, task, this::updateDetails);
     }
 
+    /**
+     * Refreshes the details and actions that apply to the current account.
+     *
+     * @param message message being processed or text displayed to the user
+     */
     private void updateDetails(String message) {
         var account = selected();
         if (account == null) {
@@ -230,15 +306,43 @@ public final class MailDialog extends MailAccountModel {
                 state -> describe(account, state.source(), state.phase(), message));
     }
 
+    /**
+     * Mail task executed by the dialog background worker.
+     *
+     * @param <T> type of the value produced by the operation
+     */
     @FunctionalInterface
     private interface MailWork<T> {
+        /**
+         * Executes the mail operation while reporting progress to the dialog.
+         *
+         * @param progress recipient of progress updates or saved reading position
+         * @return value produced by the supplied operation
+         * @throws Exception if the underlying operation cannot be completed
+         */
         T call(Consumer<String> progress) throws Exception;
     }
 
+    /**
+     * Executes a mail operation in the background and delivers its result to the view.
+     *
+     * @param <T> type of the value produced by the operation
+     * @param message message being processed or text displayed to the user
+     * @param work operation carried out by the worker
+     * @param done callback invoked after successful completion
+     */
     private <T> void run(String message, Callable<T> work, Consumer<T> done) {
         run(message, progress -> work.call(), done);
     }
 
+    /**
+     * Executes a mail operation in the background and delivers its result to the view.
+     *
+     * @param <T> type of the value produced by the operation
+     * @param message message being processed or text displayed to the user
+     * @param work operation carried out by the worker
+     * @param done callback invoked after successful completion
+     */
     private <T> void run(String message, MailWork<T> work, Consumer<T> done) {
         if (busy.get()) return;
         var worker = Thread.ofVirtual().name("archiver-mail").factory();
@@ -278,12 +382,18 @@ public final class MailDialog extends MailAccountModel {
         run.getCommand().execute();
     }
 
+    /**
+     * Clears the running operation and releases its resources.
+     *
+     * @param run active synchronization or background job
+     */
     private void finish(AsyncCommand<?> run) {
         activeRun = null;
         busy.set(false);
         run.close();
     }
 
+    /** Activates the chosen account for subsequent mail operations. */
     private void activateAccount() {
         var selected = selected();
         accountAction("Mailabgleich wird aktiviert …", () -> {
@@ -292,6 +402,7 @@ public final class MailDialog extends MailAccountModel {
         });
     }
 
+    /** Revokes the selected account's server-operation grant. */
     private void revokeRelease() {
         var selected = selected();
         accountAction("Freigabe wird widerrufen …", () -> {
@@ -300,6 +411,7 @@ public final class MailDialog extends MailAccountModel {
         });
     }
 
+    /** {@inheritDoc} */
     @Override
     void perform(Action action) {
         switch (action) {
@@ -318,19 +430,39 @@ public final class MailDialog extends MailAccountModel {
     /** Application rules and actions for one mail account window. */
     @Getter
     public static final class Controls extends ViewModel {
+        /** Dialog associated with the current view. */
         @Getter(AccessLevel.NONE) private final MailAccountModel dialog;
+        /** Command for the create action in mail dialog. */
         private final Command create;
+        /** Command for the configure action in mail dialog. */
         private final Command configure;
+        /** Command for the activate action in mail dialog. */
         private final Command activate;
+        /** Command for the fetch action in mail dialog. */
         private final Command fetch;
+        /** Command for the verify action in mail dialog. */
         private final Command verify;
+        /** Command for the release action in mail dialog. */
         private final Command release;
+        /** Command for the revoke action in mail dialog. */
         private final Command revoke;
+        /** Command for the expire action in mail dialog. */
         private final Command expire;
+        /** Command for the close action in mail dialog. */
         private final Command close;
 
+        /**
+         * Initializes the controls for mail dialog with the supplied dialog.
+         *
+         * @param dialog dialog whose controls are being bound or inspected
+         */
         public Controls(MailDialog dialog) { this((MailAccountModel) dialog); }
 
+        /**
+         * Initializes the controls for mail dialog with the supplied dialog.
+         *
+         * @param dialog dialog whose controls are being bound or inspected
+         */
         public Controls(MailAccountModel dialog) {
             super(dialog);
             this.dialog = dialog;
@@ -354,10 +486,30 @@ public final class MailDialog extends MailAccountModel {
             close = new Command(idle, () -> dialog.perform(Action.CLOSE));
         }
 
+        /**
+         * Exposes observable busy for bindings in mail dialog.
+         *
+         * @return the observable busy used by the view
+         */
         public javafx.beans.property.ReadOnlyBooleanProperty busyProperty() { return dialog.busy; }
+        /**
+         * Exposes observable status for bindings in mail dialog.
+         *
+         * @return the observable status used by the view
+         */
         public javafx.beans.property.ReadOnlyStringProperty statusProperty() { return dialog.status; }
+        /**
+         * Exposes observable details for bindings in mail dialog.
+         *
+         * @return the observable details used by the view
+         */
         public javafx.beans.property.ReadOnlyStringProperty detailsProperty() { return dialog.details; }
 
+        /**
+         * Replaces the accounts and restores a matching selection when possible.
+         *
+         * @param accounts available mail accounts
+         */
         void installAccounts(ListView<Account> accounts) {
             dialog.installAccounts(accounts);
         }

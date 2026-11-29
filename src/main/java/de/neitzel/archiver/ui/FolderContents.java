@@ -62,91 +62,282 @@ import lombok.Getter;
 
 /** One folder document with independent filters, grouping and selection. */
 public final class FolderContents extends VBox implements FolderTab.Owner, AutoCloseable {
+    /** Host callbacks serving a selected folder row. */
     interface RowActions {
+        /**
+         * Opens the targeted folder row in the requested tab.
+         *
+         * @param owner owner of the operation or view
+         * @param row row selected for display or persistence
+         * @param newTab new tab
+         */
         void open(FolderContents owner, Row row, boolean newTab);
+        /**
+         * Opens the targeted entry using its external application.
+         *
+         * @param row row selected for display or persistence
+         */
         void external(Row row);
+        /**
+         * Moves the selected folder rows to a destination chosen by the user.
+         *
+         * @param rows rows in the order supplied by the caller
+         */
         void move(List<Row> rows);
+        /**
+         * Requests deletion for all selected rows.
+         *
+         * @param rows rows in the order supplied by the caller
+         */
         void delete(List<Row> rows);
+        /**
+         * Indicates whether a running archive operation blocks row actions.
+         *
+         * @return true when a running archive operation blocks row actions
+         */
         boolean busy();
+        /**
+         * Checks whether the current busy or read-only state prevents modification.
+         *
+         * @return true when the current busy or read-only state prevents modification
+         */
         default boolean editsBlocked() { return busy(); }
+        /**
+         * Lists the observable inputs that control row-action availability.
+         *
+         * @return ordered results
+         */
         default List<Observable> availabilityDependencies() { return List.of(); }
+        /**
+         * Handles slideshow requests for hosts that support gallery playback.
+         *
+         * @param row row selected for display or persistence
+         */
         default void slideshow(Row row) { }
     }
+    /** Formatter for date in the archive interface. */
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
             .withZone(ZoneId.systemDefault());
 
+    /**
+     * Display projection of an archive file or folder, including metadata, search snippet and policy state.
+     *
+     * @param entry archive entry to inspect or modify
+     * @param directory filesystem directory on which the operation acts
+     * @param path location of the file or archive entry
+     * @param folder folder within the current archive or mailbox scope
+     * @param type type name or format discriminator
+     * @param tags labels associated with the document
+     * @param status processing outcome shown to the caller or view
+     * @param seen objects encountered during traversal
+     * @param rule folder or filename rule being evaluated
+     * @param snippet excerpt surrounding the search match
+     */
     public record Row(Entry entry, Folder directory, String path, String folder, String type, String tags,
                       String status, String seen, String rule, String snippet) {
+        /**
+         * Retrieves mail-specific row metadata when the row represents a mail entry.
+         *
+         * @return the mail produced by this operation
+         */
         private DocumentMetadata.Mail mail() { return entry == null ? null : entry.metadata().mail(); }
+        /**
+         * Retrieves book-specific row metadata when the row represents an indexed book.
+         *
+         * @return bibliographic metadata extracted from the publication
+         */
         private DocumentMetadata.Book book() { return entry == null ? null : entry.metadata().book(); }
 
+        /**
+         * Reads the archived mail subject for the grid row.
+         *
+         * @return the archived mail subject for the grid row
+         */
         public String mailSubject() { return entry == null ? "" : entry.subject(); }
+        /**
+         * Reads the archived sender for the grid row.
+         *
+         * @return the archived sender for the grid row
+         */
         public String mailFrom() { return mail() == null ? "" : mail().sender(); }
+        /**
+         * Reads the archived recipient for the grid row.
+         *
+         * @return the archived recipient for the grid row
+         */
         public String mailTo() { return mail() == null ? "" : mail().recipient(); }
+        /**
+         * Reads the carbon-copy recipients for the grid row.
+         *
+         * @return the carbon-copy recipients for the grid row
+         */
         public String mailCc() { return mail() == null ? "" : mail().cc(); }
+        /**
+         * Reads the sent time used to display or order the mail row.
+         *
+         * @return the long produced by this operation
+         */
         public Long mailSent() { return mail() == null ? null : mail().sentEpochSecond(); }
+        /**
+         * Reads title metadata used by the book column.
+         *
+         * @return title metadata used by the book column
+         */
         public String bookTitle() { return book() == null ? "" : book().title(); }
+        /**
+         * Reads author metadata used by the book column.
+         *
+         * @return author metadata used by the book column
+         */
         public String bookAuthors() { return book() == null ? "" : book().authors(); }
+        /**
+         * Reads publisher metadata used by the book column.
+         *
+         * @return publisher metadata used by the book column
+         */
         public String bookPublisher() { return book() == null ? "" : book().publisher(); }
+        /**
+         * Reads document language used by the book column.
+         *
+         * @return document language used by the book column
+         */
         public String bookLanguage() { return book() == null ? "" : book().language(); }
 
+        /**
+         * Builds a stable row key with separate file and folder namespaces.
+         *
+         * @return stable lookup key used by the archive
+         */
         public String key() {
             return directory != null ? "folder:" + directory.path() : "file:" + entry.id();
         }
+        /**
+         * Returns the archive-relative path represented by this file or folder row.
+         *
+         * @return the archive-relative path represented by this file or folder row
+         */
         String archivePath() { return directory != null ? directory.path() : entry.path(); }
     }
 
+    /** Controllers used by folder contents. */
     private static final ApplicationContext CONTROLLERS = new ApplicationContext(FolderTab.class);
 
+    /** Context that resolves and owns the view models for this component. */
     private final ViewModelContext models = new ViewModelContext();
+    /** Target tab in the docking workspace. */
     private FolderTab tab;
+    /** State captured for subsequent processing. */
     private FolderTab.State state;
+    /** DataGrid displaying the current archive result set. */
     private DataGrid<String, Row> grid;
+    /** Current ordered selection used for multi-row actions. */
     private DataGridSelection<String, Row> selectedRows;
+    /** Observable single selection used by folder contents. */
     private final ReadOnlyObjectWrapper<Row> singleSelection = new ReadOnlyObjectWrapper<>();
+    /** Rows in the order supplied by the caller. */
     private final javafx.collections.ObservableList<Row> rows = FXCollections.observableArrayList();
+    /** Delay that coalesces changes to the pending search. */
     private final PauseTransition delay = new PauseTransition(Duration.millis(220));
+    /** Callback for opening the selected item. */
     private final Consumer<Entry> open;
+    /** Callback that opens another folder or reader location. */
     private final BiConsumer<FolderContents, Folder> navigate;
+    /** Document locations for search matches. */
     private final Runnable places;
+    /** Callback that propagates updated result counts to the host. */
     private final Runnable statusChanged;
+    /** Host callbacks invoked by commands bound to this view. */
     private final RowActions actions;
+    /** Observable can browse used by folder contents. */
     private final BooleanBinding canBrowse;
+    /** Listener that propagates changes in the displayed DataGrid state. */
     private final ChangeListener<GridCoordinator.State<String, Row>> gridChanged =
             (property, previous, current) -> syncGroup();
+    /** Listener that updates grouping after the saved layout changes. */
     private final ChangeListener<Number> groupingChanged = (property, previous, current) -> syncGroup();
+    /** Controller for saving and restoring folder presentation profiles. */
     private FolderViewControls viewControls;
+    /** Transient menu whose bindings must be released before replacing it. */
     private RowMenu currentMenu;
+    /** Observable snapshot used by folder contents. */
     private final ObjectProperty<Snapshot> snapshot = new SimpleObjectProperty<>();
+    /** Whether the active archive permits persistent changes. */
     private final SimpleBooleanProperty writable = new SimpleBooleanProperty();
+    /** Archive session or root being accessed. */
     private LocalArchive archive;
+    /** Visibility selection or matching expression. */
     private Set<String> hidden = Set.of();
+    /** Current set of completed matches or operation results. */
     private Map<String, SearchResult> results = Map.of();
+    /** Folder within the current archive or mailbox scope. */
     private String folder = "";
+    /** Query text associated with the latest completed result. */
     private String searched = "";
+    /** Whether searched includes deleted applies to the current folder contents. */
     private boolean searchedIncludesDeleted;
+    /** Current work or input awaiting completion. */
     private Task<Map<String, SearchResult>> pending;
+    /** Failure to display for the active folder search. */
     private String searchError = "";
+    /** Previous view retained by folder contents. */
     private View previousView = View.FOLDERS;
+    /** Count of folders included in the displayed result. */
     private int visibleFolders;
+    /** Whether closed applies to the current folder contents. */
     private boolean closed;
+    /** Observable partial used by folder contents. */
     private final SimpleBooleanProperty partial = new SimpleBooleanProperty();
 
+    /**
+     * Initializes the folder contents with the supplied open.
+     *
+     * @param open callback for opening the selected item
+     * @param navigate callback that opens another folder or reader location
+     * @param places document locations for search matches
+     * @param statusChanged status changed
+     */
     FolderContents(Consumer<Entry> open, BiConsumer<FolderContents, Folder> navigate,
                    Runnable places, Runnable statusChanged) {
         this(open, navigate, places, statusChanged, null);
     }
 
+    /**
+     * Initializes the folder contents with the supplied open.
+     *
+     * @param open callback for opening the selected item
+     * @param navigate callback that opens another folder or reader location
+     * @param places document locations for search matches
+     * @param statusChanged status changed
+     * @param actions callbacks invoked for the available user commands
+     */
     FolderContents(Consumer<Entry> open, BiConsumer<FolderContents, Folder> navigate,
                    Runnable places, Runnable statusChanged, RowActions actions) {
         this(open, navigate, places, statusChanged, actions, true);
     }
 
     // A managed loader can supply the same FolderTab itself and connect it after FXML binding.
+    /**
+     * Creates folder contents whose navigation and actions are owned by the host.
+     *
+     * @param places document locations for search matches
+     * @param statusChanged status changed
+     * @param actions callbacks invoked for the available user commands
+     * @return folder view bound to its host actions
+     */
     static FolderContents managed(Runnable places, Runnable statusChanged, RowActions actions) {
         return new FolderContents(null, null, places, statusChanged, java.util.Objects.requireNonNull(actions), false);
     }
 
+    /**
+     * Initializes the folder contents with the supplied open.
+     *
+     * @param open callback for opening the selected item
+     * @param navigate callback that opens another folder or reader location
+     * @param places document locations for search matches
+     * @param statusChanged status changed
+     * @param actions callbacks invoked for the available user commands
+     * @param loadView load view
+     */
     private FolderContents(Consumer<Entry> open, BiConsumer<FolderContents, Folder> navigate,
                            Runnable places, Runnable statusChanged, RowActions actions, boolean loadView) {
         this.open = open;
@@ -164,8 +355,18 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         }
     }
 
+    /**
+     * Packages the folder owner and partial-scan state for FXML binding.
+     *
+     * @return the input produced by this operation
+     */
     FolderTab.Input input() { return new FolderTab.Input(this, partial); }
 
+    /**
+     * Connects the live grid columns, state and selection to this tab.
+     *
+     * @return the folder tab produced by this operation
+     */
     FolderTab connect() {
         for (var column : grid.getColumns()) validateAttribute(column);
         grid.setRowFactory(this::row);
@@ -204,9 +405,11 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         return tab;
     }
 
+    /** {@inheritDoc} */
     @Override
     public javafx.collections.ObservableList<Row> rows() { return rows; }
 
+    /** {@inheritDoc} */
     @Override
     public void attach(FolderTab form, FolderTab.State state) {
         tab = form;
@@ -214,21 +417,31 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         grid = form.grid;
     }
 
+    /**
+     * Connects the folder controls to their row and search models.
+     *
+     * @param settings configuration values used for the operation
+     * @param failure error to report or callback receiving a failure
+     * @return condition reevaluated when its dependencies change
+     */
     BooleanBinding configureViews(FolderViewSettings settings, Consumer<Throwable> failure) {
         viewControls = new FolderViewControls(grid, settings, tab.profiles, failure);
         state.setProfileControls(viewControls);
         return viewControls.readyProperty();
     }
 
+    /** Synchronizes grid grouping with the selected display settings. */
     private void syncGroup() {
         state.groupingProperty().set(Grouping.of(grid.groupingColumns()));
     }
 
+    /** {@inheritDoc} */
     @Override
     public void showPlaces() {
         places.run();
     }
 
+    /** Switches the contents view back to folder browsing. */
     private void showFolderView() {
         if (viewControls == null || archive == null) return;
         var mailRoot = snapshot.get().mailAccountRoots().stream()
@@ -237,6 +450,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         viewControls.show(archive, folder, mailRoot);
     }
 
+    /** Displays the folder search controls. */
     void showFind() {
         state.findVisibleProperty().set(true);
         var search = tab.search;
@@ -251,6 +465,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         }
     }
 
+    /** {@inheritDoc} */
     @Override
     public void closeFind() {
         state.findVisibleProperty().set(false);
@@ -260,11 +475,13 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         state.includeDeletedProperty().set(false);
     }
 
+    /** Refreshes the search mode after its filters change. */
     private void searchFiltersChanged() {
         updateSearchMode();
         render();
     }
 
+    /** Updates controls and result presentation for the current search mode. */
     private void updateSearchMode() {
         boolean active = !state.searchTextProperty().get().isBlank() || !ImportDialog.splitTags(state.tagsProperty().get()).isEmpty()
                 || state.entireArchiveProperty().get() || state.includeDeletedProperty().get();
@@ -278,16 +495,33 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         }
     }
 
+    /**
+     * Sets the displayed folder and renders its current listing.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     */
     void open(Folder folder) {
         this.folder = folder.path();
         showFolderView();
         render();
     }
 
+    /**
+     * Marks the inventory as partially loaded while the scan continues.
+     *
+     * @param value value to apply or decode
+     */
     void setPartial(boolean value) {
         partial.set(value);
     }
 
+    /**
+     * Replaces the folder snapshot and resets selection when switching archives.
+     *
+     * @param source input location, object or synchronization source
+     * @param snapshot current catalog and folder observations
+     * @param hidden visibility selection or matching expression
+     */
     void update(LocalArchive source, Snapshot snapshot, Set<String> hidden) {
         if (closed) return;
         if (this.archive != source) clearSelection();
@@ -303,10 +537,27 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         requestSearch();
     }
 
+    /**
+     * Tests whether the folder view currently owns an archive folder.
+     *
+     * @param path location of the file or archive entry
+     * @return true when the folder view currently owns an archive folder
+     */
     private boolean hasFolder(String path) { return snapshot.get().folders().stream().anyMatch(f -> f.path().equals(path)); }
 
+    /**
+     * Returns the archive-relative folder shown in this view.
+     *
+     * @return the archive-relative folder shown in this view
+     */
     String folderPath() { return folder; }
 
+    /**
+     * Adjusts the displayed folder path after relocating a folder subtree.
+     *
+     * @param paths paths involved in the operation
+     * @param target destination of the requested operation
+     */
     void relocated(List<String> paths, String target) {
         paths.stream().filter(path -> folder.equals(path) || folder.startsWith(path + "/"))
                 .min(Comparator.comparingInt(String::length)).ifPresent(path -> {
@@ -316,6 +567,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
                 });
     }
 
+    /** Clears the current grid selection. */
     void clearSelection() {
         if (!closed) selectedRows.select(null);
     }
@@ -325,10 +577,23 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         if (!closed) grid.refresh();
     }
 
+    /**
+     * Builds a row menu using the active page and selection to guard actions.
+     *
+     * @param row row selected for display or persistence
+     * @return menu whose actions are bound to the targeted row
+     */
     ContextMenu contextMenu(Row row) {
         return contextMenu(row, rowCommand(() -> actions.open(this, row, false)));
     }
 
+    /**
+     * Builds a row menu using the active page and selection to guard actions.
+     *
+     * @param row row selected for display or persistence
+     * @param open callback for opening the selected item
+     * @return menu whose actions are bound to the targeted row
+     */
     private ContextMenu contextMenu(Row row, Command open) {
         closeMenu();
         var page = grid.stateProperty().get().result();
@@ -344,24 +609,53 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         return menu.popup;
     }
 
+    /**
+     * Row and folder context captured for a menu's opening command.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @param row row selected for display or persistence
+     * @param open command to open the selected item
+     */
     public record MenuTarget(FolderContents folder, Row row, Command open) {}
 
+    /** Connects the context menu entries to the actions available for the selected . */
     @Singleton
     @ViewModelClass(MenuCommands.class)
     public static final class MenuController implements HasViewModel {
+        /** FXML context menu for menu in the folder contents view. */
         @FXML private ContextMenu menu;
+        /** FXML menu item for slideshow in the folder contents view. */
         @FXML private MenuItem slideshow;
 
+        /** {@inheritDoc} */
         @Override public void setViewModel(ViewModel model) {
             if (!((MenuCommands) model).supportsSlideshow) menu.getItems().remove(slideshow);
         }
     }
 
+    /** Commands available for the row targeted by a context menu. */
     @Getter
     public static final class MenuCommands extends ViewModel {
-        private final Command open, openNewTab, openExternal, move, delete, slideshow;
+        /** Command for the open action in folder contents. */
+        private final Command open;
+        /** Command for the open new tab action in folder contents. */
+        private final Command openNewTab;
+        /** Command for the open external action in folder contents. */
+        private final Command openExternal;
+        /** Command for the move action in folder contents. */
+        private final Command move;
+        /** Command for the delete action in folder contents. */
+        private final Command delete;
+        /** Command for the slideshow action in folder contents. */
+        private final Command slideshow;
+        /** Whether supports slideshow applies to the current folder contents. */
         private final boolean supportsSlideshow;
 
+        /**
+         * Initializes the menu commands for folder contents with the supplied target.
+         *
+         * @param target destination of the requested operation
+         */
         public MenuCommands(MenuTarget target) {
             super(target);
             var folder = target.folder();
@@ -383,6 +677,11 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         }
     }
 
+    /**
+     * Tests whether all selected rows permit the requested mutation.
+     *
+     * @return true when every selected row permits modification
+     */
     private boolean canEditSelection() {
         var current = selectedRows.getSelection();
         var selected = current.selectedElements();
@@ -393,20 +692,39 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
                         || !currentSnapshot.canMove(row.archivePath()));
     }
 
+    /**
+     * Builds the command bound to a row action and its availability.
+     *
+     * @param operation operation to run or journal entry to recover
+     * @return the command bound to this action
+     */
     private Command rowCommand(Runnable operation) {
         return new Command(canBrowse, operation);
     }
 
+    /**
+     * Combines row-action dependencies into an observable availability condition.
+     *
+     * @param rule folder or filename rule being evaluated
+     * @param dependencies observable values affecting command availability
+     * @return condition reevaluated when its dependencies change
+     */
     private BooleanBinding availability(BooleanSupplier rule, Observable... dependencies) {
         var inputs = new ArrayList<>(List.of(dependencies));
         if (actions != null) inputs.addAll(actions.availabilityDependencies());
         return Bindings.createBooleanBinding(rule::getAsBoolean, inputs.toArray(Observable[]::new));
     }
 
+    /**
+     * Detaches transient row-menu bindings when the menu is discarded.
+     *
+     * @param popup context menu currently displaying the actions
+     */
     private void releaseMenu(ContextMenu popup) {
         if (currentMenu != null && currentMenu.popup == popup) closeMenu();
     }
 
+    /** Hides the context menu and disconnects its row actions. */
     private void closeMenu() {
         if (currentMenu != null) {
             currentMenu.close();
@@ -414,25 +732,43 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         }
     }
 
+    /** {@inheritDoc} */
     @Override
     public ReadOnlyObjectProperty<Row> selection() {
         return singleSelection.getReadOnlyProperty();
     }
 
+    /**
+     * Retrieves matches only when they belong to the current query text.
+     *
+     * @param entry archive entry to inspect or modify
+     * @return matching excerpt and reader locations for the entry
+     */
     SearchResult result(Entry entry) {
         return state.searchTextProperty().get().strip().equals(searched) ? results.get(entry.id()) : null;
     }
 
+    /**
+     * Formats the search result count and scope for the view.
+     *
+     * @return text formatted for the current view
+     */
     String resultSummary() {
         int visibleFiles = rows.size() - visibleFolders;
         return (partial.get() || state.viewProperty().get() == View.FOLDERS ? visibleFolders + " Ordner · " : "")
                 + visibleFiles + " Dateien · " + selectedRows.getSelection().selectedKeys().size() + " ausgewählt";
     }
 
+    /**
+     * Displays the failure of the current folder search.
+     *
+     * @return search error
+     */
     String searchError() {
         return searchError;
     }
 
+    /** Starts a search using the selected folder and filter settings. */
     private void requestSearch() {
         cancelSearch();
         String query = state.searchTextProperty().get().strip();
@@ -448,6 +784,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         }
     }
 
+    /** {@inheritDoc} */
     @Override
     public void searchNow() {
         if (closed) return;
@@ -480,6 +817,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         Thread.ofVirtual().name("archiver-search").start(task);
     }
 
+    /** Cancels outstanding searches when their view or query changes. */
     private void cancelSearch() {
         delay.stop();
         if (pending != null) {
@@ -488,6 +826,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         }
     }
 
+    /** Populates the grid rows for the active folder and search mode. */
     private void render() {
         var snapshot = this.snapshot.get();
         if (snapshot == null) return;
@@ -523,11 +862,24 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         statusChanged.run();
     }
 
+    /**
+     * Formats descriptive text for the selected folder.
+     *
+     * @param directory filesystem directory on which the operation acts
+     * @return descriptive text for the selected folder
+     */
     private Row describeFolder(Folder directory) {
         String parent = directory.parent().isEmpty() ? "/" : directory.parent();
         return new Row(null, directory, directory.name(), parent, "Ordner", "", "", "", "", "");
     }
 
+    /**
+     * Converts an archive entry and its search match to a display row.
+     *
+     * @param entry archive entry to inspect or modify
+     * @param recursive whether nested folders participate
+     * @return row containing the resolved archive metadata
+     */
     private Row describe(Entry entry, boolean recursive) {
         var result = results.get(entry.id());
         String snippet = result == null || result.snippet().isBlank() ? entry.subject() : result.snippet();
@@ -537,6 +889,11 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
                 entry.allowed() ? "Erlaubt" : "Nicht erlaubt", snippet);
     }
 
+    /**
+     * Checks whether the requested grid column attribute can be resolved.
+     *
+     * @param column column definition to inspect or update
+     */
     private static void validateAttribute(DataGridColumn column) {
         var attribute = FolderLayout.attribute(column);
         Class<?> type;
@@ -556,6 +913,12 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
                 + " (" + type.getSimpleName() + ") passt nicht zu " + column.getKind());
     }
 
+    /**
+     * Creates the visible column cells for a folder row.
+     *
+     * @param row row selected for display or persistence
+     * @return the visible column cells for a folder row
+     */
     private ResultRow row(Row row) {
         var fields = new LinkedHashMap<String, Region>();
         for (var column : grid.getColumns()) {
@@ -603,11 +966,17 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         });
     }
 
+    /**
+     * Navigates to a directory or invokes the action for the selected file row.
+     *
+     * @param row row selected for display or persistence
+     */
     private void activate(Row row) {
         if (row.directory() != null) navigate.accept(this, row.directory());
         else open.accept(row.entry());
     }
 
+    /** {@inheritDoc} */
     @Override public void close() {
         if (closed) return;
         closed = true;

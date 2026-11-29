@@ -11,9 +11,16 @@ import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises mail accounts behavior using isolated fixtures. */
 class MailAccountsTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path temporary;
 
+    /**
+     * Verifies that the mail accounts creates empty accounts and reuses existing EML folders.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void createsEmptyAccountsAndReusesExistingEmlFolders() throws Exception {
         var root = Files.createDirectory(temporary.resolve("archive"));
@@ -49,6 +56,11 @@ class MailAccountsTest {
         }
     }
 
+    /**
+     * Verifies that upgrades old archives without changing imported accounts or old files.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void upgradesOldArchivesWithoutChangingImportedAccountsOrOldFiles() throws Exception {
         var root = Files.createDirectory(temporary.resolve("archive"));
@@ -86,6 +98,11 @@ class MailAccountsTest {
         }
     }
 
+    /**
+     * Verifies that the mail accounts rejects invalid paths and restores folder rules on failure.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void rejectsInvalidPathsAndRestoresFolderRulesOnFailure() throws Exception {
         var root = Files.createDirectory(temporary.resolve("archive"));

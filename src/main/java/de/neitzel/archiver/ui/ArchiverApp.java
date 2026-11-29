@@ -73,12 +73,20 @@ import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+/** Coordinates mail archive selection, synchronization, search and message presentation. */
 @Slf4j
 public final class ArchiverApp extends Application {
+    /** Localized strings used by the archiver app. */
     private static final Messages TEXTS = MailLanguage.LANGUAGES.forClass(ArchiverApp.class);
 
+    /** Formatter for short date in the archive interface. */
     private static final DateTimeFormatter SHORT_DATE = DateTimeFormatter.ofPattern("dd.MM.uuuu")
             .withZone(java.time.ZoneId.systemDefault());
+    /**
+     * Defines the result columns displayed by the archive search grid.
+     *
+     * @return ordered results
+     */
     private static List<ResultColumn> columns() {
         return List.of(
             new ResultColumn("DATE", TEXTS.text("message.date"), 92, 70, 165, -1),
@@ -87,52 +95,96 @@ public final class ArchiverApp extends Application {
             new ResultColumn("RECIPIENT", TEXTS.text("message.to"), 140, 85, 400, -1));
     }
 
+    /** Messages in the requested mailbox or result. */
     private final MessageReader messages = new MessageReader();
+    /** Executor for background archiver app work. */
     private final ExecutorService indexing =
             Executors.newSingleThreadExecutor(
                     Thread.ofPlatform().daemon().name("archive-index").factory());
+    /** Executor for background archiver app work. */
     private final ExecutorService reading = Executors.newVirtualThreadPerTaskExecutor();
+    /** Current set of completed matches or operation results. */
     private final StackPane results = new StackPane();
+    /** Control used to display or edit folders in archiver app. */
     private final TreeView<String> folders = new TreeView<>();
+    /** Control used to display or edit query in archiver app. */
     private final TextField query = new TextField();
+    /** Control used to display or edit advanced in archiver app. */
     private final CheckBox advanced = new CheckBox();
+    /** Control used to display or edit search in archiver app. */
     private final Button search = new Button();
+    /** Control used to display or edit reset in archiver app. */
     private final Button reset = new Button();
+    /** Observable archive busy used by archiver app. */
     private final SimpleBooleanProperty archiveBusy = new SimpleBooleanProperty();
+    /** Control used to display or edit IMAP in archiver app. */
     private final Button imap = new Button(TEXTS.text("action.imap"));
+    /** Docking workspace that owns the open views and their activation state. */
     private final ArchiveWorkspace workspace = new ArchiveWorkspace();
+    /** User-level archive or catalog history used by the recent-items menu. */
     private final UserSettings history = MailLanguage.SETTINGS;
+    /** Control used to display or edit settings in archiver app. */
     private final Button settings = new Button();
+    /** Control used to display or edit connection summary in archiver app. */
     private final Label connectionSummary = new Label();
+    /** Control used to display or edit configured in archiver app. */
     private final ListView<ArchiveDatabase.Account> configured = new ListView<>();
+    /** Control used to display or edit update in archiver app. */
     private final Button update = new Button();
+    /** Control used to display or edit rebuild in archiver app. */
     private final Button rebuild = new Button();
+    /** Control used to display or edit archive name in archiver app. */
     private final Label archiveName = new Label(TEXTS.text("archive.none"));
+    /** Current operation or selection message shown in the view. */
     private final Label status = new Label(TEXTS.text("status.ready"));
+    /** Control used to display or edit search status in archiver app. */
     private final Label searchStatus = new Label();
+    /** Recipient of progress updates or saved reading position. */
     private final ProgressIndicator progress = new ProgressIndicator();
 
+    /** Control used to display or edit stage in archiver app. */
     private Stage stage;
+    /** Prepared content for display before committing or opening. */
     private MessageView preview;
+    /** Message previews retained until their docking tabs close. */
     private final java.util.Set<MessageView> openMessages = new java.util.HashSet<>();
+    /** Search index or position used by this operation. */
     private ArchiveIndex index;
+    /** DataGrid displaying the current archive result set. */
     private DataGrid<String, ArchiveIndex.Hit> grid;
+    /** Running background operation that prevents conflicting archive changes. */
     private Task<?> archiveJob;
+    /** Most recently accepted IMAP settings used to prefill the next import. */
     private ImapImport.Settings lastImapSettings;
+    /** Query, account scope and folder filters for the visible result grid. */
     private ArchiveIndex.Criteria currentCriteria;
+    /** Whether repopulating tree applies to the current archiver app. */
     private boolean repopulatingTree;
+    /** Filesystem location of export directory for archiver app. */
     private Path exportDirectory;
+    /** SQLite catalog used to resolve archive identities. */
     private ArchiveDatabase catalog;
+    /** Control used to display or edit accounts in archiver app. */
     private final ComboBox<ArchiveDatabase.Account> accounts = new ComboBox<>();
+    /** Control used to display or edit add account in archiver app. */
     private final Button addAccount = new Button();
+    /** Control used to display or edit relocate in archiver app. */
     private final Button relocate = new Button();
+    /** Control used to display or edit all accounts in archiver app. */
     private final CheckBox allAccounts = new CheckBox();
+    /** Whether selecting account applies to the current archiver app. */
     private boolean selectingAccount;
 
+    /**
+     * Launches the JavaFX application with the archive arguments supplied by the operating system.
+     *
+     * @param args arguments supplied at application launch
+     */
     public static void main(String[] args) {
         launch(args);
     }
 
+    /** {@inheritDoc} */
     @Override
     public void start(Stage window) {
         stage = window;
@@ -191,6 +243,12 @@ public final class ArchiverApp extends Application {
         }
     }
 
+    /**
+     * Builds the localized archive, account and view menus.
+     *
+     * @param owner owner of the operation or view
+     * @return the menu bar produced by this operation
+     */
     private MenuBar menuBar(Window owner) {
         var open = new MenuItem();
         open.textProperty().bind(TEXTS.observable("menu.open"));
@@ -224,6 +282,12 @@ public final class ArchiverApp extends Application {
                         MailLanguage::remember, java.util.Locale.GERMAN, java.util.Locale.ENGLISH));
     }
 
+    /**
+     * Rebuilds the recent archive or catalog menu from saved locations.
+     *
+     * @param owner owner of the operation or view
+     * @param recent recent locations supplied to the menu
+     */
     private void populateRecent(Window owner, Menu recent) {
         recent.getItems().clear();
         try {
@@ -238,6 +302,11 @@ public final class ArchiverApp extends Application {
         }
     }
 
+    /**
+     * Builds the account configuration controls for the archive window.
+     *
+     * @return panel
+     */
     private VBox configurationPane() {
         configured.setId("configured-accounts");
         configured.setItems(accounts.getItems());
@@ -264,6 +333,7 @@ public final class ArchiverApp extends Application {
         return panel;
     }
 
+    /** Refreshes account configuration controls after a selection or profile change. */
     private void updateConfiguration() {
         var account = accounts.getValue();
         configured.getSelectionModel().select(account);
@@ -285,6 +355,11 @@ public final class ArchiverApp extends Application {
         }
     }
 
+    /**
+     * Builds the window toolbar and binds it to archive actions.
+     *
+     * @return toolbar
+     */
     private HBox toolbar() {
         var title = new Label();
         title.textProperty().bind(TEXTS.observable("app.title"));
@@ -304,6 +379,11 @@ public final class ArchiverApp extends Application {
         return toolbar;
     }
 
+    /**
+     * Builds the account and folder navigation sidebar.
+     *
+     * @return sidebar
+     */
     private VBox sidebar() {
         var title = new Label();
         title.textProperty().bind(TEXTS.observable("folders.title"));
@@ -345,6 +425,11 @@ public final class ArchiverApp extends Application {
         return sidebar;
     }
 
+    /**
+     * Builds the search text, scope and query-mode controls.
+     *
+     * @return JavaFX container being configured
+     */
     private BorderPane searchPane() {
         query.promptTextProperty().bind(TEXTS.observable("search.hint"));
         query.setAccessibleText(TEXTS.text("search.full"));
@@ -376,6 +461,11 @@ public final class ArchiverApp extends Application {
         return pane;
     }
 
+    /**
+     * Builds the progress indicator and operation-status display.
+     *
+     * @return bar
+     */
     private StatusBar statusBar() {
         progress.setPrefSize(17, 17);
         progress.setMaxSize(17, 17);
@@ -387,6 +477,12 @@ public final class ArchiverApp extends Application {
         return bar;
     }
 
+    /**
+     * Shows the chooser for opening or creating a mail catalog.
+     *
+     * @param owner owner of the operation or view
+     * @param fresh latest observation used for verification
+     */
     private void chooseDatabase(Window owner, boolean fresh) {
         if (archiveJob != null) return;
         var chooser = new FileChooser();
@@ -396,6 +492,13 @@ public final class ArchiverApp extends Application {
         if (selected != null) useDatabase(owner, selected.toPath(), fresh);
     }
 
+    /**
+     * Activates the selected catalog and refreshes the available accounts.
+     *
+     * @param owner owner of the operation or view
+     * @param file file accessed by the operation
+     * @param fresh latest observation used for verification
+     */
     private void useDatabase(Window owner, Path file, boolean fresh) {
         try {
             var next = ArchiveDatabase.open(file, fresh);
@@ -432,6 +535,11 @@ public final class ArchiverApp extends Application {
         }
     }
 
+    /**
+     * Opens the account editor for the selected local mail root.
+     *
+     * @param move move
+     */
     private void editAccount(boolean move) {
         if (catalog == null || archiveJob != null) return;
         var current = accounts.getValue();
@@ -461,10 +569,21 @@ public final class ArchiverApp extends Application {
                         });
     }
 
+    /**
+     * Loads the active mail account into the browser and its controls.
+     *
+     * @param account account whose archive or server bindings are being accessed
+     */
     private void selectAccount(ArchiveDatabase.Account account) {
         selectAccount(account, List.of(account));
     }
 
+    /**
+     * Loads the active mail account into the browser and its controls.
+     *
+     * @param account account whose archive or server bindings are being accessed
+     * @param toScan to scan
+     */
     private void selectAccount(
             ArchiveDatabase.Account account, List<ArchiveDatabase.Account> toScan) {
         updateConfiguration();
@@ -503,6 +622,13 @@ public final class ArchiverApp extends Application {
         startArchiveJob(task);
     }
 
+    /**
+     * Starts local inventory scans for the configured accounts.
+     *
+     * @param database SQLite catalog or index backing the operation
+     * @param selected value or rows currently selected
+     * @param entries document or message entries in the current scope
+     */
     private void scanAccounts(
             ArchiveDatabase database,
             ArchiveIndex selected,
@@ -553,14 +679,30 @@ public final class ArchiverApp extends Application {
         startScanJob(task);
     }
 
+    /**
+     * Requests an index scan when no archive job is active.
+     *
+     * @param full whether to rebuild the complete inventory
+     */
     private void refresh(boolean full) {
         if (index != null && archiveJob == null) {
             scan(index, full, false);
         }
     }
 
+    /**
+     * Completed archive load ready to publish the index and folder choices to the UI.
+     *
+     * @param index search index or position used by this operation
+     * @param folders folder names or records in the current scope
+     */
     private record Opened(ArchiveIndex index, java.util.Optional<List<String>> folders) {}
 
+    /**
+     * Loads the selected archive index and its folders on a worker thread.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     */
     private void load(Path folder) {
         var task =
                 new Task<Opened>() {
@@ -583,6 +725,13 @@ public final class ArchiverApp extends Application {
         startScanJob(task);
     }
 
+    /**
+     * Runs the local mail scan in a task and publishes the completed inventory.
+     *
+     * @param target destination of the requested operation
+     * @param full whether to rebuild the complete inventory
+     * @param firstScan first scan
+     */
     private void scan(ArchiveIndex target, boolean full, boolean firstScan) {
         var task =
                 new Task<ArchiveIndex.ScanResult>() {
@@ -614,6 +763,11 @@ public final class ArchiverApp extends Application {
         startScanJob(task);
     }
 
+    /**
+     * Schedules an archive scan and updates progress without blocking the JavaFX thread.
+     *
+     * @param task background work to execute
+     */
     private void startScanJob(Task<?> task) {
         task.setOnFailed(event -> {
             if (archiveJob == task) {
@@ -625,6 +779,7 @@ public final class ArchiverApp extends Application {
         startArchiveJob(task);
     }
 
+    /** Starts mail import for the current account and connection profile. */
     private void importMail() {
         if (index == null || archiveJob != null) {
             return;
@@ -645,6 +800,7 @@ public final class ArchiverApp extends Application {
         ImapDialog.show(stage, lastImapSettings, false).ifPresent(this::startImport);
     }
 
+    /** Collects server settings for the selected mail account. */
     private void configureServer() {
         if (archiveJob != null) return;
         var database = catalog;
@@ -685,6 +841,12 @@ public final class ArchiverApp extends Application {
         }
     }
 
+    /**
+     * Starts synchronization against the source selected for the current account.
+     *
+     * @param source input location, object or synchronization source
+     * @param login accepted credentials and connection settings
+     */
     private void synchronizeAccount(ArchiveDatabase.Source source, ConnectionDialog.Login login) {
         var target = index;
         record Report(ArchiveIndex.ScanResult scan, String summary, Exception problem) {}
@@ -749,6 +911,11 @@ public final class ArchiverApp extends Application {
         startScanJob(task);
     }
 
+    /**
+     * Starts the accepted import in a background worker.
+     *
+     * @param login accepted credentials and connection settings
+     */
     private void startImport(ImapDialog.Login login) {
         lastImapSettings = login.settings();
         ArchiveIndex target = index;
@@ -810,6 +977,11 @@ public final class ArchiverApp extends Application {
         startArchiveJob(task);
     }
 
+    /**
+     * Reloads the result grid using its current filters.
+     *
+     * @param result completed operation or search result to process
+     */
     private void refreshResults(ArchiveIndex.ScanResult result) {
         openMessages.forEach(view -> view.updateStatus(index));
         String scope = currentCriteria.folder();
@@ -822,6 +994,11 @@ public final class ArchiverApp extends Application {
         }
     }
 
+    /**
+     * Marks an archive operation active and submits it for background execution.
+     *
+     * @param task background work to execute
+     */
     private void startArchiveJob(Task<?> task) {
         archiveJob = task;
         status.textProperty().bind(task.messageProperty());
@@ -833,6 +1010,7 @@ public final class ArchiverApp extends Application {
         indexing.execute(task);
     }
 
+    /** Completes the current background operation and restores control availability. */
     private void finishArchiveJob() {
         status.textProperty().unbind();
         archiveJob = null;
@@ -843,6 +1021,12 @@ public final class ArchiverApp extends Application {
         rebuild.setDisable(index == null);
     }
 
+    /**
+     * Releases the previous preview and grid before displaying the selected archive.
+     *
+     * @param target destination of the requested operation
+     * @param paths paths involved in the operation
+     */
     private void showArchive(ArchiveIndex target, List<String> paths) {
         preview.clear();
         if (grid != null) {
@@ -898,6 +1082,11 @@ public final class ArchiverApp extends Application {
         grid.load();
     }
 
+    /**
+     * Updates command availability for the current archive and catalog mode.
+     *
+     * @param ready condition indicating the initial view is ready
+     */
     private void setEnabled(boolean ready) {
         catalogControls(false);
         imap.textProperty().bind(TEXTS.observable(catalog == null ? "action.imap" : "action.sync"));
@@ -911,6 +1100,11 @@ public final class ArchiverApp extends Application {
         rebuild.setDisable(!ready);
     }
 
+    /**
+     * Builds the controls used to select and manage catalog accounts.
+     *
+     * @param busy observable flag blocking conflicting actions while work is running
+     */
     private void catalogControls(boolean busy) {
         archiveBusy.set(busy);
         configured.setDisable(busy);
@@ -921,6 +1115,12 @@ public final class ArchiverApp extends Application {
         allAccounts.setDisable(catalog == null || index == null);
     }
 
+    /**
+     * Replaces the folder choices with the latest indexed inventory.
+     *
+     * @param values values to compare, convert or persist
+     * @param selected value or rows currently selected
+     */
     private void setFolders(List<String> values, String selected) {
         repopulatingTree = true;
         try {
@@ -948,6 +1148,7 @@ public final class ArchiverApp extends Application {
         }
     }
 
+    /** Applies the current search text and refreshes the paged result grid. */
     private void submitSearch() {
         if (grid == null) {
             return;
@@ -962,16 +1163,35 @@ public final class ArchiverApp extends Application {
         grid.setSource(new ArchiveGridSource(index, reading, currentCriteria));
     }
 
+    /**
+     * Selected message path and its prepared preview.
+     *
+     * @param archive archive session or root being accessed
+     * @param path location of the file or archive entry
+     * @param preview prepared content for display before committing or opening
+     */
     private record Selection(ArchiveFolder archive, String path, MessageReader.Preview preview) {}
 
+    /** Tracks the visible mail preview and cancels superseded background loads. */
     private final class MessageView {
+        /** JavaFX container being configured. */
         private final MessagePane pane;
+        /** Current work or input awaiting completion. */
         private Task<MessageReader.Preview> pending;
+        /** Items targeted by the command. */
         private Selection selection;
+        /** Search index scoped to the selected catalog account. */
         private ArchiveIndex catalogIndex;
+        /** Message selected for presentation in the reader. */
         private ArchiveIndex.Hit displayed;
+        /** Generation associated with the current operation-status text. */
         private int statusGeneration;
 
+        /**
+         * Reflects the latest operation or selection in the status display.
+         *
+         * @param refreshed new snapshot to publish after the operation
+         */
         private void updateStatus(ArchiveIndex refreshed) {
             var hit = displayed;
             if (hit == null
@@ -997,15 +1217,22 @@ public final class ArchiverApp extends Application {
             reading.execute(task);
         }
 
+        /** Restricts construction to the static operations on this type. */
         private MessageView() {
             pane = new MessagePane(this::saveSelected,
                     attachment -> openAttachment(selection, attachment));
         }
 
+        /**
+         * Exports the currently selected message or attachment to the chosen location.
+         *
+         * @param attachment MIME part selected for opening or export
+         */
         private void saveSelected(MessageReader.Attachment attachment) {
             saveAttachment(pane.getScene().getWindow(), selection, attachment);
         }
 
+        /** Cancels pending preview work and releases the previously displayed message. */
         private void clear() {
             if (pending != null) {
                 pending.cancel();
@@ -1017,11 +1244,19 @@ public final class ArchiverApp extends Application {
             pane.clear(TEXTS.text("message.pick"));
         }
 
+        /** Releases the resources held by archiver app. */
         private void close() {
             clear();
             pane.close();
         }
 
+        /**
+         * Starts loading the selected result after clearing the previous message preview.
+         *
+         * @param target destination of the requested operation
+         * @param archive archive session or root being accessed
+         * @param hit matching row returned by the search index
+         */
         private void load(ArchiveIndex target, ArchiveFolder archive, ArchiveIndex.Hit hit) {
             clear();
             if (hit == null) {
@@ -1068,6 +1303,13 @@ public final class ArchiverApp extends Application {
         }
     }
 
+    /**
+     * Loads the preview of the selected archived message.
+     *
+     * @param target destination of the requested operation
+     * @param archive archive session or root being accessed
+     * @param hit matching row returned by the search index
+     */
     private void openMessage(ArchiveIndex target, ArchiveFolder archive, ArchiveIndex.Hit hit) {
         String id = "mail:" + target.getDatabase() + "\0" + archive.root() + "\0" + hit.path();
         if (workspace.activate(id)) return;
@@ -1080,6 +1322,13 @@ public final class ArchiverApp extends Application {
         view.load(target, archive, hit);
     }
 
+    /**
+     * Writes the chosen MIME attachment to the selected output location.
+     *
+     * @param owner owner of the operation or view
+     * @param selected value or rows currently selected
+     * @param attachment MIME part selected for opening or export
+     */
     private void saveAttachment(javafx.stage.Window owner, Selection selected, MessageReader.Attachment attachment) {
         if (selected == null || attachment == null) {
             return;
@@ -1115,6 +1364,12 @@ public final class ArchiverApp extends Application {
         reading.execute(task);
     }
 
+    /**
+     * Opens the selected attachment using its associated external application.
+     *
+     * @param selected value or rows currently selected
+     * @param attachment MIME part selected for opening or export
+     */
     private void openAttachment(Selection selected, MessageReader.Attachment attachment) {
         if (selected == null || attachment == null || attachment.viewerExtension().isEmpty()) {
             return;
@@ -1149,10 +1404,23 @@ public final class ArchiverApp extends Application {
         reading.execute(task);
     }
 
+    /**
+     * Displays the error raised by the current operation.
+     *
+     * @param title title displayed for the document or view
+     * @param failure error to report or callback receiving a failure
+     */
     private void showError(String title, Throwable failure) {
         showError(stage, title, failure);
     }
 
+    /**
+     * Displays the error raised by the current operation.
+     *
+     * @param owner owner of the operation or view
+     * @param title title displayed for the document or view
+     * @param failure error to report or callback receiving a failure
+     */
     private void showError(Window owner, String title, Throwable failure) {
         log.debug(title, failure);
         var alert = new Alert(Alert.AlertType.ERROR);
@@ -1164,16 +1432,36 @@ public final class ArchiverApp extends Application {
         alert.show();
     }
 
+    /**
+     * Formats the folder key for display in the mail browser.
+     *
+     * @param path location of the file or archive entry
+     * @return the folder key for display in the mail browser
+     */
     private static String folderName(String path) {
         return path.substring(path.lastIndexOf('/') + 1);
     }
 
+    /**
+     * Creates the content shown when the requested view has no selection or rows.
+     *
+     * @param text text to parse, index or display
+     * @return human-readable label presented in the interface
+     */
     private static Label placeholder(String text) {
         var label = new Label(text);
         label.getStyleClass().add("empty-message");
         return label;
     }
 
+    /**
+     * Constructs the display cells for one mail search hit.
+     *
+     * @param target destination of the requested operation
+     * @param archive archive session or root being accessed
+     * @param hit matching row returned by the search index
+     * @return the display cells for one mail search hit
+     */
     private ResultRow row(ArchiveIndex target,ArchiveFolder archive, ArchiveIndex.Hit hit) {
         var date = cell(hit.sent() == null ? "—" : SHORT_DATE.format(hit.sent()));
         var title = cell(hit.subject());
@@ -1222,6 +1510,12 @@ public final class ArchiverApp extends Application {
                 () -> {});
     }
 
+    /**
+     * Creates a text cell and adds full-text hover feedback when appropriate.
+     *
+     * @param text text to parse, index or display
+     * @return human-readable label presented in the interface
+     */
     private static Label cell(String text) {
         var label = new Label(text);
         if (!text.isBlank()) {
@@ -1230,6 +1524,7 @@ public final class ArchiverApp extends Application {
         return label;
     }
 
+    /** {@inheritDoc} */
     @Override
     public void stop() {
         if (archiveJob != null) {

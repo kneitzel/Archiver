@@ -32,14 +32,26 @@ import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises document navigation behavior using isolated fixtures. */
 class DocumentNavigationTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
 
+    /**
+     * Starts the JavaFX test toolkit before exercising controls.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @BeforeAll
     static void toolkit() throws Exception {
         FolderContentsSelectionTest.toolkit();
     }
 
+    /**
+     * Verifies that buttons and shortcuts share page bounds with independent reader views.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void buttonsAndShortcutsSharePageBoundsWithIndependentReaderViews() throws Exception {
         var file = root.resolve("Dokument.pdf");
@@ -100,6 +112,11 @@ class DocumentNavigationTest {
         }
     }
 
+    /**
+     * Verifies that EPUB restores chapter and uses the same commands for both inputs.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void epubRestoresChapterAndUsesTheSameCommandsForBothInputs() throws Exception {
         var book = new EpubBook("", List.of(new EpubBook.Chapter("Erstes", "<p>Erster</p>", List.of()),
@@ -134,6 +151,11 @@ class DocumentNavigationTest {
         }
     }
 
+    /**
+     * Verifies that attachment commands track selected file and detach on close.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void attachmentCommandsTrackSelectedFileAndDetachOnClose() throws Exception {
         fx(() -> {
@@ -179,32 +201,73 @@ class DocumentNavigationTest {
         });
     }
 
+    /**
+     * Reader surface and position tracker used by the keyboard navigation fixture.
+     *
+     * @param pane JavaFX container being configured
+     * @param tracker tracker
+     */
     private record Reader(PdfPane pane, ReadingTracker tracker) {
+        /** Releases the resources held by document navigation fixture. */
         void close() {
             pane.close();
             tracker.close();
         }
     }
 
+    /**
+     * Constructs a reader and its position tracker for the navigation fixture.
+     *
+     * @param file file accessed by the operation
+     * @param index search index or position used by this operation
+     * @param progress recipient of progress updates or saved reading position
+     * @return the reader produced by this operation
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static Reader reader(Path file, int index, ReadingProgress progress) throws Exception {
         var status = new Label();
         var tracker = new ReadingTracker(progress, status);
         return new Reader(new PdfPane(new PdfFile(file), new Anchor(index, -1, 0, 0, ""), tracker, status), tracker);
     }
 
+    /**
+     * Sends the platform-appropriate reader shortcut to the selected control.
+     *
+     * @param pane JavaFX container being configured
+     * @param code protocol error or status code
+     */
     private static void shortcut(javafx.scene.Node pane, KeyCode code) {
         boolean mac = System.getProperty("os.name").startsWith("Mac");
         pane.fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, false, !mac, false, mac));
     }
 
+    /**
+     * Locates a reader navigation button by its CSS identifier.
+     *
+     * @param pane JavaFX container being configured
+     * @param selector CSS selector or function choosing the requested value
+     * @return a reader navigation button by its CSS identifier
+     */
     private static Button button(PdfPane pane, String selector) {
         return (Button) pane.lookup(selector);
     }
 
+    /**
+     * Locates the page-number field in the reader toolbar.
+     *
+     * @param pane JavaFX container being configured
+     * @return the page-number field in the reader toolbar
+     */
     private static TextField page(PdfPane pane) {
         return (TextField) pane.lookup("#page-number");
     }
 
+    /**
+     * Waits for the observed fixture condition within the test timeout.
+     *
+     * @param condition predicate that must hold for the operation
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void await(BooleanSupplier condition) throws Exception {
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (System.nanoTime() < until) {
@@ -214,6 +277,14 @@ class DocumentNavigationTest {
         fail("Die PDF-Navigation hat den erwarteten Zustand nicht erreicht.");
     }
 
+    /**
+     * Runs the fixture action on the JavaFX application thread.
+     *
+     * @param <T> type of the value produced by the operation
+     * @param action operation to perform for the current selection
+     * @return value produced by the supplied operation
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static <T> T fx(Callable<T> action) throws Exception {
         var task = new FutureTask<>(action);
         Platform.runLater(task);

@@ -32,49 +32,82 @@ import lombok.experimental.Accessors;
 @Singleton
 @ViewModelClass(ImportForm.DraftViewModel.class)
 public final class ImportForm implements HasViewModel {
+    /** Bound FXML form receiving updates from the current model. */
     @FXML @Getter(lombok.AccessLevel.PACKAGE) private GridPane form;
+    /** FXML combo box for folders in the import form view. */
     @FXML private ComboBox<Folder> folders;
+    /** Editable parameters awaiting validation or acceptance. */
     @Getter(lombok.AccessLevel.PACKAGE) private DraftViewModel draft;
 
+    /** {@inheritDoc} */
     @Override
     public void setViewModel(ViewModel viewModel) {
         draft = (DraftViewModel) viewModel;
         ImportDialog.configureFolderPicker(folders, draft.model.folders());
     }
 
+    /** Copies the collision-free suggestion into the editable filename field. */
     @FXML
     private void acceptFreeName() {
         draft.acceptFreeName();
     }
 
+    /**
+     * Archive, input file and destination choices for a pending import.
+     *
+     * @param archive archive session or root being accessed
+     * @param source input location, object or synchronization source
+     * @param folders folder names or records in the current scope
+     * @param initial initial value used to populate the view
+     */
     record Draft(LocalArchive archive, Path source, List<Folder> folders, Folder initial) {}
 
+    /** Validates the editable placement draft and exposes its busy state and command availability. */
     @Accessors(fluent = true)
     public static final class DraftViewModel extends ViewModel {
+        /** Bound model providing data and callbacks for the current view. */
         private final Draft model;
+        /** Observable folder bound by the import form view. */
         @Getter private final ObjectProperty<Folder> folderProperty = new SimpleObjectProperty<>();
+        /** Observable suggestion bound by the import form view. */
         @Getter private final BooleanProperty suggestionProperty = new SimpleBooleanProperty(true);
+        /** Observable name bound by the import form view. */
         @Getter private final StringProperty nameProperty = new SimpleStringProperty("");
+        /** Observable tags bound by the import form view. */
         @Getter private final StringProperty tagsProperty = new SimpleStringProperty("");
+        /** Observable busy used by import form. */
         private final ReadOnlyBooleanWrapper busy = new ReadOnlyBooleanWrapper();
+        /** Observable preview used by import form. */
         private final ObjectProperty<ImportPreview> preview = new SimpleObjectProperty<>();
+        /** Observable manual name used by import form. */
         private final StringProperty manualName = new SimpleStringProperty();
+        /** Observable feedback used by import form. */
         private final StringProperty feedback = new SimpleStringProperty("");
+        /** Whether updating name applies to the current import form. */
         private boolean updatingName;
 
+        /** Observable target bound by the import form view. */
         @Getter private final StringBinding targetProperty = Bindings.createStringBinding(() -> {
             var value = preview.get();
             return value == null ? "" : ImportDialog.display(value.folder());
         }, preview);
+        /** Observable free name visible bound by the import form view. */
         @Getter private final BooleanBinding freeNameVisibleProperty = Bindings.createBooleanBinding(
                 () -> manualName.get() != null && occupied(preview.get()), manualName, preview);
+        /** Observable submit disabled bound by the import form view. */
         @Getter private final BooleanBinding submitDisabledProperty = Bindings.createBooleanBinding(() -> {
             var value = preview.get();
             return busy.get() || value == null || !value.allowed() || value.freeName() == null
                     || freeNameVisibleProperty.get();
         }, busy, preview, freeNameVisibleProperty);
+        /** Observable status bound by the import form view. */
         @Getter private final StringBinding statusProperty = Bindings.createStringBinding(this::status, busy, preview, feedback);
 
+        /**
+         * Initializes the draft view model for import form with the supplied model.
+         *
+         * @param model model presented by the current view
+         */
         DraftViewModel(Draft model) {
             super(model);
             this.model = model;
@@ -90,10 +123,20 @@ public final class ImportForm implements HasViewModel {
             updatePreview("");
         }
 
+        /**
+         * Exposes observable busy for bindings in import form.
+         *
+         * @return the observable busy used by the view
+         */
         public ReadOnlyBooleanProperty busyProperty() {
             return busy.getReadOnlyProperty();
         }
 
+        /**
+         * Captures the accepted draft and marks the form busy.
+         *
+         * @return the pending import produced by this operation
+         */
         PendingImport beginImport() {
             if (submitDisabledProperty.get()) {
                 return null;
@@ -104,22 +147,35 @@ public final class ImportForm implements HasViewModel {
             return request;
         }
 
+        /** Completes the active import and updates form availability. */
         void finishImport() {
             busy.set(false);
         }
 
+        /**
+         * Keeps the draft available after a failed placement and displays its error.
+         *
+         * @param request request values supplied by the caller
+         * @param failure error to report or callback receiving a failure
+         */
         void failImport(PendingImport request, Throwable failure) {
             if (request != null) manualName.set(request.name());
             updatePreview(message(failure));
             finishImport();
         }
 
+        /** Copies the collision-free suggestion into the editable filename field. */
         private void acceptFreeName() {
             if (freeNameVisibleProperty.get()) {
                 nameProperty.set(preview.get().freeName());
             }
         }
 
+        /**
+         * Recomputes the proposed path, collision and rule feedback.
+         *
+         * @param message message being processed or text displayed to the user
+         */
         private void updatePreview(String message) {
             var folder = folderProperty.get();
             ImportPreview next = null;
@@ -143,6 +199,11 @@ public final class ImportForm implements HasViewModel {
             feedback.set(message);
         }
 
+        /**
+         * Formats the current draft status, including active placement work.
+         *
+         * @return the current draft status, including active placement work
+         */
         private String status() {
             if (busy.get()) {
                 return "Datei wird abgelegt …";
@@ -155,14 +216,33 @@ public final class ImportForm implements HasViewModel {
             return joinMessages(feedback.get(), text);
         }
 
+        /**
+         * Detects a collision by comparing the proposed filename with its available alternative.
+         *
+         * @param value value to apply or decode
+         * @return true if a different filename is needed to avoid a collision
+         */
         private static boolean occupied(ImportPreview value) {
             return value != null && value.freeName() != null && !value.name().equals(value.freeName());
         }
 
+        /**
+         * Formats an import failure for display even when it has no message.
+         *
+         * @param failure error to report or callback receiving a failure
+         * @return the resulting text
+         */
         private static String message(Throwable failure) {
             return Objects.toString(failure.getMessage(), failure.toString());
         }
 
+        /**
+         * Combines validation messages for display in the import form.
+         *
+         * @param first first candidate in the comparison
+         * @param second second candidate in the comparison
+         * @return second candidate in the comparison
+         */
         private static String joinMessages(String first, String second) {
             if (first.isBlank()) return second;
             if (second.isBlank()) return first;
@@ -170,5 +250,12 @@ public final class ImportForm implements HasViewModel {
         }
     }
 
+    /**
+     * Accepted placement and labels captured before starting the file copy.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @param name name used to register, select or present the item
+     * @param tags labels associated with the document
+     */
     record PendingImport(String folder, String name, List<String> tags) {}
 }

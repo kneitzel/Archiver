@@ -18,15 +18,33 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises trash pane behavior using isolated fixtures. */
 class TrashPaneTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
+    /**
+     * Starts the JavaFX test toolkit before exercising controls.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @BeforeAll static void toolkit() throws Exception {
         FolderContentsSelectionTest.toolkit(); fx(() -> Platform.setImplicitExit(false));
     }
+    /**
+     * Runs the fixture action on the JavaFX application thread.
+     *
+     * @param action operation to perform for the current selection
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void fx(Runnable action) throws Exception {
         var task = new FutureTask<Void>(action, null); Platform.runLater(task); task.get(10, TimeUnit.SECONDS);
     }
 
+    /**
+     * Verifies that the trash pane lists original locations folder contents and disables write actions when read only or busy.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void listsOriginalLocationsFolderContentsAndDisablesWriteActionsWhenReadOnlyOrBusy() throws Exception {
         Files.createDirectory(root.resolve("Ordner"));
         Files.writeString(root.resolve("Ordner/A.md"), "Inhalt");
@@ -64,6 +82,11 @@ class TrashPaneTest {
         }
     }
 
+    /**
+     * Verifies that delete command shares its guard and selection and detaches with the view.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void deleteCommandSharesItsGuardAndSelectionAndDetachesWithTheView() throws Exception {
         var first = new LocalArchive.TrashItem("a", "A.md", "trash/a", java.time.Instant.EPOCH, false, "TRASHED", "");
         var second = new LocalArchive.TrashItem("b", "B.md", "trash/b", java.time.Instant.EPOCH, false, "PURGING", "");
@@ -137,6 +160,11 @@ class TrashPaneTest {
         });
     }
 
+    /**
+     * Verifies that cancelling the confirmation keeps the entry and closing the dock detaches its commands.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void cancellingTheConfirmationKeepsTheEntryAndClosingTheDockDetachesItsCommands() throws Exception {
         var archiveRoot = Files.createDirectory(root.resolve("Archiv")).toRealPath();
         Files.writeString(archiveRoot.resolve("A.md"), "Inhalt");
@@ -199,6 +227,12 @@ class TrashPaneTest {
         }
     }
 
+    /**
+     * Waits for the observed fixture condition within the test timeout.
+     *
+     * @param condition predicate that must hold for the operation
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void await(java.util.function.BooleanSupplier condition) throws Exception {
         var matched = new AtomicBoolean();
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
@@ -210,6 +244,11 @@ class TrashPaneTest {
         fail("Papierkorb hat den erwarteten Zustand nicht erreicht.");
     }
 
+    /**
+     * Verifies that search can include deleted files with their original location and mutation actions disabled.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void searchCanIncludeDeletedFilesWithTheirOriginalLocationAndMutationActionsDisabled() throws Exception {
         Files.createDirectory(root.resolve("Ordner"));
         Files.writeString(root.resolve("Ordner/A.md"), "PapierkorbSuchtext");

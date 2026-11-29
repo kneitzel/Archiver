@@ -12,20 +12,51 @@ import java.util.*;
 
 /** Persistent trash metadata and a redo journal spanning SQLite and filesystem renames. */
 final class TrashStore {
+    /** Directory used by trash store. */
     static final String DIRECTORY = ".Trash";
+    /** JSON codec used for the persisted or exchanged archive data. */
     private static final Gson JSON = new GsonBuilder().registerTypeAdapter(Instant.class, new TypeAdapter<Instant>() {
         @Override public void write(com.google.gson.stream.JsonWriter out, Instant value) throws IOException { out.value(value.toString()); }
         @Override public Instant read(com.google.gson.stream.JsonReader in) throws IOException { return Instant.parse(in.nextString()); }
     }.nullSafe()).create();
+    /** Identifier used to recognize trash store data. */
     private static final String MARKER = "Archiver Trash 1\n";
+    /**
+     * Source, destination and folder information needed to replay a trash operation.
+     *
+     * @param item entry targeted by the operation
+     * @param source input location, object or synchronization source
+     * @param target destination of the requested operation
+     * @param folders folder names or records in the current scope
+     */
     record Plan(String item, String source, String target, List<LocalArchive.Folder> folders) {}
+    /**
+     * Journaled trash action with its ordered filesystem and catalog changes.
+     *
+     * @param id identifier of the retained trash item
+     * @param action operation to perform for the current selection
+     * @param plans ordered changes in a journaled operation
+     */
     record Operation(String id, String action, List<Plan> plans) {}
 
+    /**
+     * Recognizes the application-owned trash storage path.
+     *
+     * @param root root directory or model that bounds this operation
+     * @param path location of the file or archive entry
+     * @return true for a path belonging to internal trash storage
+     */
     static boolean internal(Path root, Path path) {
         Path relative = root.relativize(path);
         return relative.getNameCount() > 0 && relative.getName(0).toString().equalsIgnoreCase(DIRECTORY);
     }
 
+    /**
+     * Creates the SQLite trash tables and recovery journal.
+     *
+     * @param db database connection or fixture catalog
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static void create(Connection db) throws SQLException {
         try (var sql = db.createStatement()) {
             sql.execute("""
@@ -42,6 +73,13 @@ final class TrashStore {
         }
     }
 
+    /**
+     * Loads the recoverable trash inventory from the archive catalog.
+     *
+     * @param db database connection or fixture catalog
+     * @return the recoverable trash inventory from the archive catalog
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static List<LocalArchive.TrashItem> items(Connection db) throws SQLException {
         if (!ArchiveCatalog.hasTable(db, "trash_items")) return List.of();
         var result = new ArrayList<LocalArchive.TrashItem>();
@@ -55,6 +93,13 @@ final class TrashStore {
         return List.copyOf(result);
     }
 
+    /**
+     * Loads the files belonging to a selected trash item.
+     *
+     * @param db database connection or fixture catalog
+     * @return ordered results
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static List<LocalArchive.Entry> files(Connection db) throws SQLException {
         if (!ArchiveCatalog.hasTable(db, "trash_items")) return List.of();
         var result = new ArrayList<LocalArchive.Entry>();
@@ -78,6 +123,14 @@ final class TrashStore {
         return List.copyOf(result);
     }
 
+    /**
+     * Looks up a retained entry in the trash schema when the schema is available.
+     *
+     * @param db database connection or fixture catalog
+     * @param id identifier of the retained trash item
+     * @return row containing the resolved archive metadata
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static ArchiveCatalog.Row find(Connection db, String id) throws SQLException {
         if (!ArchiveCatalog.hasTable(db, "trash_entries")) return null;
         try (var query = db.prepareStatement("SELECT metadata FROM trash_entries WHERE id=?")) {
@@ -86,6 +139,14 @@ final class TrashStore {
         }
     }
 
+    /**
+     * Filters trash-backed search hits according to the current query scope.
+     *
+     * @param db database connection or fixture catalog
+     * @param found matches accumulated so far
+     * @param includeDeleted include deleted
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static void filterSearch(Connection db, Map<String, SearchResult> found, boolean includeDeleted) throws SQLException {
         if (!ArchiveCatalog.hasTable(db, "trash_entries")) return;
         try (var sql = db.createStatement(); var rows = sql.executeQuery("""
@@ -96,6 +157,14 @@ final class TrashStore {
         }
     }
 
+    /**
+     * Persists the reader anchor associated with a document identity.
+     *
+     * @param db database connection or fixture catalog
+     * @param row row selected for display or persistence
+     * @param position reader location or index within the current sequence
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static void writePosition(Connection db, ArchiveCatalog.Row row, String position) throws SQLException {
         try (var update = db.prepareStatement("UPDATE trash_entries SET metadata=? WHERE id=?")) {
             update.setString(1, JSON.toJson(row.metadata(row.tags(), position, null)));
@@ -104,6 +173,15 @@ final class TrashStore {
         }
     }
 
+    /**
+     * Journals the selected paths and moves their contents into recoverable storage.
+     *
+     * @param archive archive session or root being accessed
+     * @param selected value or rows currently selected
+     * @return refreshed inventory reflecting the completed archive operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static LocalArchive.Snapshot trash(LocalArchive archive, List<String> selected) throws IOException, SQLException {
         recover(archive);
         Path root = archive.getRoot();
@@ -182,6 +260,17 @@ final class TrashStore {
         return snapshot(archive);
     }
 
+    /**
+     * Journals the restoration and returns a trashed item to the requested location.
+     *
+     * @param archive archive session or root being accessed
+     * @param id identifier of the retained trash item
+     * @param folder folder within the current archive or mailbox scope
+     * @param name name used to register, select or present the item
+     * @return refreshed inventory reflecting the completed archive operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static LocalArchive.Snapshot restore(LocalArchive archive, String id, String folder, String name)
             throws IOException, SQLException {
         recover(archive);
@@ -217,6 +306,14 @@ final class TrashStore {
         return snapshot(archive);
     }
 
+    /**
+     * Purges all items currently retained by the archive trash.
+     *
+     * @param archive archive session or root being accessed
+     * @return refreshed inventory reflecting the completed archive operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static LocalArchive.Snapshot empty(LocalArchive archive) throws IOException, SQLException {
         recover(archive);
         List<LocalArchive.TrashItem> items;
@@ -224,6 +321,15 @@ final class TrashStore {
         return purgeItems(archive, items);
     }
 
+    /**
+     * Permanently removes the selected trash item and its stored content.
+     *
+     * @param archive archive session or root being accessed
+     * @param ids identifiers included in this operation
+     * @return refreshed inventory reflecting the completed archive operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static LocalArchive.Snapshot purge(LocalArchive archive, List<String> ids) throws IOException, SQLException {
         if (ids.isEmpty()) throw new IOException("Bitte mindestens einen Papierkorbeintrag auswählen.");
         recover(archive);
@@ -233,6 +339,15 @@ final class TrashStore {
         return purgeItems(archive, selected);
     }
 
+    /**
+     * Executes the journaled deletion of a set of retained items.
+     *
+     * @param archive archive session or root being accessed
+     * @param items selected or retained items to process
+     * @return refreshed inventory reflecting the completed archive operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static LocalArchive.Snapshot purgeItems(LocalArchive archive, List<LocalArchive.TrashItem> items)
             throws IOException, SQLException {
         for (var item : items) {
@@ -251,6 +366,13 @@ final class TrashStore {
         return snapshot(archive);
     }
 
+    /**
+     * Completes pending trash operations before the archive is presented for editing.
+     *
+     * @param archive archive session or root being accessed
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static void recoverOnOpen(LocalArchive archive) throws IOException, SQLException {
         Path database = archive.getRoot().resolve(LocalArchive.DATABASE_NAME);
         if (!Files.exists(database)) return;
@@ -263,6 +385,13 @@ final class TrashStore {
         recover(archive);
     }
 
+    /**
+     * Resumes pending operations recorded in the trash journal.
+     *
+     * @param archive archive session or root being accessed
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static void recover(LocalArchive archive) throws IOException, SQLException {
         Path database = archive.getRoot().resolve(LocalArchive.DATABASE_NAME);
         if (!Files.exists(database)) return;
@@ -284,6 +413,14 @@ final class TrashStore {
         }
     }
 
+    /**
+     * Executes a journaled trash operation against filesystem and catalog.
+     *
+     * @param archive archive session or root being accessed
+     * @param operation operation to run or journal entry to recover
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static void execute(LocalArchive archive, Operation operation) throws IOException, SQLException {
         try { replay(archive, operation); }
         catch (IOException | SQLException failure) {
@@ -303,6 +440,14 @@ final class TrashStore {
         }
     }
 
+    /**
+     * Repeats the journaled filesystem and catalog steps during recovery.
+     *
+     * @param archive archive session or root being accessed
+     * @param operation operation to run or journal entry to recover
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static void replay(LocalArchive archive, Operation operation) throws IOException, SQLException {
         Path root = archive.getRoot();
         if (!Set.of("TRASH", "RESTORE", "PURGE").contains(operation.action())) throw new IOException("Unbekannte Papierkorboperation.");
@@ -392,6 +537,13 @@ final class TrashStore {
             for (var plan : operation.plans()) discardEmptyContainer(root, plan.source());
     }
 
+    /**
+     * Rolls back the pending trash operation when it cannot be completed.
+     *
+     * @param archive archive session or root being accessed
+     * @param operation operation to run or journal entry to recover
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static void cancel(LocalArchive archive, Operation operation) throws SQLException {
         try (var db = open(archive)) {
             db.setAutoCommit(false);
@@ -408,6 +560,12 @@ final class TrashStore {
             for (var plan : operation.plans()) discardEmptyContainer(archive.getRoot(), plan.target());
     }
 
+    /**
+     * Removes internal storage left empty after moving or restoring an item.
+     *
+     * @param root root directory or model that bounds this operation
+     * @param storage location or service retaining saved content
+     */
     private static void discardEmptyContainer(Path root, String storage) {
         Path parent = root.resolve(storage).normalize().getParent();
         if (parent == null || !Objects.equals(parent.getParent(), root.resolve(DIRECTORY))) return;
@@ -417,6 +575,15 @@ final class TrashStore {
         } catch (IOException | IllegalArgumentException ignored) { /* Empty-directory housekeeping can be retried independently. */ }
     }
 
+    /**
+     * Records folder ancestry needed to restore the original subtree.
+     *
+     * @param db database connection or fixture catalog
+     * @param root root directory or model that bounds this operation
+     * @param directory filesystem directory on which the operation acts
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static void saveParents(Connection db, Path root, Path directory) throws IOException, SQLException {
         var folders = new ArrayList<LocalArchive.Folder>();
         for (Path path = directory; path != null && path.startsWith(root); path = path.getParent())
@@ -425,6 +592,14 @@ final class TrashStore {
         ArchiveCatalog.saveMissingFolders(db, folders);
     }
 
+    /**
+     * Loads catalog rows associated with an individual trash item.
+     *
+     * @param db database connection or fixture catalog
+     * @param id identifier of the retained trash item
+     * @return catalog rows associated with an individual trash item
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static Map<String, ArchiveCatalog.Row> rows(Connection db, String id) throws SQLException {
         var result = new LinkedHashMap<String, ArchiveCatalog.Row>();
         try (var query = db.prepareStatement("SELECT metadata FROM trash_entries WHERE trash_id=?")) {
@@ -439,12 +614,29 @@ final class TrashStore {
         return result;
     }
 
+    /**
+     * Loads the selected trash item or rejects the stale selection.
+     *
+     * @param db database connection or fixture catalog
+     * @param id identifier of the retained trash item
+     * @return entry targeted by the operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static LocalArchive.TrashItem requireItem(Connection db, String id) throws IOException, SQLException {
         var item = findItem(db, id);
         if (item == null) throw new IOException("Papierkorbeintrag ist nicht mehr vorhanden.");
         return item;
     }
 
+    /**
+     * Locates the entry identified by its stored identifier.
+     *
+     * @param db database connection or fixture catalog
+     * @param id identifier of the retained trash item
+     * @return the entry identified by its stored identifier
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static LocalArchive.TrashItem findItem(Connection db, String id) throws SQLException {
         try (var query = db.prepareStatement("SELECT id,original_path,storage_path,deleted_at,directory,state,error FROM trash_items WHERE id=?")) {
             query.setString(1, id);
@@ -455,6 +647,13 @@ final class TrashStore {
         }
     }
 
+    /**
+     * Deletes the trash record for the completed purge or restoration.
+     *
+     * @param db database connection or fixture catalog
+     * @param id identifier of the retained trash item
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static void removeItem(Connection db, String id) throws SQLException {
         for (String table : List.of("trash_entries", "trash_items"))
             try (var remove = db.prepareStatement("DELETE FROM " + table + " WHERE " + (table.equals("trash_items") ? "id" : "trash_id") + "=?")) {
@@ -462,12 +661,29 @@ final class TrashStore {
             }
     }
 
+    /**
+     * Updates the persisted recovery state of the trash item.
+     *
+     * @param db database connection or fixture catalog
+     * @param id identifier of the retained trash item
+     * @param state state captured for subsequent processing
+     * @param error diagnostic retained for presentation or retry
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static void state(Connection db, String id, String state, String error) throws SQLException {
         try (var update = db.prepareStatement("UPDATE trash_items SET state=?,error=? WHERE id=?")) {
             update.setString(1, state); update.setString(2, error); update.setString(3, id); update.executeUpdate();
         }
     }
 
+    /**
+     * Records why the remaining trash operation could not be completed.
+     *
+     * @param archive archive session or root being accessed
+     * @param operation operation to run or journal entry to recover
+     * @param failure error to report or callback receiving a failure
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static void error(LocalArchive archive, Operation operation, Exception failure) throws SQLException {
         try (var db = open(archive)) {
             for (var plan : operation.plans()) try (var update = db.prepareStatement("UPDATE trash_items SET error=? WHERE id=?")) {
@@ -477,12 +693,26 @@ final class TrashStore {
         }
     }
 
+    /**
+     * Writes the operation journal before changing archived files.
+     *
+     * @param db database connection or fixture catalog
+     * @param operation operation to run or journal entry to recover
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static void saveOperation(Connection db, Operation operation) throws SQLException {
         try (var insert = db.prepareStatement("INSERT INTO trash_operations VALUES(?,?)")) {
             insert.setString(1, operation.id()); insert.setString(2, JSON.toJson(operation)); insert.executeUpdate();
         }
     }
 
+    /**
+     * Restores the original archive-relative location in the catalog representation of a trashed file.
+     *
+     * @param row row selected for display or persistence
+     * @param physical resolved filesystem location
+     * @return entry carrying its resolved identity and current metadata
+     */
     private static LocalArchive.Entry entry(ArchiveCatalog.Row row, String physical) {
         Path original = Path.of(row.path());
         return new LocalArchive.Entry(physical, original.getParent() == null ? "" : original.getParent().toString().replace('\\', '/'),
@@ -490,6 +720,12 @@ final class TrashStore {
                 row.firstSeen(), row.allowed(), row.id(), row.tags(), row.position(), row.positionToResolve(), row.digest(), "", "");
     }
 
+    /**
+     * Prepares internal trash storage and validates its location.
+     *
+     * @param root root directory or model that bounds this operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private static void ensureStore(Path root) throws IOException {
         Path store = root.resolve(DIRECTORY);
         if (!Files.exists(store, LinkOption.NOFOLLOW_LINKS)) Files.createDirectory(store);
@@ -506,6 +742,14 @@ final class TrashStore {
             throw new IOException("Unbekanntes Papierkorbformat.");
     }
 
+    /**
+     * Resolves a trash operation path and enforces the archive boundary.
+     *
+     * @param root root directory or model that bounds this operation
+     * @param relative path relative to the archive root
+     * @return location of the file or archive entry
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private static Path checked(Path root, String relative) throws IOException {
         Path path = root.resolve(relative).normalize();
         if (Path.of(relative).isAbsolute() || !path.startsWith(root) || path.equals(root)) throw new IOException("Ungültiger Papierkorbpfad.");
@@ -515,13 +759,42 @@ final class TrashStore {
         return path;
     }
 
+    /**
+     * Opens the archive catalog for a trash operation.
+     *
+     * @param archive archive session or root being accessed
+     * @return the archive catalog for a trash operation
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static Connection open(LocalArchive archive) throws SQLException {
         return ArchiveCatalog.open(archive.getRoot().resolve(LocalArchive.DATABASE_NAME), false);
     }
+    /**
+     * Loads the current catalog-backed archive snapshot.
+     *
+     * @param archive archive session or root being accessed
+     * @return the current catalog-backed archive snapshot
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static LocalArchive.Snapshot snapshot(LocalArchive archive) throws SQLException {
         return archive.cachedSnapshot().orElseThrow();
     }
+    /**
+     * Tests whether the candidate lies at or below the specified directory boundary.
+     *
+     * @param path location of the file or archive entry
+     * @param parent containing folder or owning view
+     * @return true when the candidate lies at or below the specified directory boundary
+     */
     private static boolean within(String path, String parent) { return path.equals(parent) || path.startsWith(parent + "/"); }
+    /**
+     * Converts a storage location to the portable archive-relative path.
+     *
+     * @param root root directory or model that bounds this operation
+     * @param path location of the file or archive entry
+     * @return stable lookup key used by the archive
+     */
     private static String key(Path root, Path path) { return root.relativize(path).toString().replace('\\', '/'); }
+    /** Restricts construction to the static operations on this type. */
     private TrashStore() {}
 }

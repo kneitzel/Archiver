@@ -14,23 +14,46 @@ import javafx.stage.Window;
 
 import java.util.*;
 
+/** Collects connection details and returns the selected credentials when the dialog is accepted. */
 final class ConnectionDialog {
+    /** Localized strings used by the connection dialog. */
     private static final Messages TEXTS = MailLanguage.LANGUAGES.forClass(ConnectionDialog.class);
 
+    /** Controllers used by connection dialog. */
     private static final ApplicationContext CONTROLLERS = controllers();
 
+    /**
+     * Registers the controllers needed to construct the FXML view.
+     *
+     * @return application context used to resolve the view and its dependencies
+     */
     private static ApplicationContext controllers() {
         var context = new ApplicationContext(ConnectionForm.class);
         context.addSingleton(Localizer.class, MailLanguage.LANGUAGES);
         return context;
     }
 
+    /**
+     * Accepted connection profile, authentication secret and credential-storage choice.
+     *
+     * @param profile server settings and synchronization scope for the account
+     * @param secret credential used to authenticate the connection
+     * @param remember whether the credential or selection should be persisted
+     */
     record Login(ArchiveDatabase.Profile profile, String secret, boolean remember) {
+        /** {@inheritDoc} */
         @Override
         public String toString() {
             return profile.protocol();
         }
 
+        /**
+         * Obtains the credential associated with the selected account profile.
+         *
+         * @param source input location, object or synchronization source
+         * @return credential used to authenticate the connection
+         * @throws Exception if the underlying operation cannot be completed
+         */
         String credential(ArchiveDatabase.Source source) throws Exception {
             if (!secret.isEmpty() && !remember) return secret;
             // Bind credentials to the actual service identity even for a copied catalog.
@@ -59,11 +82,27 @@ final class ConnectionDialog {
         }
     }
 
+    /**
+     * Collects credentials and confirmation for synchronization of a configured source.
+     *
+     * @param owner owner of the operation or view
+     * @param source input location, object or synchronization source
+     * @return matching entry when present
+     */
     static Optional<Login> synchronize(Window owner, ArchiveDatabase.Source source) {
         return synchronize(owner, source, TEXTS.text("server.sync"), source.profile().days() == 0
                 ? TEXTS.text("server.fetch") : TEXTS.text("server.delete"));
     }
 
+    /**
+     * Collects credentials and confirmation for synchronization of a configured source.
+     *
+     * @param owner owner of the operation or view
+     * @param source input location, object or synchronization source
+     * @param title title displayed for the document or view
+     * @param action operation to perform for the current selection
+     * @return accepted credentials and connection settings
+     */
     static Optional<Login> synchronize(Window owner, ArchiveDatabase.Source source, String title, String action) {
         var profile = source.profile();
         var dialog = new Dialog<Login>();
@@ -84,6 +123,13 @@ final class ConnectionDialog {
         return login;
     }
 
+    /**
+     * Opens the profile editor and returns an accepted login configuration.
+     *
+     * @param owner owner of the operation or view
+     * @param source input location, object or synchronization source
+     * @return matching entry when present
+     */
     static Optional<Login> settings(Window owner, ArchiveDatabase.Source source) {
         var dialog = new Dialog<Login>();
         dialog.initOwner(owner);

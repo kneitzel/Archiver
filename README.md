@@ -193,6 +193,8 @@ Archiver liest eine UTF-8-JSON-Datei namens `.config` direkt im jeweiligen Ordne
 
 ## Bauen und starten
 
+Der Paketbuild verwendet JDK 25 mit aktuellem Wartungsstand und JavaFX 27.0.1.1. Die Version der OpenJFX-Module ist unabhängig vom eingebundenen NeitzelLib-Snapshot im POM festgelegt.
+
 Mit einem vollständigen JDK 25 auf dem Zielbetriebssystem bauen. Der POM erwartet `1.0.6-SNAPSHOT` mit den bisherigen `ApplicationContext`-Loadern. Installiere FX und den Testhelfer aus einem separaten NeitzelLib-Checkout auf der [Revision `83e0bdf`](https://gitea.neitzel.de/konrad/NeitzelLib/src/commit/83e0bdf8d4594e39ebf3d096c552cf32089ffd92).
 
 ```sh

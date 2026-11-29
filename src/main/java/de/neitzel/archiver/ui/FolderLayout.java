@@ -15,31 +15,85 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/** The part of a grid setup shared by folders and profiles. */
+/**
+ * The part of a grid setup shared by folders and profiles.
+ *
+ * @param columns ordered grid column definitions
+ * @param sort requested sorting of grid rows
+ * @param pageSize maximum number of grid rows per page
+ * @param grouping grid column used to group related rows
+ */
 record FolderLayout(List<Column> columns, List<SortKey> sort, Integer pageSize, List<String> grouping) {
+    /** Metadata columns used by folder layout. */
     static final Set<String> METADATA_COLUMNS = Set.of(
             "mailSubject", "mailFrom", "mailTo", "mailCc", "mailSent",
             "bookTitle", "bookAuthors", "bookPublisher", "bookLanguage");
 
+    /**
+     * Persisted grid column identity, type, sizing and visibility.
+     *
+     * @param id identifier used to look up the corresponding record
+     * @param type type name or format discriminator
+     * @param width requested display width
+     * @param visible whether to show the column or item
+     * @param attribute source attribute represented by the grid column
+     */
     record Column(String id, String type, Double width, boolean visible, String attribute) {
+        /**
+         * Applies a saved column presentation to the current column definition.
+         *
+         * @param definition column or layout definition to resolve
+         * @return updated column definition
+         */
         Column forDefinition(Column definition) {
             return new Column(definition.id(), type, width, visible, definition.attribute());
         }
 
+        /**
+         * Resolves the source attribute of a saved column, defaulting to its identifier.
+         *
+         * @return the resulting text
+         */
         String source() { return attribute == null ? id : attribute; }
+        /**
+         * Copies the column definition with the requested visibility.
+         *
+         * @param value value to apply or decode
+         * @return updated column definition
+         */
         Column visible(boolean value) { return new Column(id, type, width, value, attribute); }
     }
 
+    /**
+     * Resolves a grid column's model attribute with a fallback to the column identifier.
+     *
+     * @param column column definition to inspect or update
+     * @return the resulting text
+     */
     static String attribute(DataGridColumn column) {
         return column.getAttribute() == null ? column.getId() : column.getAttribute();
     }
 
+    /**
+     * Captures the folder layout state with a defensive copy of the supplied collection.
+     *
+     * @param columns ordered grid column definitions
+     * @param sort requested sorting of grid rows
+     * @param pageSize maximum number of grid rows per page
+     * @param grouping grid column used to group related rows
+     */
     FolderLayout {
         columns = List.copyOf(columns);
         sort = List.copyOf(sort);
         grouping = List.copyOf(grouping);
     }
 
+    /**
+     * Snapshots the grid setup into an archive folder layout.
+     *
+     * @param grid DataGrid whose presentation or selection is accessed
+     * @return column presentation and query layout to apply
+     */
     static FolderLayout capture(DataGrid<?, ?> grid) {
         var setup = grid.snapshotSetup();
         var sources = grid.getColumns().stream().collect(Collectors.toMap(DataGridColumn::getId, FolderLayout::attribute));
@@ -50,6 +104,12 @@ record FolderLayout(List<Column> columns, List<SortKey> sort, Integer pageSize, 
                 setup.sort(), pageSize(setup.page()), setup.grouping().columns());
     }
 
+    /**
+     * Builds a mail-oriented layout using the selected address column.
+     *
+     * @param addressColumn address column
+     * @return a mail-oriented layout using the selected address column
+     */
     FolderLayout mailProfile(String addressColumn) {
         var leading = List.of("path", "mailSubject", addressColumn, "mailCc", "mailSent").stream()
                 .map(this::idForSource).filter(Objects::nonNull).toList();
@@ -60,12 +120,24 @@ record FolderLayout(List<Column> columns, List<SortKey> sort, Integer pageSize, 
         return new FolderLayout(ordered, sort, pageSize, grouping);
     }
 
+    /**
+     * Resolves the displayed column ID that represents the source attribute.
+     *
+     * @param source input location, object or synchronization source
+     * @return input location, object or synchronization source
+     */
     String idForSource(String source) {
         var matches = columns.stream().filter(column -> column.source().equals(source)).map(Column::id).toList();
         if (matches.contains(source)) return source;
         return matches.size() == 1 ? matches.getFirst() : null;
     }
 
+    /**
+     * Merges new default columns into a previously saved layout.
+     *
+     * @param defaults fallback settings when no user override exists
+     * @return column presentation and query layout to apply
+     */
     FolderLayout withMissingColumns(FolderLayout defaults) {
         var definitions = defaults.columns.stream().collect(Collectors.toMap(Column::id, column -> column));
         var savedIds = columns.stream().map(Column::id).collect(Collectors.toSet());
@@ -90,14 +162,32 @@ record FolderLayout(List<Column> columns, List<SortKey> sort, Integer pageSize, 
                 pageSize, grouping.stream().map(id -> candidates.getOrDefault(id, id)).toList());
     }
 
+    /**
+     * Checks whether sorting and pagination match the active query.
+     *
+     * @param query search expression or prepared query
+     * @return true when sorting and pagination match the active query
+     */
     boolean matchesQueryLayout(GridQuery query) {
         return query == null || sort.equals(query.sort()) && Objects.equals(pageSize, pageSize(query.page()));
     }
 
+    /**
+     * Extracts the page size when the request uses pagination.
+     *
+     * @param page page being requested or displayed
+     * @return the integer produced by this operation
+     */
     private static Integer pageSize(PageRequest page) {
         return page instanceof PageRequest.Paged paged ? paged.pageSize() : null;
     }
 
+    /**
+     * Translates the saved folder layout into a DataGrid configuration.
+     *
+     * @param current state or entry presently selected
+     * @return column and query presentation to restore
+     */
     GridSetup setupFor(GridSetup current) {
         var savedColumns = columns.stream().map(column -> new GridSetup.ColumnState(column.id(), column.type(),
                 column.width() == null ? new ColumnWidth.Default() : new ColumnWidth.Explicit(column.width())));
@@ -110,6 +200,11 @@ record FolderLayout(List<Column> columns, List<SortKey> sort, Integer pageSize, 
                 new GroupingSetup(grouping, List.of()));
     }
 
+    /**
+     * Applies the saved visibility of each column to the live grid.
+     *
+     * @param grid DataGrid whose presentation or selection is accessed
+     */
     void applyVisibility(DataGrid<?, ?> grid) {
         for (var column : grid.getColumns()) {
             grid.setColumnVisible(column.getId(), columns.stream()

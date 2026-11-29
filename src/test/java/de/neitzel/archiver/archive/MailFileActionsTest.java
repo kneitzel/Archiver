@@ -7,9 +7,16 @@ import java.nio.file.*;
 import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises mail file actions behavior using isolated fixtures. */
 class MailFileActionsTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
 
+    /**
+     * Verifies that trash suspends an account and restore keeps its profile while purge removes its caches.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void trashSuspendsAnAccountAndRestoreKeepsItsProfileWhilePurgeRemovesItsCaches() throws Exception {
         Files.createDirectories(root.resolve("Konto/Inbox"));
         Files.writeString(root.resolve("Konto/Inbox/Mail.eml"), "Subject: Lokal\r\n\r\nInhalt");
@@ -37,6 +44,11 @@ class MailFileActionsTest {
         }
     }
 
+    /**
+     * Verifies that account moves and individual offline mail moves update both search indexes and placement ownership.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void accountMovesAndIndividualOfflineMailMovesUpdateBothSearchIndexesAndPlacementOwnership() throws Exception {
         Files.createDirectories(root.resolve("Konto/Inbox"));
         Files.createDirectory(root.resolve("Ziel"));

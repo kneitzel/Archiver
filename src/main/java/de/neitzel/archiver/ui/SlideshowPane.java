@@ -14,18 +14,36 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.layout.BorderPane;
 import javafx.util.Duration;
 
+/** Advances through a gallery and releases playback resources when the slideshow finishes. */
 final class SlideshowPane extends BorderPane implements AutoCloseable {
+    /** Archive session or root being accessed. */
     private final LocalArchive archive;
+    /** Image resources available within the document. */
     private final List<LocalArchive.Entry> images;
+    /** Image surface used for the active slide. */
     private final ImageView picture = new ImageView();
+    /** Current operation or selection message shown in the view. */
     private final Label status = new Label();
+    /** Schedules advancing to the next slideshow image. */
     private final PauseTransition timer = new PauseTransition(Duration.seconds(4));
+    /** Bound reader navigation controls. */
     private final DocumentFxml toolbar;
+    /** Observable can navigate used by slideshow pane. */
     private final SimpleBooleanProperty canNavigate;
+    /** Observable playing used by slideshow pane. */
     private final SimpleBooleanProperty playing = new SimpleBooleanProperty();
+    /** Observable current used by slideshow pane. */
     private final SimpleIntegerProperty current = new SimpleIntegerProperty();
+    /** Active load or subscription controlling the current view. */
     private Task<Image> loading;
 
+    /**
+     * Captures the slideshow pane state with a defensive copy of the supplied collection.
+     *
+     * @param archive archive session or root being accessed
+     * @param images image resources available within the document
+     * @param start initial offset or reader location
+     */
     SlideshowPane(LocalArchive archive, List<LocalArchive.Entry> images, int start) {
         this.archive = archive;
         this.images = List.copyOf(images);
@@ -52,6 +70,11 @@ final class SlideshowPane extends BorderPane implements AutoCloseable {
         show(start);
     }
 
+    /**
+     * Cancels stale loading and requests the next slideshow image.
+     *
+     * @param index search index or position used by this operation
+     */
     private void show(int index) {
         timer.stop();
         if (loading != null) loading.cancel();
@@ -77,12 +100,18 @@ final class SlideshowPane extends BorderPane implements AutoCloseable {
         Thread.ofVirtual().name("archiver-slideshow").start(task);
     }
 
+    /**
+     * Publishes the slide caption and schedules playback after the image load.
+     *
+     * @param caption text describing the currently displayed item
+     */
     private void finish(String caption) {
         loading = null;
         status.setText(caption);
         if (playing.get()) timer.playFromStart();
     }
 
+    /** {@inheritDoc} */
     @Override public void close() {
         canNavigate.set(false);
         toolbar.close();

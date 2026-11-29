@@ -15,13 +15,29 @@ import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.StackPane;
 
+/** Loads archive pictures and selects their position within a gallery. */
 final class ArchiveImages {
+    /** Extensions used by archive images. */
     private static final Set<String> EXTENSIONS = Set.of("jpg", "jpeg", "png", "gif", "bmp");
+    /** Preview size used by archive images. */
     private static final int PREVIEW_SIZE = 3840;
+    /** By name used by archive images. */
     private static final Comparator<Entry> BY_NAME = Comparator.comparing(Entry::name, String.CASE_INSENSITIVE_ORDER)
             .thenComparing(Entry::name);
 
+    /**
+     * Ordered collection of pictures available to a reader or slideshow.
+     *
+     * @param name name used to register, select or present the item
+     * @param pictures ordered image entries in the gallery
+     */
     record Gallery(String name, List<Entry> pictures) {
+        /**
+         * Finds the selected picture's index in the current gallery.
+         *
+         * @param path location of the file or archive entry
+         * @return i
+         */
         int position(String path) {
             for (int i = 0; i < pictures.size(); i++) {
                 if (pictures.get(i).path().equals(path)) return i;
@@ -29,6 +45,12 @@ final class ArchiveImages {
             return 0;
         }
 
+        /**
+         * Builds a gallery that also contains the supplied entry.
+         *
+         * @param selected value or rows currently selected
+         * @return a gallery that also contains the supplied entry
+         */
         Gallery including(Entry selected) {
             return new Gallery(name, Stream.concat(pictures.stream()
                     .filter(entry -> !entry.path().equals(selected.path())), Stream.of(selected))
@@ -36,10 +58,26 @@ final class ArchiveImages {
         }
     }
 
+    /**
+     * Recognizes image extensions supported by the internal picture viewer.
+     *
+     * @param extension filename extension used for format and policy checks
+     * @return true when an internal viewer supports this format
+     */
     static boolean supports(String extension) {
         return EXTENSIONS.contains(extension);
     }
 
+    /**
+     * Collects the images used for navigation and slideshow playback.
+     *
+     * @param archive archive session or root being accessed
+     * @param folder folder within the current archive or mailbox scope
+     * @param snapshot current catalog and folder observations
+     * @param hiddenExpression hidden expression
+     * @return the gallery produced by this operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     static Gallery gallery(LocalArchive archive, String folder, LocalArchive.Snapshot snapshot,
                            String hiddenExpression) throws IOException {
         var listing = archive.readFolder(folder);
@@ -55,6 +93,13 @@ final class ArchiveImages {
         return new Gallery(listing.folder().name(), pictures);
     }
 
+    /**
+     * Opens the image file without following its final symbolic link.
+     *
+     * @param path location of the file or archive entry
+     * @return image to render in the reader
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     static Image load(Path path) throws IOException {
         try (var input = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
             var image = new Image(input, PREVIEW_SIZE, PREVIEW_SIZE, true, true);
@@ -65,6 +110,12 @@ final class ArchiveImages {
         }
     }
 
+    /**
+     * Creates a resizable, aspect-preserving display surface for the image.
+     *
+     * @param image image to render in the reader
+     * @return JavaFX container being configured
+     */
     static StackPane canvas(ImageView image) {
         var pane = new StackPane(image);
         pane.setMinSize(0, 0);
@@ -74,5 +125,6 @@ final class ArchiveImages {
         return pane;
     }
 
+    /** Restricts construction to the static operations on this type. */
     private ArchiveImages() {}
 }

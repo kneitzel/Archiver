@@ -10,10 +10,21 @@ import java.util.Locale;
 
 /** Localized forms backed by a fresh draft. Opening the sample needs no mail connection. */
 public final class ConnectionExamples implements PreviewProvider<ConnectionForm.Draft, ApplicationContext> {
+    /**
+     * Identifies the model type supplied to the designer for this example.
+     *
+     * @return model class supported by this example provider
+     */
     public Class<ConnectionForm.Draft> modelType() {
         return ConnectionForm.Draft.class;
     }
 
+    /**
+     * Creates the disposable session for the requested designer example.
+     *
+     * @param id identifier of the requested designer example
+     * @return the disposable session for the requested designer example
+     */
     public PreviewSession<ConnectionForm.Draft, ApplicationContext> open(String id) {
         var profile = switch (id) {
             case "connection-imap" -> new Profile("IMAP", "imap.example.org", "anna@example.org",
@@ -28,8 +39,15 @@ public final class ConnectionExamples implements PreviewProvider<ConnectionForm.
         return new Session(new ConnectionForm.Draft(profile), services);
     }
 
+    /**
+     * Owns the model and lifecycle of one connection preview session.
+     *
+     * @param model model presented by the current view
+     * @param context application context used to resolve the view and its dependencies
+     */
     private record Session(ConnectionForm.Draft model, ApplicationContext context)
             implements PreviewSession<ConnectionForm.Draft, ApplicationContext> {
+        /** Ends the example session and releases its owned resources. */
         public void close() {}
     }
 }

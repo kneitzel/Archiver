@@ -21,10 +21,23 @@ import javafx.util.Duration;
 
 /** Local content for the same navigation factories and commands as the document readers. */
 public final class ReaderExamples {
+    /** Restricts construction to the static operations on this type. */
     private ReaderExamples() {}
 
+    /** Pages used by the reader preview. */
     public static final class Pages implements PreviewProvider<ReaderToolbar.Navigation, ApplicationContext> {
+        /**
+         * Identifies the model type supplied to the designer for this example.
+         *
+         * @return model class supported by this example provider
+         */
         public Class<ReaderToolbar.Navigation> modelType() { return ReaderToolbar.Navigation.class; }
+        /**
+         * Creates the disposable session for the requested designer example.
+         *
+         * @param id identifier of the requested designer example
+         * @return the disposable session for the requested designer example
+         */
         public PreviewSession<ReaderToolbar.Navigation, ApplicationContext> open(String id) {
             var index = new SimpleIntegerProperty();
             var available = new SimpleBooleanProperty(true);
@@ -70,13 +83,34 @@ public final class ReaderExamples {
             }, timer::stop);
         }
 
+        /**
+         * Formats the one-based current and total page numbers for the preview.
+         *
+         * @param index search index or position used by this operation
+         * @param names ordered names or patterns considered by the operation
+         * @return text formatted for the current view
+         */
         private static String caption(int index, List<String> names) {
             return (index + 1) + " / " + names.size() + " · " + names.get(index);
         }
     }
 
+    /** Attachments used by the reader preview. */
     public static final class Attachments implements PreviewProvider<AttachmentToolbar.Actions, ApplicationContext> {
+        /**
+         * Identifies the model type supplied to the designer for this example.
+         *
+         * @return model class supported by this example provider
+         */
         public Class<AttachmentToolbar.Actions> modelType() { return AttachmentToolbar.Actions.class; }
+        /**
+         * Creates the disposable session for the requested designer example.
+         *
+         * @param id identifier of the requested designer example
+         * @return the disposable session for the requested designer example
+         * @throws IOException if the required file cannot be accessed or its contents are invalid
+         * @throws MessagingException if the mail message or server response cannot be processed
+         */
         public PreviewSession<AttachmentToolbar.Actions, ApplicationContext> open(String id) throws IOException, MessagingException {
             if (!id.equals("reader-attachment")) throw new IllegalArgumentException(id);
             var directory = Files.createTempDirectory("archiver-attachment-");
@@ -128,6 +162,17 @@ public final class ReaderExamples {
             }
         }
 
+        /**
+         * Exports the selected sample attachment to the temporary preview location.
+         *
+         * @param directory filesystem directory on which the operation acts
+         * @param reader component that parses or displays the document
+         * @param mail mail account, message or metadata involved in the operation
+         * @param preview prepared content for display before committing or opening
+         * @param selected value or rows currently selected
+         * @param result completed operation or search result to process
+         * @param open callback for opening the selected item
+         */
         private static void export(Path directory, MessageReader reader, Path mail, MessageReader.Preview preview,
                                    Attachment selected, Label result, boolean open) {
             try {
@@ -144,6 +189,12 @@ public final class ReaderExamples {
             }
         }
 
+        /**
+         * Recursively removes the preview attachment files.
+         *
+         * @param directory filesystem directory on which the operation acts
+         * @throws IOException if the required file cannot be accessed or its contents are invalid
+         */
         private static void delete(Path directory) throws IOException {
             try (var paths = Files.walk(directory)) {
                 for (var file : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(file);

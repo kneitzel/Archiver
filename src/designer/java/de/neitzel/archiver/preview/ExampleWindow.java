@@ -14,35 +14,66 @@ import javafx.util.Subscription;
 
 /** Fresh, in-memory state for the production ArchiveWindow.fxml and its controller. */
 public final class ExampleWindow implements ArchiveWindowModel {
+    /** Ready used by example window. */
     private static final String READY = "Bereit";
+    /** First scan used by example window. */
     private static final String FIRST_SCAN = "Erster Scan";
+    /** Scan used by example window. */
     private static final String SCAN = "Hintergrundscan";
+    /** Working used by example window. */
     private static final String WORKING = "Beschäftigt";
+    /** Reading used by example window. */
     private static final String READING = "Dokument lädt";
+    /** Invoice used by example window. */
     private static final String INVOICE = "Rechnungen / Musterrechnung.pdf";
 
+    /** Current operation or selection message shown in the view. */
     private final StringProperty status = new SimpleStringProperty("Vorschau · Bereit");
+    /** Observable busy used by example window. */
     private final SimpleBooleanProperty busy = new SimpleBooleanProperty();
+    /** Observable opened used by example window. */
     private final SimpleBooleanProperty opened = new SimpleBooleanProperty();
+    /** Whether the active archive permits persistent changes. */
     private final SimpleBooleanProperty writable = new SimpleBooleanProperty();
+    /** Observable folder selected used by example window. */
     private final SimpleBooleanProperty folderSelected = new SimpleBooleanProperty();
+    /** Observable entry used by example window. */
     private final StringProperty entry = new SimpleStringProperty();
+    /** Observable activity used by example window. */
     private final StringProperty activity = new SimpleStringProperty(READY);
+    /** Control used to display or edit folders in example window. */
     private TreeView<Folder> folders;
+    /** Designer session managing the example trash window. */
     private WindowTrash trashSession;
+    /** Number of simulated archive actions executed in this session. */
     private int actions;
+    /** Docking manager that locates, opens and activates workspace tabs. */
     private DockingManager manager;
+    /** MIME part selected for opening or export. */
     private Subscription attachment = Subscription.EMPTY;
 
+    /** Callback that populates the example's document docking area. */
     private final java.util.function.BiConsumer<DockingManager, Destinations> openTabs;
 
+    /** Initializes the example window. */
     public ExampleWindow() { this.openTabs = this::overview; }
+    /**
+     * Initializes the example window with the supplied open tabs.
+     *
+     * @param openTabs open tabs
+     */
     public ExampleWindow(java.util.function.BiConsumer<DockingManager, Destinations> openTabs) {
         this.openTabs = openTabs;
         opened.set(true);
         writable.set(true);
     }
 
+    /**
+     * Builds the preview overview and installs it in the example docking layout.
+     *
+     * @param manager docking manager responsible for the active layout
+     * @param destinations resolved docking or placement destinations
+     */
     private void overview(DockingManager manager, Destinations destinations) {
         var document = new javafx.scene.layout.VBox(8,
                 new Label("Dokument im Beispielarchiv"),
@@ -71,15 +102,35 @@ public final class ExampleWindow implements ArchiveWindowModel {
         manager.open(example, DockTarget.area(destinations.documents()));
     }
 
+    /**
+     * Exposes observable status for bindings in example window.
+     *
+     * @return the observable status used by the view
+     */
     public StringProperty statusProperty() { return status; }
+    /**
+     * Exposes observable busy for bindings in example window.
+     *
+     * @return the observable busy used by the view
+     */
     public SimpleBooleanProperty busyProperty() { return busy; }
 
+    /**
+     * Provides the commands bound to this archive window.
+     *
+     * @return the resulting entries keyed for lookup
+     */
     public Map<String, Command> windowCommands() {
         return ArchiveWindowCommands.create(busy, activity.isEqualTo(FIRST_SCAN).or(activity.isEqualTo(SCAN)),
                 opened, activity.isNotEqualTo(READING), activity.isEqualTo(FIRST_SCAN), folderSelected,
                 writable, entry.isNotNull(), entry.isEqualTo(INVOICE), this::execute);
     }
 
+    /**
+     * Applies the selected window command to the simulated archive session.
+     *
+     * @param name name used to register, select or present the item
+     */
     private void execute(String name) {
         String message = switch (name) {
             case "open", "openReadOnly", "closeArchive" -> {
@@ -114,6 +165,11 @@ public final class ExampleWindow implements ArchiveWindowModel {
         status.set("Vorschau · " + message + " · " + ++actions);
     }
 
+    /**
+     * Creates sample folder choices for the designer preview.
+     *
+     * @return root directory or model that bounds this operation
+     */
     private static TreeItem<Folder> sampleFolders() {
         var root = new TreeItem<>(new Folder("Beispiel", "", "Beispielordner", null));
         root.getChildren().add(new TreeItem<>(new Folder("Rechnungen", "Beispiel", "Rechnungen", null)));
@@ -122,6 +178,13 @@ public final class ExampleWindow implements ArchiveWindowModel {
         return root;
     }
 
+    /**
+     * Connects the sample folder tree, trash control and docking surface to the preview model.
+     *
+     * @param folders folder names or records in the current scope
+     * @param trash trash inventory or control used by the view
+     * @param pane JavaFX container being configured
+     */
     public void configureWindow(TreeView<Folder> folders, Button trash, DockPane pane) {
         this.folders = folders;
         folders.setRoot(opened.get() ? sampleFolders() : null);
@@ -145,12 +208,18 @@ public final class ExampleWindow implements ArchiveWindowModel {
         });
     }
 
+    /**
+     * Rebuilds the recent archive or catalog menu from saved locations.
+     *
+     * @param recent recent locations supplied to the menu
+     */
     public void populateRecent(Menu recent) {
         var entry = new MenuItem("Beispielarchiv");
         entry.setOnAction(e -> execute("open"));
         recent.getItems().setAll(entry);
     }
 
+    /** Unsubscribes preview bindings and closes the temporary window state. */
     public void releaseWindowControls() {
         attachment.unsubscribe();
         folderSelected.unbind();

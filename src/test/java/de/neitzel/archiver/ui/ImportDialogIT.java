@@ -22,10 +22,18 @@ import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises import dialog behavior using isolated fixtures. */
 @FxTest
 class ImportDialogIT {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path workspace;
 
+    /**
+     * Verifies that the import dialog binds suggested destination manual collision and tags.
+     *
+     * @param fx JavaFX fixture used to drive the controls
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void bindsSuggestedDestinationManualCollisionAndTags(FxFixture fx) throws Exception {
         var root = Files.createDirectory(workspace.resolve("Archiv"));
@@ -96,6 +104,12 @@ class ImportDialogIT {
         }
     }
 
+    /**
+     * Verifies that failed write keeps draft and allows retry then fresh dialog can cancel.
+     *
+     * @param fx JavaFX fixture used to drive the controls
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void failedWriteKeepsDraftAndAllowsRetryThenFreshDialogCanCancel(FxFixture fx) throws Exception {
         var root = Files.createDirectory(workspace.resolve("Archiv"));
@@ -137,6 +151,12 @@ class ImportDialogIT {
         }
     }
 
+    /**
+     * Verifies that refreshes availability after external collision and detaches after cancel.
+     *
+     * @param fx JavaFX fixture used to drive the controls
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void refreshesAvailabilityAfterExternalCollisionAndDetachesAfterCancel(FxFixture fx) throws Exception {
         var root = Files.createDirectory(workspace.resolve("Archiv"));
@@ -182,6 +202,12 @@ class ImportDialogIT {
         }
     }
 
+    /**
+     * Verifies that single file argument uses the same FXML from archive browser.
+     *
+     * @param fx JavaFX fixture used to drive the controls
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void singleFileArgumentUsesTheSameFxmlFromArchiveBrowser(FxFixture fx) throws Exception {
         var root = Files.createDirectory(workspace.resolve("Archiv"));
@@ -217,11 +243,23 @@ class ImportDialogIT {
         }
     }
 
+    /**
+     * Checks whether the open window contains the expected import draft.
+     *
+     * @param window window that owns the controls or operation
+     * @return true when the open window contains the expected import draft
+     */
     private static boolean hasImportForm(Window window) {
         return window.isShowing() && window.getScene() != null
                 && window.getScene().lookup("#form") instanceof javafx.scene.layout.GridPane;
     }
 
+    /**
+     * Locates the submit button bound to the active import draft.
+     *
+     * @param dialog dialog whose controls are being bound or inspected
+     * @return the button produced by this operation
+     */
     private static Button submit(ImportDialog dialog) {
         return (Button) dialog.getDialogPane().lookupButton(dialog.getDialogPane().getButtonTypes().getFirst());
     }

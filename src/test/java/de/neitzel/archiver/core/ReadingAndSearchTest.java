@@ -22,10 +22,18 @@ import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+/** Exercises reading and search behavior using isolated fixtures. */
 class ReadingAndSearchTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path temporary;
+    /** Start used by reading and search fixture. */
     private static final Anchor START = new Anchor(0, -1, 0, 0, "");
 
+    /**
+     * Verifies that the reading and search indexes five formats and shows reasons when content is unavailable.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void indexesFiveFormatsAndShowsReasonsWhenContentIsUnavailable() throws Exception {
         var root = Files.createDirectory(temporary.resolve("Archiv"));
@@ -112,6 +120,11 @@ class ReadingAndSearchTest {
         }
     }
 
+    /**
+     * Verifies that the reading and search restores mail subject when an existing archive has the previous index schema.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void restoresMailSubjectWhenAnExistingArchiveHasThePreviousIndexSchema() throws Exception {
         var root = Files.createDirectory(temporary.resolve("Alt"));
@@ -154,6 +167,11 @@ class ReadingAndSearchTest {
         }
     }
 
+    /**
+     * Verifies that the reading and search formats use stable anchors and updated editions require unique matching.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void formatsUseStableAnchorsAndUpdatedEditionsRequireUniqueMatching() throws Exception {
         var path = temporary.resolve("Buch.pdf");
@@ -188,6 +206,11 @@ class ReadingAndSearchTest {
         assertTrue(revised.chapters().getFirst().html().contains("data-archiver-paragraph=\"2\""));
     }
 
+    /**
+     * Verifies that readonly index stays in memory and newer local progress wins when writable again.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void readonlyIndexStaysInMemoryAndNewerLocalProgressWinsWhenWritableAgain() throws Exception {
         var root = Files.createDirectory(temporary.resolve("Archiv"));
@@ -225,6 +248,11 @@ class ReadingAndSearchTest {
         }
     }
 
+    /**
+     * Verifies that the reading and search proves former position before using it and reports when it cannot be located.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void provesFormerPositionBeforeUsingItAndReportsWhenItCannotBeLocated() throws Exception {
         var root = Files.createDirectory(temporary.resolve("Archiv"));
@@ -245,23 +273,59 @@ class ReadingAndSearchTest {
         }
     }
 
+    /**
+     * Builds a deterministic saved reading position at the specified timestamp.
+     *
+     * @param time time at which the state was captured
+     * @param y vertical position within the rendered content
+     * @return a deterministic saved reading position at the specified timestamp
+     */
     private static Saved saved(long time, double y) {
         return new Saved(Instant.ofEpochSecond(time).toString(), new Anchor(0, -1, 0, y, "anchor"));
     }
 
+    /**
+     * Prepares the archive used to exercise reading and search fixture.
+     *
+     * @param root root directory or model that bounds this operation
+     * @param readOnly whether archive writes are disallowed
+     * @return the local archive produced by this operation
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private LocalArchive archive(Path root, boolean readOnly) throws Exception {
         return new LocalArchive(root, readOnly, temporary.resolve("profile"));
     }
 
+    /**
+     * Prepares the paths used to exercise reading and search fixture.
+     *
+     * @param snapshot current catalog and folder observations
+     * @param ids identifiers included in this operation
+     * @return distinct matching values
+     */
     private static Set<String> paths(LocalArchive.Snapshot snapshot, Set<String> ids) {
         return snapshot.entries().stream().filter(entry -> ids.contains(entry.id()))
                 .map(LocalArchive.Entry::path).collect(java.util.stream.Collectors.toSet());
     }
 
+    /**
+     * Finds the document with the requested path in the fixture snapshot.
+     *
+     * @param snapshot current catalog and folder observations
+     * @param path location of the file or archive entry
+     * @return the document with the requested path in the fixture snapshot
+     */
     private static LocalArchive.Entry find(LocalArchive.Snapshot snapshot, String path) {
         return snapshot.entries().stream().filter(entry -> entry.path().equals(path)).findFirst().orElseThrow();
     }
 
+    /**
+     * Prepares the PDF used to exercise reading and search fixture.
+     *
+     * @param path location of the file or archive entry
+     * @param pages available page count or page records
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     static void pdf(Path path, String... pages) throws Exception {
         try (var document = new PDDocument()) {
             for (String text : pages) {
@@ -281,6 +345,14 @@ class ReadingAndSearchTest {
         }
     }
 
+    /**
+     * Prepares the EPUB used to exercise reading and search fixture.
+     *
+     * @param path location of the file or archive entry
+     * @param drm information about protected publication resources
+     * @param body content used to build the message, request or document
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     static void epub(Path path, boolean drm, String body) throws Exception {
         try (var zip = new ZipOutputStream(Files.newOutputStream(path))) {
             put(zip, "META-INF/container.xml", """
@@ -311,6 +383,14 @@ class ReadingAndSearchTest {
         }
     }
 
+    /**
+     * Writes a named resource into the synthetic EPUB container.
+     *
+     * @param zip opened EPUB or fixture ZIP container
+     * @param name name used to register, select or present the item
+     * @param text text to parse, index or display
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void put(ZipOutputStream zip, String name, String text) throws Exception {
         zip.putNextEntry(new ZipEntry(name));
         zip.write(text.getBytes(StandardCharsets.UTF_8));

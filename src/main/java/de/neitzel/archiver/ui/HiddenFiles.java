@@ -8,7 +8,15 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+/** Applies user and folder visibility expressions when choosing which archive entries to display. */
 final class HiddenFiles {
+    /**
+     * Filters the visible inventory using effective hidden-file expressions.
+     *
+     * @param snapshot current catalog and folder observations
+     * @param applicationExpression application expression
+     * @return distinct matching values
+     */
     static Set<String> entries(LocalArchive.Snapshot snapshot, String applicationExpression) {
         var patterns = new HashMap<String, List<Pattern>>();
         var global = applicationExpression.isEmpty() ? List.<Pattern>of() : List.of(Pattern.compile(applicationExpression));
@@ -29,5 +37,6 @@ final class HiddenFiles {
                 .map(LocalArchive.Entry::id).collect(Collectors.toUnmodifiableSet());
     }
 
+    /** Restricts construction to the static operations on this type. */
     private HiddenFiles() {}
 }

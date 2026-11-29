@@ -31,27 +31,87 @@ import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 import lombok.Getter;
 
+/** Owns a directory archive session and coordinates inventory, catalog, search, placement and trash operations. */
 public final class LocalArchive implements AutoCloseable {
+    /** Reserved filename used by local archive in the archive. */
     public static final String DATABASE_NAME = "archiver.sqlite";
+    /** Disallowed format used by local archive. */
     public static final String DISALLOWED_FORMAT = "Format im Ordner nicht erlaubt";
+    /** Database files used by local archive. */
     private static final Set<String> DATABASE_FILES = Set.of(
             DATABASE_NAME, DATABASE_NAME + "-journal", DATABASE_NAME + "-wal", DATABASE_NAME + "-shm");
 
+    /** Root directory or model that bounds this operation. */
     @Getter private final Path root;
+    /** Whether archive writes are disallowed. */
     @Getter private final boolean readOnly;
+    /** SQLite catalog or index backing the operation. */
     private final Path database;
+    /** Filesystem location of reading profile for local archive. */
     private final Path readingProfile;
+    /** Lookup of last read only entries maintained by local archive. */
     private Map<String, ArchiveCatalog.Row> lastReadOnlyEntries;
+    /** SQLite connection for this catalog operation. */
     private Connection readOnlyIndex;
 
+    /**
+     * Observed archive folder with its parent and effective local rules.
+     *
+     * @param path location of the file or archive entry
+     * @param parent containing folder or owning view
+     * @param name name used to register, select or present the item
+     * @param rules configured placement or matching rules
+     */
     public record Folder(String path, String parent, String name, FolderRules rules) {}
 
+    /**
+     * Directly observed files and subdirectories of one archive folder.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @param directories child directories included in the inventory
+     * @param files files affected by the current selection or scan
+     */
     public record FolderListing(Folder folder, List<Folder> directories, List<Entry> files) {}
 
+    /**
+     * One catalogued document with identity, path, rule status, searchable metadata and reading position.
+     *
+     * @param path location of the file or archive entry
+     * @param folder folder within the current archive or mailbox scope
+     * @param name name used to register, select or present the item
+     * @param extension filename extension used for format and policy checks
+     * @param firstSeen time the archive first recorded the document
+     * @param allowed whether the effective folder policy admits this file
+     * @param id identifier used to look up the corresponding record
+     * @param tags labels associated with the document
+     * @param position reader location or index within the current sequence
+     * @param positionToResolve saved position that must be reconciled with current content
+     * @param digest content fingerprint used to match document versions
+     * @param searchStatus outcome of extracting searchable content
+     * @param subject subject extracted from the message headers
+     * @param metadata extracted descriptive attributes for the document
+     */
     public record Entry(String path, String folder, String name, String extension,
                         Instant firstSeen, boolean allowed, String id, List<String> tags,
                         String position, String positionToResolve, String digest, String searchStatus, String subject,
                         DocumentMetadata metadata) {
+        /**
+         * Initializes the entry for local archive with the supplied path.
+         *
+         * @param path location of the file or archive entry
+         * @param folder folder within the current archive or mailbox scope
+         * @param name name used to register, select or present the item
+         * @param extension filename extension used for format and policy checks
+         * @param firstSeen time the archive first recorded the document
+         * @param allowed whether the effective folder policy admits this file
+         * @param id identifier used to look up the corresponding record
+         * @param tags labels associated with the document
+         * @param position reader location or index within the current sequence
+         * @param positionToResolve saved position that must be reconciled with current content
+         * @param digest content fingerprint used to match document versions
+         * @param searchStatus outcome of extracting searchable content
+         * @param subject subject extracted from the message headers
+         */
         public Entry(String path, String folder, String name, String extension, Instant firstSeen, boolean allowed,
                      String id, List<String> tags, String position, String positionToResolve, String digest,
                      String searchStatus, String subject) {
@@ -59,83 +119,263 @@ public final class LocalArchive implements AutoCloseable {
                     digest, searchStatus, subject, DocumentMetadata.EMPTY);
         }
 
+        /**
+         * Builds the transient entry used before the full archive inventory is ready.
+         *
+         * @return whether the operation applies in the current state
+         */
         public boolean provisional() { return id.startsWith("preview:"); }
 
+        /**
+         * Returns the entry with its indexing outcome and extracted metadata.
+         *
+         * @param info cached metadata and extraction status
+         * @return the entry with its indexing outcome and extracted metadata
+         */
         Entry indexed(DocumentIndex.Info info) {
             return new Entry(path, folder, name, extension, firstSeen, allowed, id, tags, position,
                     positionToResolve, digest, info.status(), info.subject() == null ? "" : info.subject(),
                     info.metadata() == null ? DocumentMetadata.EMPTY : info.metadata());
         }
 
+        /**
+         * Creates an entry with the supplied labels while preserving its identity.
+         *
+         * @param updated new state to publish
+         * @return an entry with the supplied labels while preserving its identity
+         */
         public Entry withTags(List<String> updated) {
             return new Entry(path, folder, name, extension, firstSeen, allowed, id, List.copyOf(updated), position,
                     positionToResolve, digest, searchStatus, subject, metadata);
         }
     }
 
+    /**
+     * Unresolved former file identity retained with its labels and reader state.
+     *
+     * @param id identifier used to look up the corresponding record
+     * @param formerPath last known path of the document before relocation
+     * @param firstSeen time the archive first recorded the document
+     * @param tags labels associated with the document
+     * @param position reader location or index within the current sequence
+     */
     public record Pending(String id, String formerPath, Instant firstSeen, List<String> tags, String position) {}
 
+    /**
+     * Retained item with its original location, recovery state and internal storage path.
+     *
+     * @param id identifier of the retained trash item
+     * @param originalPath archive-relative location before deletion
+     * @param storagePath path of the item under internal trash storage
+     * @param deletedAt time at which the item moved into the trash
+     * @param directory filesystem directory on which the operation acts
+     * @param state state captured for subsequent processing
+     * @param error diagnostic retained for presentation or retry
+     */
     public record TrashItem(String id, String originalPath, String storagePath, Instant deletedAt,
                             boolean directory, String state, String error) {}
 
+    /**
+     * Checks whether the snapshot holds this identity in the trash.
+     *
+     * @param entry archive entry to inspect or modify
+     * @return true for a retained trash entry
+     */
     public static boolean isDeleted(Entry entry) { return entry != null && entry.path().startsWith(TrashStore.DIRECTORY + "/"); }
+    /**
+     * Resolves the pre-deletion path retained for a trashed entry.
+     *
+     * @param entry archive entry to inspect or modify
+     * @return the pre-deletion path retained for a trashed entry
+     */
     public static String originalPath(Entry entry) { return entry.folder().isEmpty() ? entry.name() : entry.folder() + "/" + entry.name(); }
 
+    /**
+     * Archive inventory exposed to the UI, including live and deleted entries, unresolved identities and protected paths.
+     *
+     * @param folders folder names or records in the current scope
+     * @param entries document or message entries in the current scope
+     * @param newViolations new violations
+     * @param pending operation or identity awaiting completion
+     * @param serverBoundPaths paths protected by an active server association
+     * @param deletedEntries catalog entries currently held in the trash
+     * @param trashItems trash items
+     * @param mailAccountRoots archive folders assigned to mail accounts
+     */
     public record Snapshot(List<Folder> folders, List<Entry> entries, long newViolations,
                            List<Pending> pending, Set<String> serverBoundPaths,
                            List<Entry> deletedEntries, List<TrashItem> trashItems, Set<String> mailAccountRoots) {
+        /**
+         * Captures the snapshot state with a defensive copy of the supplied collection.
+         *
+         * @param folders folder names or records in the current scope
+         * @param entries document or message entries in the current scope
+         * @param newViolations new violations
+         * @param pending operation or identity awaiting completion
+         * @param serverBoundPaths paths protected by an active server association
+         * @param deletedEntries catalog entries currently held in the trash
+         * @param trashItems trash items
+         * @param mailAccountRoots archive folders assigned to mail accounts
+         */
         public Snapshot {
             serverBoundPaths = Set.copyOf(serverBoundPaths);
             deletedEntries = List.copyOf(deletedEntries);
             trashItems = List.copyOf(trashItems);
             mailAccountRoots = Set.copyOf(mailAccountRoots);
         }
+        /**
+         * Initializes the snapshot for local archive with the supplied folders.
+         *
+         * @param folders folder names or records in the current scope
+         * @param entries document or message entries in the current scope
+         * @param newViolations new violations
+         * @param pending operation or identity awaiting completion
+         * @param serverBoundPaths paths protected by an active server association
+         * @param deletedEntries catalog entries currently held in the trash
+         * @param trashItems trash items
+         */
         public Snapshot(List<Folder> folders, List<Entry> entries, long newViolations, List<Pending> pending,
                         Set<String> serverBoundPaths, List<Entry> deletedEntries, List<TrashItem> trashItems) {
             this(folders, entries, newViolations, pending, serverBoundPaths, deletedEntries, trashItems, Set.of());
         }
+        /**
+         * Initializes the snapshot for local archive with the supplied folders.
+         *
+         * @param folders folder names or records in the current scope
+         * @param entries document or message entries in the current scope
+         * @param newViolations new violations
+         * @param pending operation or identity awaiting completion
+         * @param serverBoundPaths paths protected by an active server association
+         */
         public Snapshot(List<Folder> folders, List<Entry> entries, long newViolations, List<Pending> pending, Set<String> serverBoundPaths) {
             this(folders, entries, newViolations, pending, serverBoundPaths, List.of(), List.of());
         }
+        /**
+         * Initializes the snapshot for local archive with the supplied folders.
+         *
+         * @param folders folder names or records in the current scope
+         * @param entries document or message entries in the current scope
+         * @param newViolations new violations
+         * @param pending operation or identity awaiting completion
+         */
         public Snapshot(List<Folder> folders, List<Entry> entries, long newViolations, List<Pending> pending) {
             this(folders, entries, newViolations, pending, Set.of());
         }
+        /**
+         * Tests whether the current snapshot permits this file or folder to move.
+         *
+         * @param path location of the file or archive entry
+         * @return true when the file or folder may be relocated
+         */
         public boolean canMove(String path) {
             return serverBoundPaths.stream().noneMatch(bound -> bound.equals(path) || bound.startsWith(path + "/"));
         }
     }
 
+    /**
+     * Counts of files and directories affected by a proposed folder-policy change.
+     *
+     * @param files files affected by the current selection or scan
+     * @param folders folder names or records in the current scope
+     */
     public record RuleImpact(long files, int folders) {}
 
+    /**
+     * Proposed destination, available name and policy feedback for an import draft.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @param name name used to register, select or present the item
+     * @param freeName available filename after collision resolution
+     * @param allowed whether the effective folder policy admits this file
+     * @param message message being processed or text displayed to the user
+     */
     public record ImportPreview(String folder, String name, String freeName, boolean allowed,
                                 String message) {}
 
+    /**
+     * File location, extension and effective policy result before identity reconciliation.
+     *
+     * @param path location of the file or archive entry
+     * @param folder folder within the current archive or mailbox scope
+     * @param name name used to register, select or present the item
+     * @param extension filename extension used for format and policy checks
+     * @param allowed whether the effective folder policy admits this file
+     */
     private record Observed(String path, String folder, String name, String extension, boolean allowed) {}
 
+    /**
+     * Directories and file observations collected during an archive traversal.
+     *
+     * @param folders folder names or records in the current scope
+     * @param entries document or message entries in the current scope
+     */
     private record Inventory(List<Folder> folders, List<Observed> entries) {}
 
+    /** Mutation of catalog rows applied as one archive edit. */
     @FunctionalInterface
     private interface CatalogEdit {
+        /**
+         * Applies a document metadata edit to the catalog rows within their transaction.
+         *
+         * @param rows rows in the order supplied by the caller
+         * @throws IOException if the required file cannot be accessed or its contents are invalid
+         */
         void apply(Map<String, ArchiveCatalog.Row> rows) throws IOException;
     }
 
+    /**
+     * Initializes the local archive with the supplied root.
+     *
+     * @param root root directory or model that bounds this operation
+     * @param readOnly whether archive writes are disallowed
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public LocalArchive(Path root, boolean readOnly) throws IOException {
         this(root, readOnly, readingProfileDirectory());
     }
 
-    /** Starts a browsing session. The following refresh performs catalog recovery. */
+    /**
+     * Starts a browsing session. The following refresh performs catalog recovery.
+     *
+     * @param root root directory or model that bounds this operation
+     * @param readOnly whether archive writes are disallowed
+     * @return the local archive produced by this operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public static LocalArchive openForBrowsing(Path root, boolean readOnly) throws IOException {
         return new LocalArchive(root, readOnly, readingProfileDirectory(), false);
     }
 
+    /**
+     * Locates the user-specific store for reader positions outside the archive.
+     *
+     * @return the user-specific store for reader positions outside the archive
+     */
     private static Path readingProfileDirectory() {
         return de.neitzel.core.config.ApplicationDirectories.configurationDirectory("Archiver").resolve("reading");
     }
 
+    /**
+     * Initializes the local archive with the supplied root.
+     *
+     * @param root root directory or model that bounds this operation
+     * @param readOnly whether archive writes are disallowed
+     * @param readingProfile reading profile
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     LocalArchive(Path root, boolean readOnly, Path readingProfile) throws IOException {
         this(root, readOnly, readingProfile, true);
     }
 
+    /**
+     * Initializes the local archive with the supplied root.
+     *
+     * @param root root directory or model that bounds this operation
+     * @param readOnly whether archive writes are disallowed
+     * @param readingProfile reading profile
+     * @param recover whether to resume incomplete journaled work
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private LocalArchive(Path root, boolean readOnly, Path readingProfile, boolean recover) throws IOException {
         this.readingProfile = readingProfile;
         this.root = root.toRealPath();
@@ -155,18 +395,51 @@ public final class LocalArchive implements AutoCloseable {
         }
     }
 
+    /**
+     * Scans current files and reconciles their identities, metadata and search data.
+     *
+     * @return refreshed inventory reflecting the completed archive operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized Snapshot refresh() throws IOException, SQLException {
         return refresh(false, unused -> {});
     }
 
+    /**
+     * Recreates derived search data from the current archive files.
+     *
+     * @return refreshed inventory reflecting the completed archive operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized Snapshot rebuildSearchIndex() throws IOException, SQLException {
         return refresh(true, unused -> {});
     }
 
+    /**
+     * Scans current files and reconciles their identities, metadata and search data.
+     *
+     * @param rebuild whether to reconstruct derived data even for unchanged files
+     * @param progress recipient of progress updates or saved reading position
+     * @return refreshed inventory reflecting the completed archive operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized Snapshot refresh(boolean rebuild, Consumer<String> progress) throws IOException, SQLException {
         return refresh(rebuild, progress, () -> {});
     }
 
+    /**
+     * Scans current files and reconciles their identities, metadata and search data.
+     *
+     * @param rebuild whether to reconstruct derived data even for unchanged files
+     * @param progress recipient of progress updates or saved reading position
+     * @param checkpoint last synchronized server state
+     * @return refreshed inventory reflecting the completed archive operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public Snapshot refresh(boolean rebuild, Consumer<String> progress, Runnable checkpoint)
             throws IOException, SQLException {
         synchronized (this) {
@@ -178,6 +451,17 @@ public final class LocalArchive implements AutoCloseable {
         return reconcileScan(rebuild, progress, inventory, observed);
     }
 
+    /**
+     * Matches a completed filesystem scan with the catalog and refreshes the snapshot.
+     *
+     * @param rebuild whether to reconstruct derived data even for unchanged files
+     * @param progress recipient of progress updates or saved reading position
+     * @param inventory observed archive or remote object collection
+     * @param observed observed
+     * @return current catalog and folder observations
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private synchronized Snapshot reconcileScan(boolean rebuild, Consumer<String> progress, Inventory inventory,
                                                 List<DocumentIdentity.Observation> observed)
             throws IOException, SQLException {
@@ -236,7 +520,13 @@ public final class LocalArchive implements AutoCloseable {
         }
     }
 
-    /** Lists one directory without reading document contents or locking the catalog. */
+    /**
+     * Lists one directory without reading document contents or locking the catalog.
+     *
+     * @param relative path relative to the archive root
+     * @return the direct children of the requested archive folder
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public FolderListing readFolder(String relative) throws IOException {
         var destination = Placement.destination(root, relative, false);
         var directory = destination.directory();
@@ -264,12 +554,25 @@ public final class LocalArchive implements AutoCloseable {
         return new FolderListing(local, List.copyOf(children), List.copyOf(files));
     }
 
+    /**
+     * Determines whether an observed file belongs in the visible archive inventory.
+     *
+     * @param name name used to register, select or present the item
+     * @param atRoot at root
+     * @return true when the entry belongs in the visible inventory
+     */
     private static boolean visibleFile(String name, boolean atRoot) {
         return !name.equals(FolderRules.FILE_NAME) && !name.startsWith(".archiver-import-")
                 && !name.startsWith(".archiver-rules-") && !name.startsWith(".archiver-delete-")
                 && !(atRoot && isCatalogFile(name));
     }
 
+    /**
+     * Reconstructs the initial view from the existing catalog before scanning.
+     *
+     * @return matching entry when present
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized Optional<Snapshot> cachedSnapshot() throws SQLException {
         if (Files.notExists(database, LinkOption.NOFOLLOW_LINKS)) return Optional.empty();
         try (var connection = ArchiveCatalog.open(database, true)) {
@@ -278,6 +581,13 @@ public final class LocalArchive implements AutoCloseable {
         }
     }
 
+    /**
+     * Reconstructs the initial view from the existing catalog before scanning.
+     *
+     * @param connection open connection used by the operation
+     * @return refreshed inventory reflecting the completed archive operation
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     Snapshot cachedSnapshot(Connection connection) throws SQLException {
         var saved = ArchiveCatalog.folders(connection);
         var infos = DocumentIndex.cachedInfo(connection);
@@ -313,6 +623,12 @@ public final class LocalArchive implements AutoCloseable {
                 ArchiveFiles.mailAccountRoots(connection));
     }
 
+    /**
+     * Adds a parent directory implied by a stored archive path.
+     *
+     * @param folders folder names or records in the current scope
+     * @param path location of the file or archive entry
+     */
     private void addInferredFolder(Map<String, Folder> folders, String path) {
         if (folders.containsKey(path)) return;
         int slash = path.lastIndexOf('/');
@@ -323,14 +639,34 @@ public final class LocalArchive implements AutoCloseable {
                 new FolderRules(false, "", FolderRules.Base.INHERIT, Set.of(), Set.of())));
     }
 
+    /**
+     * Formats the archive root name for folder listings.
+     *
+     * @return the archive root name for folder listings
+     */
     private String rootName() {
         return Objects.toString(root.getFileName(), root.toString());
     }
 
+    /**
+     * Queries the document index for passages matching the supplied text.
+     *
+     * @param query search expression or prepared query
+     * @return the resulting entries keyed for lookup
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized Map<String, SearchResult> search(String query) throws SQLException {
         return search(query, false);
     }
 
+    /**
+     * Queries the document index for passages matching the supplied text.
+     *
+     * @param query search expression or prepared query
+     * @param includeDeleted include deleted
+     * @return the resulting entries keyed for lookup
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized Map<String, SearchResult> search(String query, boolean includeDeleted) throws SQLException {
         if (readOnly) {
             if (readOnlyIndex == null) return Map.of();
@@ -347,6 +683,7 @@ public final class LocalArchive implements AutoCloseable {
         }
     }
 
+    /** {@inheritDoc} */
     @Override public synchronized void close() throws SQLException {
         if (readOnlyIndex != null) {
             readOnlyIndex.close();
@@ -354,10 +691,23 @@ public final class LocalArchive implements AutoCloseable {
         }
     }
 
+    /**
+     * Opens the reader position store for the active archive and profile.
+     *
+     * @param entry archive entry to inspect or modify
+     * @return the reading progress produced by this operation
+     */
     public ReadingProgress readingProgress(Entry entry) {
         return new ReadingProgress(this, entry, readingProfile);
     }
 
+    /**
+     * Combines per-user reading positions with those stored in the writable catalog.
+     *
+     * @param inventory observed archive or remote object collection
+     * @param observed observed
+     * @param result completed operation or search result to process
+     */
     private void mergeLocalReadingPositions(Inventory inventory, List<DocumentIdentity.Observation> observed,
                                             DocumentIdentity.Result result) {
         if (!Files.isDirectory(readingProfile)) {
@@ -380,6 +730,13 @@ public final class LocalArchive implements AutoCloseable {
         }
     }
 
+    /**
+     * Resolves an active entry to its current physical document path.
+     *
+     * @param entry archive entry to inspect or modify
+     * @return location of the file or archive entry
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public Path documentPath(Entry entry) throws IOException {
         Path path = root.resolve(entry.path()).normalize();
         if (!path.startsWith(root) || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
@@ -390,6 +747,12 @@ public final class LocalArchive implements AutoCloseable {
         return path;
     }
 
+    /**
+     * Reads the grid presentation profiles saved with this archive.
+     *
+     * @return the grid presentation profiles saved with this archive
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public JsonObject displayProfiles() throws IOException {
         if (Files.notExists(database, LinkOption.NOFOLLOW_LINKS)) return null;
         try (var db = ArchiveCatalog.open(database, true)) {
@@ -399,6 +762,12 @@ public final class LocalArchive implements AutoCloseable {
         }
     }
 
+    /**
+     * Applies changes to the grid profiles stored with the archive.
+     *
+     * @param edit change to apply to the document or settings
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public void updateDisplayProfiles(UnaryOperator<JsonObject> edit) throws IOException {
         writable();
         try (var db = ArchiveCatalog.open(database, false)) {
@@ -411,6 +780,13 @@ public final class LocalArchive implements AutoCloseable {
         }
     }
 
+    /**
+     * Resolves the registered directory for the selected mail account.
+     *
+     * @param relative path relative to the archive root
+     * @return target location for the file or operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public Path mailAccountPath(String relative) throws IOException {
         writable();
         var destination = root;
@@ -420,11 +796,25 @@ public final class LocalArchive implements AutoCloseable {
         return destination;
     }
 
+    /** Registers a local mail root with the enclosing archive catalog. */
     @FunctionalInterface
     public interface MailFolderRegistration {
+        /**
+         * Commits updated catalog information and returns the resulting archive state.
+         *
+         * @throws SQLException if the archive catalog cannot execute the database operation
+         */
         void commit() throws SQLException;
     }
 
+    /**
+     * Registers the selected archive folder as an account root.
+     *
+     * @param path location of the file or archive entry
+     * @param registration callback that registers a local account folder
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized void registerMailFolder(Path path, MailFolderRegistration registration)
             throws IOException, SQLException {
         writable();
@@ -455,6 +845,12 @@ public final class LocalArchive implements AutoCloseable {
         }
     }
 
+    /**
+     * Validates the proposed location against mail folder restrictions.
+     *
+     * @param path location of the file or archive entry
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public void checkMailPlacement(Path path) throws IOException {
         writable();
         var destination = mailDirectory(path);
@@ -464,6 +860,12 @@ public final class LocalArchive implements AutoCloseable {
         requireAllowed(destination, "eml");
     }
 
+    /**
+     * Checks that the proposed account root is valid for this archive.
+     *
+     * @param path location of the file or archive entry
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public void checkMailAccount(Path path) throws IOException {
         writable();
         if (!FolderRules.read(mailDirectory(path).directory()).mail()) {
@@ -471,6 +873,13 @@ public final class LocalArchive implements AutoCloseable {
         }
     }
 
+    /**
+     * Resolves a local mail directory and checks its location within the archive.
+     *
+     * @param path location of the file or archive entry
+     * @return validated target folder and its effective placement rules
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private Placement.Destination mailDirectory(Path path) throws IOException {
         var directory = path.toAbsolutePath().normalize();
         if (!directory.startsWith(root) || directory.equals(root)) {
@@ -479,10 +888,25 @@ public final class LocalArchive implements AutoCloseable {
         return Placement.destination(root, key(directory), false);
     }
 
+    /**
+     * Reads import name and destination patterns for this archive.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @return the resulting text
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public synchronized String namingRules(Folder folder) throws IOException {
         return NamingRules.readEditor(Placement.destination(root, folder.path(), false).directory());
     }
 
+    /**
+     * Validates and writes the archive's import naming rules.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @param previous previously recorded state or navigation action
+     * @param text text to parse, index or display
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public synchronized void saveNamingRules(Folder folder, String previous, String text) throws IOException {
         writable();
         var directory = Placement.destination(root, folder.path(), false).directory();
@@ -492,6 +916,16 @@ public final class LocalArchive implements AutoCloseable {
         NamingRules.writeEditor(directory, text);
     }
 
+    /**
+     * Computes the proposed destination, available name and rule feedback before copying.
+     *
+     * @param source input location, object or synchronization source
+     * @param selectedFolder selected folder
+     * @param followFolderRule follow folder rule
+     * @param manualName filename explicitly entered in the placement draft
+     * @return the import preview produced by this operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public synchronized ImportPreview previewImport(Path source, String selectedFolder,
             boolean followFolderRule, String manualName) throws IOException {
         String original = source.getFileName().toString();
@@ -539,6 +973,16 @@ public final class LocalArchive implements AutoCloseable {
         return new ImportPreview(key(destination.directory()), name, free, allowed, message);
     }
 
+    /**
+     * Copies the selected source into the archive and assigns its initial tags.
+     *
+     * @param source input location, object or synchronization source
+     * @param folder folder within the current archive or mailbox scope
+     * @param name name used to register, select or present the item
+     * @param tags labels associated with the document
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized void importFile(Path source, String folder, String name, List<String> tags)
             throws IOException, SQLException {
         writable();
@@ -588,6 +1032,15 @@ public final class LocalArchive implements AutoCloseable {
         }
     }
 
+    /**
+     * Moves an archive entry to the selected folder and filename.
+     *
+     * @param entry archive entry to inspect or modify
+     * @param folder folder within the current archive or mailbox scope
+     * @param name name used to register, select or present the item
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized void move(Entry entry, String folder, String name) throws IOException, SQLException {
         writable();
         TrashStore.recover(this);
@@ -595,39 +1048,95 @@ public final class LocalArchive implements AutoCloseable {
         ArchiveFiles.move(this, List.of(entry.path()), folder, Map.of(entry.path(), name), entry);
     }
 
-    /** Moves complete selections and updates identities and full-text data in the same transaction. */
+    /**
+     * Moves complete selections and updates identities and full-text data in the same transaction.
+     *
+     * @param paths paths involved in the operation
+     * @param folder folder within the current archive or mailbox scope
+     * @return refreshed inventory reflecting the completed archive operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized Snapshot movePaths(List<String> paths, String folder) throws IOException, SQLException {
         writable();
         TrashStore.recover(this);
         return ArchiveFiles.move(this, paths, folder, Map.of(), null);
     }
 
-    /** Moves local files/folders to the recoverable archive trash. */
+    /**
+     * Moves local files/folders to the recoverable archive trash.
+     *
+     * @param paths paths involved in the operation
+     * @return refreshed inventory reflecting the completed archive operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized Snapshot deletePaths(List<String> paths) throws IOException, SQLException {
         writable();
         return ArchiveFiles.delete(this, paths);
     }
 
+    /**
+     * Restores the selected trash items to available paths in the archive.
+     *
+     * @param id identifier of the retained trash item
+     * @param folder folder within the current archive or mailbox scope
+     * @param name name used to register, select or present the item
+     * @return refreshed inventory reflecting the completed archive operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized Snapshot restoreTrash(String id, String folder, String name) throws IOException, SQLException {
         writable();
         return TrashStore.restore(this, id, folder, name);
     }
 
+    /**
+     * Permanently purges all retained trash entries.
+     *
+     * @return refreshed inventory reflecting the completed archive operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized Snapshot emptyTrash() throws IOException, SQLException {
         writable();
         return TrashStore.empty(this);
     }
 
+    /**
+     * Permanently removes the selected trash items and their derived data.
+     *
+     * @param ids identifiers included in this operation
+     * @return refreshed inventory reflecting the completed archive operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized Snapshot purgeTrash(List<String> ids) throws IOException, SQLException {
         writable();
         return TrashStore.purge(this, ids);
     }
 
+    /**
+     * Selects an available restoration name without overwriting a live file.
+     *
+     * @param item entry targeted by the operation
+     * @param folder folder within the current archive or mailbox scope
+     * @return the resulting text
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public synchronized String availableRestoreName(TrashItem item, String folder) throws IOException {
         var destination = Placement.destination(root, folder, false);
         return Placement.availableName(destination.directory(), Path.of(item.originalPath()).getFileName().toString());
     }
 
+    /**
+     * Replaces the labels assigned to the selected document identity.
+     *
+     * @param entry archive entry to inspect or modify
+     * @param tags labels associated with the document
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized void setTags(Entry entry, List<String> tags) throws IOException, SQLException {
         edit(rows -> {
             var row = requireActive(rows, entry);
@@ -635,6 +1144,16 @@ public final class LocalArchive implements AutoCloseable {
         });
     }
 
+    /**
+     * Applies an add or remove operation to the selected document's tags.
+     *
+     * @param entry archive entry to inspect or modify
+     * @param tag label to assign, find or remove
+     * @param add whether to add the tag instead of removing it
+     * @return ordered results
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized List<String> changeTag(Entry entry, String tag, boolean add) throws IOException, SQLException {
         String label = tag.strip();
         var updated = new ArrayList<String>();
@@ -648,6 +1167,13 @@ public final class LocalArchive implements AutoCloseable {
         return DocumentIdentity.tags(updated);
     }
 
+    /**
+     * Resolves the saved reader position and any candidate requiring reconciliation.
+     *
+     * @param entry archive entry to inspect or modify
+     * @return saved reader position and any unresolved candidate
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     synchronized ReadingProgress.State readingState(Entry entry) throws SQLException {
         if (readOnly) {
             return new ReadingProgress.State(entry.position(), entry.positionToResolve());
@@ -660,6 +1186,14 @@ public final class LocalArchive implements AutoCloseable {
         }
     }
 
+    /**
+     * Persists a reader position in the writable archive catalog.
+     *
+     * @param entry archive entry to inspect or modify
+     * @param position reader location or index within the current sequence
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     synchronized void writeReadingPosition(Entry entry, String position) throws IOException, SQLException {
         writable();
         try (var connection = ArchiveCatalog.open(database, false)) {
@@ -678,6 +1212,14 @@ public final class LocalArchive implements AutoCloseable {
         }
     }
 
+    /**
+     * Stores the current reader position using the archive's active write mode.
+     *
+     * @param entry archive entry to inspect or modify
+     * @param position reader location or index within the current sequence
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized void saveReadingPosition(Entry entry, String position) throws IOException, SQLException {
         edit(rows -> {
             var row = requireActive(rows, entry);
@@ -685,6 +1227,16 @@ public final class LocalArchive implements AutoCloseable {
         });
     }
 
+    /**
+     * Transfers retained document metadata to the selected current observation.
+     *
+     * @param from starting location or source address
+     * @param to to
+     * @param tags labels associated with the document
+     * @param position reader location or index within the current sequence
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized void assign(Pending from, Entry to, boolean tags, boolean position)
             throws IOException, SQLException {
         edit(rows -> {
@@ -721,10 +1273,24 @@ public final class LocalArchive implements AutoCloseable {
         });
     }
 
+    /**
+     * Discards the unresolved former identity selected by the caller.
+     *
+     * @param pending operation or identity awaiting completion
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public synchronized void discard(Pending pending) throws IOException, SQLException {
         edit(rows -> rows.remove(requirePending(rows, pending).id()));
     }
 
+    /**
+     * Applies the catalog edit and republishes the affected archive state.
+     *
+     * @param edit change to apply to the document or settings
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private void edit(CatalogEdit edit) throws IOException, SQLException {
         writable();
         try (var connection = ArchiveCatalog.open(database, false)) {
@@ -737,6 +1303,14 @@ public final class LocalArchive implements AutoCloseable {
         }
     }
 
+    /**
+     * Rejects operations on an entry that is no longer active.
+     *
+     * @param rows rows in the order supplied by the caller
+     * @param entry archive entry to inspect or modify
+     * @return row selected for display or persistence
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     ArchiveCatalog.Row requireActive(Map<String, ArchiveCatalog.Row> rows, Entry entry) throws IOException {
         var row = rows.get(entry.id());
         if (row == null || row.retired() || !row.path().equals(entry.path())) {
@@ -750,11 +1324,26 @@ public final class LocalArchive implements AutoCloseable {
         return row;
     }
 
+    /**
+     * Finds the current catalog entry for the supplied archive path.
+     *
+     * @param rows rows in the order supplied by the caller
+     * @param path location of the file or archive entry
+     * @return the current catalog entry for the supplied archive path
+     */
     private static ArchiveCatalog.Row activeAt(Map<String, ArchiveCatalog.Row> rows, String path) {
         return rows.values().stream().filter(row -> !row.retired() && row.path().equals(path))
                 .findFirst().orElse(null);
     }
 
+    /**
+     * Requires a still-unresolved former document identity.
+     *
+     * @param rows rows in the order supplied by the caller
+     * @param pending operation or identity awaiting completion
+     * @return row selected for display or persistence
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private static ArchiveCatalog.Row requirePending(Map<String, ArchiveCatalog.Row> rows, Pending pending)
             throws IOException {
         var row = rows.get(pending.id());
@@ -764,28 +1353,60 @@ public final class LocalArchive implements AutoCloseable {
         return row;
     }
 
+    /**
+     * Reports that the selected entry no longer matches the current inventory.
+     *
+     * @return the io exception produced by this operation
+     */
     private static IOException staleEntry() {
         return new IOException("Der Archiveintrag hat sich geändert. Bitte das Archiv neu einlesen.");
     }
 
+    /**
+     * Checks that the proposed name preserves the document type.
+     *
+     * @param original original filename or entry before transformation
+     * @param name name used to register, select or present the item
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private static void requireSameExtension(String original, String name) throws IOException {
         if (!FolderRules.extension(original).equals(FolderRules.extension(name))) {
             throw new IOException("Die Dateiendung muss erhalten bleiben.");
         }
     }
 
+    /**
+     * Rejects a destination prohibited by effective folder rules.
+     *
+     * @param destination target location for the file or operation
+     * @param extension filename extension used for format and policy checks
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private static void requireAllowed(Placement.Destination destination, String extension) throws IOException {
         if (!destination.formats().allows(extension)) {
             throw new IOException(DISALLOWED_FORMAT + ": " + destination.directory());
         }
     }
 
+    /**
+     * Rejects the destination if the proposed path is already occupied.
+     *
+     * @param target destination of the requested operation
+     * @throws FileAlreadyExistsException if file already exists prevents the operation from completing
+     */
     private static void checkFree(Path target) throws FileAlreadyExistsException {
         if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
             throw new FileAlreadyExistsException(target.toString(), null, "Der Dateiname ist bereits belegt.");
         }
     }
 
+    /**
+     * Publishes the prepared file at the validated destination.
+     *
+     * @param source input location, object or synchronization source
+     * @param target destination of the requested operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private static void publish(Path source, Path target) throws IOException {
         try {
             Files.createLink(target, source);
@@ -796,6 +1417,13 @@ public final class LocalArchive implements AutoCloseable {
         }
     }
 
+    /**
+     * Rolls back a newly published file after a failed catalog mutation.
+     *
+     * @param target destination of the requested operation
+     * @param digest content fingerprint used to match document versions
+     * @param error diagnostic retained for presentation or retry
+     */
     private static void revertNewFile(Path target, String digest, Exception error) {
         try {
             if (Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)
@@ -807,12 +1435,25 @@ public final class LocalArchive implements AutoCloseable {
         }
     }
 
+    /**
+     * Rejects changes when the archive is open in read-only mode.
+     *
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private void writable() throws IOException {
         if (readOnly) {
             throw new IOException("Das Archiv ist schreibgeschützt.");
         }
     }
 
+    /**
+     * Counts the files and folders affected by proposed rule changes.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @param replacement value that should take the place of the prior entry
+     * @return file and folder counts affected by the proposed change
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public synchronized RuleImpact previewRules(Folder folder, FolderRules replacement)
             throws IOException {
         var inventory = inventory();
@@ -833,6 +1474,13 @@ public final class LocalArchive implements AutoCloseable {
         return new RuleImpact(count, folders.size());
     }
 
+    /**
+     * Persists the selected folder rules and updates affected inventory data.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @param replacement value that should take the place of the prior entry
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public synchronized void saveRules(Folder folder, FolderRules replacement) throws IOException {
         writable();
         var directory = root.resolve(folder.path()).normalize();
@@ -844,10 +1492,24 @@ public final class LocalArchive implements AutoCloseable {
         replacement.write(directory);
     }
 
+    /**
+     * Walks the local archive and collects folder and file observations.
+     *
+     * @return entries observed in the requested scope
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private Inventory inventory() throws IOException {
         return inventory(unused -> {}, () -> {});
     }
 
+    /**
+     * Walks the local archive and collects folder and file observations.
+     *
+     * @param progress recipient of progress updates or saved reading position
+     * @param checkpoint last synchronized server state
+     * @return entries observed in the requested scope
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private Inventory inventory(Consumer<String> progress, Runnable checkpoint) throws IOException {
         var folders = new ArrayList<Folder>();
         var entries = new ArrayList<Observed>();
@@ -889,14 +1551,36 @@ public final class LocalArchive implements AutoCloseable {
         return new Inventory(folders, entries);
     }
 
+    /**
+     * Reports progress while enumerating archive folders and entries.
+     *
+     * @param progress recipient of progress updates or saved reading position
+     * @param folders folder names or records in the current scope
+     * @param entries document or message entries in the current scope
+     */
     private static void reportInventory(Consumer<String> progress, List<Folder> folders, List<Observed> entries) {
         progress.accept("Verzeichnisse einlesen · " + folders.size() + " Ordner · " + entries.size() + " Dateien");
     }
 
+    /**
+     * Recognizes internal catalog files that must be excluded from archive contents.
+     *
+     * @param name name used to register, select or present the item
+     * @return true for a reserved archive database file
+     */
     static boolean isCatalogFile(String name) {
         return DATABASE_FILES.contains(name.toLowerCase(java.util.Locale.ROOT));
     }
 
+    /**
+     * Collects identity observations from the current file inventory.
+     *
+     * @param inventory observed archive or remote object collection
+     * @param progress recipient of progress updates or saved reading position
+     * @param checkpoint last synchronized server state
+     * @return observations
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private List<DocumentIdentity.Observation> observations(Inventory inventory, Consumer<String> progress, Runnable checkpoint)
             throws IOException {
         var observations = new ArrayList<DocumentIdentity.Observation>(inventory.entries().size());
@@ -931,6 +1615,17 @@ public final class LocalArchive implements AutoCloseable {
         return observations;
     }
 
+    /**
+     * Refreshes the derived document search data for an inventory.
+     *
+     * @param connection open connection used by the operation
+     * @param inventory observed archive or remote object collection
+     * @param observed observed
+     * @param result completed operation or search result to process
+     * @param progress recipient of progress updates or saved reading position
+     * @return refreshed inventory reflecting the completed archive operation
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private Snapshot index(Connection connection, Inventory inventory,
                            List<DocumentIdentity.Observation> observed, DocumentIdentity.Result result,
                            Consumer<String> progress)
@@ -957,6 +1652,14 @@ public final class LocalArchive implements AutoCloseable {
                 trash, mailAccountRoots);
     }
 
+    /**
+     * Builds the archive snapshot consumed by folder, search and trash views.
+     *
+     * @param inventory observed archive or remote object collection
+     * @param observed observed
+     * @param result completed operation or search result to process
+     * @return refreshed inventory reflecting the completed archive operation
+     */
     private static Snapshot snapshot(Inventory inventory, List<DocumentIdentity.Observation> observed,
                                      DocumentIdentity.Result result) {
         var active = new HashMap<String, ArchiveCatalog.Row>();
@@ -980,20 +1683,46 @@ public final class LocalArchive implements AutoCloseable {
                 List.copyOf(pending));
     }
 
+    /**
+     * Obtains the stored reader anchor awaiting identity reconciliation.
+     *
+     * @param row row selected for display or persistence
+     * @return the stored reader anchor awaiting identity reconciliation
+     */
     private static String pendingPosition(ArchiveCatalog.Row row) {
         return row.position() == null ? row.positionToResolve() : row.position();
     }
 
+    /**
+     * Converts a path into the portable key relative to this archive.
+     *
+     * @param path location of the file or archive entry
+     * @return stable lookup key used by the archive
+     */
     private String key(Path path) {
         return StreamSupport.stream(root.relativize(path).spliterator(), false)
                 .map(Path::toString)
                 .collect(Collectors.joining("/"));
     }
 
+    /**
+     * Resolves the effective rules inherited from the containing folder.
+     *
+     * @param rules configured placement or matching rules
+     * @param folder folder within the current archive or mailbox scope
+     * @return the effective rules inherited from the containing folder
+     */
     private static FolderRules.Effective parentRules(Map<String, FolderRules.Effective> rules, Folder folder) {
         return folder.parent() == null ? FolderRules.Effective.ROOT : rules.get(folder.parent());
     }
 
+    /**
+     * Checks that the selected folder still exists in this archive.
+     *
+     * @param inventory observed archive or remote object collection
+     * @param folder folder within the current archive or mailbox scope
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private static void requireCurrentFolder(Inventory inventory, Folder folder) throws IOException {
         if (inventory.folders().stream().noneMatch(candidate -> candidate.path().equals(folder.path())
                 && Objects.equals(candidate.rules(), folder.rules()))) {
@@ -1001,6 +1730,11 @@ public final class LocalArchive implements AutoCloseable {
         }
     }
 
+    /**
+     * Calculates the effective policy resulting from a proposed folder edit.
+     *
+     * @return the io exception produced by this operation
+     */
     private static IOException changedRules() {
         return new IOException("Die Ordnerregeln wurden inzwischen geändert. Bitte das Archiv neu einlesen.");
     }

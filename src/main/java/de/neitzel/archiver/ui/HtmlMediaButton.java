@@ -7,14 +7,21 @@ import lombok.Getter;
 
 /** The external-media action belongs to the viewer of this document tab. */
 public final class HtmlMediaButton extends Button {
+    /** Viewer receiving the selected local document. */
     @Getter private HtmlViewer viewer;
 
+    /** Initializes the HTML media button. */
     public HtmlMediaButton() {
         ArchiveIcons.MEDIA.install(this, "");
         setDisable(true);
         setOnAction(event -> { if (viewer != null) viewer.loadExternalImages(); });
     }
 
+    /**
+     * Attaches the media action to the supplied HTML viewer.
+     *
+     * @param viewer control rendering the document
+     */
     public void setViewer(HtmlViewer viewer) {
         accessibleTextProperty().unbind();
         disableProperty().unbind();

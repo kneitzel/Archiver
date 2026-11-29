@@ -13,20 +13,39 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+/** Exercises folder contents refresh behavior using isolated fixtures. */
 class FolderContentsRefreshTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
 
+    /**
+     * Starts the JavaFX test toolkit before exercising controls.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @BeforeAll static void toolkit() throws Exception {
         FolderContentsSelectionTest.toolkit();
         fx(() -> Platform.setImplicitExit(false));
     }
 
+    /**
+     * Runs the fixture action on the JavaFX application thread.
+     *
+     * @param action operation to perform for the current selection
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void fx(Runnable action) throws Exception {
         var task = new FutureTask<Void>(action, null);
         Platform.runLater(task);
         task.get(10, TimeUnit.SECONDS);
     }
 
+    /**
+     * Verifies that deleting email removes its visible row without changing folders.
+     *
+     * @param others additional candidates to include
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @ParameterizedTest @ValueSource(ints = {0, 2, 70})
     void deletingEmailRemovesItsVisibleRowWithoutChangingFolders(int others) throws Exception {
         Files.writeString(root.resolve("Mail.eml"), "Subject: Refresh\r\n\r\nNachricht");

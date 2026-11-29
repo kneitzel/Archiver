@@ -8,9 +8,16 @@ import java.sql.*;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises archive files behavior using isolated fixtures. */
 class ArchiveFilesTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
 
+    /**
+     * Verifies that moving into an externally vacated path keeps both identities and their metadata.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void movingIntoAnExternallyVacatedPathKeepsBothIdentitiesAndTheirMetadata() throws Exception {
         Files.createDirectory(root.resolve("Ziel"));
         Files.writeString(root.resolve("A.md"), "NeuerText");
@@ -30,6 +37,11 @@ class ArchiveFilesTest {
         }
     }
 
+    /**
+     * Verifies that moving whole folders preserves duplicate identities tags progress and search.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void movingWholeFoldersPreservesDuplicateIdentitiesTagsProgressAndSearch() throws Exception {
         Files.createDirectories(root.resolve("Quelle/Unterordner"));
         Files.createDirectory(root.resolve("Ziel"));
@@ -58,6 +70,11 @@ class ArchiveFilesTest {
         }
     }
 
+    /**
+     * Verifies that deletion removes catalog search and pending metadata for whole subtree.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void deletionRemovesCatalogSearchAndPendingMetadataForWholeSubtree() throws Exception {
         Files.createDirectory(root.resolve("Ordner"));
         Files.writeString(root.resolve("Ordner/A.md"), "WegfallenderSuchtext");
@@ -76,6 +93,11 @@ class ArchiveFilesTest {
         }
     }
 
+    /**
+     * Verifies that bound messages and their ancestors cannot move but offline messages can.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void boundMessagesAndTheirAncestorsCannotMoveButOfflineMessagesCan() throws Exception {
         Files.createDirectories(root.resolve("Konto/Inbox"));
         Files.createDirectory(root.resolve("Ziel"));
@@ -120,6 +142,11 @@ class ArchiveFilesTest {
         }
     }
 
+    /**
+     * Verifies that collisions invalid targets and rules never partially move a selection.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void collisionsInvalidTargetsAndRulesNeverPartiallyMoveASelection() throws Exception {
         Files.createDirectories(root.resolve("Quelle/Kind"));
         Files.createDirectory(root.resolve("Ziel"));
@@ -140,6 +167,11 @@ class ArchiveFilesTest {
         }
     }
 
+    /**
+     * Verifies that index failure rolls back filesystem catalog and search.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void indexFailureRollsBackFilesystemCatalogAndSearch() throws Exception {
         Files.createDirectory(root.resolve("Ziel"));
         Files.writeString(root.resolve("A.md"), "ErhaltenerSuchtext");

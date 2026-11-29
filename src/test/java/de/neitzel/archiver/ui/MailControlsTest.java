@@ -33,15 +33,27 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/** Exercises mail controls behavior using isolated fixtures. */
 class MailControlsTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path temporary;
 
+    /**
+     * Starts the JavaFX test toolkit before exercising controls.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @BeforeAll
     static void toolkit() throws Exception {
         FolderContentsSelectionTest.toolkit();
         fx(() -> Platform.setImplicitExit(false));
     }
 
+    /**
+     * Verifies that bindings track account connection phase and busy state.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void bindingsTrackAccountConnectionPhaseAndBusyState() throws Exception {
         fx(() -> {
@@ -98,6 +110,11 @@ class MailControlsTest {
         });
     }
 
+    /**
+     * Verifies that the mail controls creates and selects the first account.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void createsAndSelectsTheFirstAccount() throws Exception {
         try (var archive = new LocalArchive(temporary, false)) {
@@ -155,6 +172,11 @@ class MailControlsTest {
         }
     }
 
+    /**
+     * Verifies that connection drafts keep protocol bindings and values separate.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void connectionDraftsKeepProtocolBindingsAndValuesSeparate() throws Exception {
         fx(() -> {
@@ -183,10 +205,26 @@ class MailControlsTest {
         });
     }
 
+    /**
+     * Creates an IMAP connection profile for the account controls fixture.
+     *
+     * @param days retention interval in days
+     * @return an IMAP connection profile for the account controls fixture
+     */
     private static Profile imap(int days) {
         return new Profile("IMAP", "mail.example.org", "person", "", 993, "TLS", List.of(), days);
     }
 
+    /**
+     * Asserts the enabled state of each account action in the view.
+     *
+     * @param root root directory or model that bounds this operation
+     * @param configure callback or setting controlling configuration
+     * @param activate callback for activating the selected view or row
+     * @param check validation to perform before proceeding
+     * @param release callback or permission needed to release the operation
+     * @param delete action for removing the current selection
+     */
     private static void assertActions(Parent root, boolean configure, boolean activate, boolean check,
                                       boolean release, boolean delete) {
         assertEquals(!configure, root.lookup("#configure").isDisable());
@@ -198,12 +236,28 @@ class MailControlsTest {
         assertEquals(!delete, root.lookup("#expire").isDisable());
     }
 
+    /**
+     * Retrieves the named field of the test subject for binding assertions.
+     *
+     * @param <T> type of the value produced by the operation
+     * @param owner owner of the operation or view
+     * @param name name used to register, select or present the item
+     * @param type type name or format discriminator
+     * @return the named field of the test subject for binding assertions
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static <T> T field(Object owner, String name, Class<T> type) throws Exception {
         var field = owner.getClass().getDeclaredField(name);
         field.setAccessible(true);
         return type.cast(field.get(owner));
     }
 
+    /**
+     * Runs the fixture action on the JavaFX application thread.
+     *
+     * @param action operation to perform for the current selection
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void fx(FxAction action) throws Exception {
         var run = new FutureTask<Void>(() -> {
             action.run();
@@ -213,8 +267,14 @@ class MailControlsTest {
         run.get(12, TimeUnit.SECONDS);
     }
 
+    /** Test callback run on the JavaFX application thread. */
     @FunctionalInterface
     private interface FxAction {
+        /**
+         * Executes the work supplied by the caller and reports any failure.
+         *
+         * @throws Exception if fixture setup, the exercised operation or cleanup fails
+         */
         void run() throws Exception;
     }
 }

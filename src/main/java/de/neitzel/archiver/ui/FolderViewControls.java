@@ -29,28 +29,57 @@ import javafx.scene.control.ListView;
 import javafx.scene.control.Tooltip;
 import javafx.util.StringConverter;
 
+/** Edits saved grid profiles and coordinates restoration when the selected folder changes. */
 final class FolderViewControls implements AutoCloseable {
+    /** DataGrid displaying the current archive result set. */
     private final DataGrid<?, ?> grid;
+    /** Configuration values used for the operation. */
     private final FolderViewSettings settings;
+    /** Error to report or callback receiving a failure. */
     private final Consumer<Throwable> failure;
+    /** Initial grid presentation used when no saved profile applies. */
     private final FolderLayout defaults;
+    /** Lookup of built ins maintained by folder view controls. */
     private final Map<String, FolderLayout> builtIns;
+    /** Control used to display or edit profiles in folder view controls. */
     private final ComboBox<String> profiles;
+    /** Command for the save profile action in folder view controls. */
     final Command saveProfile;
+    /** Command for the clear layout action in folder view controls. */
     final Command clearLayout;
+    /** Command for the manage profiles action in folder view controls. */
     final Command manageProfiles;
+    /** Listener that captures an edited grid layout. */
     private final ChangeListener<Number> layoutChanged = (property, before, after) -> remember();
+    /** Observable view used by folder view controls. */
     private final ObjectProperty<FolderViewSettings.View> view = new SimpleObjectProperty<>();
+    /** Message selected for presentation in the reader. */
     private final ObjectProperty<FolderLayout> displayed = new SimpleObjectProperty<>();
+    /** Observable restoring used by folder view controls. */
     private final ObjectProperty<FolderLayout> restoring = new SimpleObjectProperty<>();
+    /** Observable ready used by folder view controls. */
     private final BooleanBinding ready = view.isNotNull().and(restoring.isNull());
+    /** Listener that reloads the presentation when profile settings change. */
     private final ChangeListener<Number> settingsChanged = (observable, before, after) -> scheduleSync();
+    /** Lookup key within the current collection or archive. */
     private FolderViewSettings.FolderKey key;
+    /** Whether sync queued applies to the current folder view controls. */
     private boolean syncQueued;
+    /** Whether updating combo applies to the current folder view controls. */
     private boolean updatingCombo;
+    /** Whether closed applies to the current folder view controls. */
     private boolean closed;
+    /** Generation used to ignore obsolete deferred layout restorations. */
     private long restoreSequence;
 
+    /**
+     * Initializes the folder view controls with the supplied grid.
+     *
+     * @param grid DataGrid whose presentation or selection is accessed
+     * @param settings configuration values used for the operation
+     * @param profiles profiles
+     * @param failure error to report or callback receiving a failure
+     */
     FolderViewControls(DataGrid<?, ?> grid, FolderViewSettings settings, ComboBox<String> profiles,
                        Consumer<Throwable> failure) {
         this.grid = grid;
@@ -85,8 +114,20 @@ final class FolderViewControls implements AutoCloseable {
         grid.columnVisibilityRevisionProperty().addListener(layoutChanged);
     }
 
+    /**
+     * Exposes observable ready for bindings in folder view controls.
+     *
+     * @return the observable ready used by the view
+     */
     BooleanBinding readyProperty() { return ready; }
 
+    /**
+     * Selects the archive and folder whose display settings are being edited.
+     *
+     * @param archive archive session or root being accessed
+     * @param folder folder within the current archive or mailbox scope
+     * @param mailRoot mail root
+     */
     void show(LocalArchive archive, String folder, String mailRoot) {
         var next = new FolderViewSettings.FolderKey(archive, folder, mailRoot);
         if (next.equals(key)) return;
@@ -95,6 +136,7 @@ final class FolderViewControls implements AutoCloseable {
         sync();
     }
 
+    /** Applies the selected profile after the controls have finished restoring. */
     private void select() {
         if (updatingCombo || !ready.get() || key.archive().isReadOnly()) return;
         String choice = profiles.getValue();
@@ -103,10 +145,21 @@ final class FolderViewControls implements AutoCloseable {
         }
     }
 
+    /**
+     * Obtains the profile currently being edited.
+     *
+     * @return the profile currently being edited
+     */
     private String editedProfile() {
         return profileId(profiles.getEditor().getText().strip());
     }
 
+    /**
+     * Resolves the identifier of the selected or edited presentation profile.
+     *
+     * @param text text to parse, index or display
+     * @return value or rows currently selected
+     */
     private String profileId(String text) {
         var selected = profiles.getValue();
         if (selected != null && title(selected).equals(text)) return selected;
@@ -115,6 +168,11 @@ final class FolderViewControls implements AutoCloseable {
         return text;
     }
 
+    /**
+     * Checks that the profile draft can be persisted.
+     *
+     * @return true when the current profile can be saved
+     */
     private boolean canSave() {
         if (!ready.get() || key.archive().isReadOnly()) return false;
         String id = editedProfile();
@@ -123,16 +181,34 @@ final class FolderViewControls implements AutoCloseable {
         return saved == null || !displayed.get().equals(saved);
     }
 
+    /**
+     * Resolves the saved layout or its built-in default by identifier.
+     *
+     * @param current state or entry presently selected
+     * @param id identifier used to look up the corresponding record
+     * @return the saved layout or its built-in default by identifier
+     */
     private FolderLayout profileLayout(FolderViewSettings.View current, String id) {
         var saved = current.profiles().get(id);
         return saved == null ? builtIns.get(id) : saved.withMissingColumns(defaults);
     }
 
+    /**
+     * Formats the display title of a built-in or named profile.
+     *
+     * @param id identifier used to look up the corresponding record
+     * @return the display title of a built-in or named profile
+     */
     private static String title(String id) {
         var standard = StandardProfile.of(id);
         return standard == null ? id : standard.title;
     }
 
+    /**
+     * Builds the list of selectable profiles for the current archive.
+     *
+     * @return ordered names or patterns considered by the operation
+     */
     private List<String> choices() {
         var names = new ArrayList<String>();
         names.add("");
@@ -145,6 +221,11 @@ final class FolderViewControls implements AutoCloseable {
         return names;
     }
 
+    /**
+     * Creates the cell used to display a folder profile choice.
+     *
+     * @return the list cell produced by this operation
+     */
     private ListCell<String> profileCell() {
         return new ListCell<>() {
             @Override protected void updateItem(String id, boolean empty) {
@@ -162,6 +243,7 @@ final class FolderViewControls implements AutoCloseable {
         };
     }
 
+    /** Opens management actions for saved grid profiles. */
     private void manageProfiles() {
         var dialog = new Dialog<Void>();
         dialog.initOwner(grid.getScene().getWindow());
@@ -202,6 +284,7 @@ final class FolderViewControls implements AutoCloseable {
         dialog.showAndWait();
     }
 
+    /** Schedules a refresh after pending JavaFX property changes settle. */
     private void scheduleSync() {
         if (closed || key == null || syncQueued) return;
         syncQueued = true;
@@ -211,6 +294,7 @@ final class FolderViewControls implements AutoCloseable {
         });
     }
 
+    /** Refreshes controls from the current stored folder settings. */
     private void sync() {
         try {
             var previous = view.get();
@@ -242,6 +326,11 @@ final class FolderViewControls implements AutoCloseable {
         }
     }
 
+    /**
+     * Restores the requested layout after any pending grid updates.
+     *
+     * @param layout grid presentation to capture or restore
+     */
     private void restore(FolderLayout layout) {
         restoring.set(layout);
         long sequence = ++restoreSequence;
@@ -268,12 +357,18 @@ final class FolderViewControls implements AutoCloseable {
         });
     }
 
+    /**
+     * Completes application of the saved grid layout.
+     *
+     * @param error diagnostic retained for presentation or retry
+     */
     private void finishRestore(Throwable error) {
         displayed.set(FolderLayout.capture(grid));
         restoring.set(null);
         if (error != null && !(error instanceof CancellationException)) failure.accept(error);
     }
 
+    /** Captures the current folder layout when the controls are ready. */
     private void remember() {
         if (closed || !ready.get()) return;
         var layout = FolderLayout.capture(grid);
@@ -283,11 +378,22 @@ final class FolderViewControls implements AutoCloseable {
         edit(() -> settings.remember(key, layout.equals(baseline) ? null : layout));
     }
 
+    /** Persistent change to the selected folder profile. */
     @FunctionalInterface
     private interface Edit {
+        /**
+         * Applies the requested change to the saved folder settings.
+         *
+         * @throws IOException if the required file cannot be accessed or its contents are invalid
+         */
         void apply() throws IOException;
     }
 
+    /**
+     * Runs the profile edit and refreshes controls or reports the failure.
+     *
+     * @param operation operation to run or journal entry to recover
+     */
     private void edit(Edit operation) {
         try {
             operation.apply();
@@ -297,6 +403,7 @@ final class FolderViewControls implements AutoCloseable {
         }
     }
 
+    /** {@inheritDoc} */
     @Override public void close() {
         closed = true;
         settings.revisionProperty().removeListener(settingsChanged);

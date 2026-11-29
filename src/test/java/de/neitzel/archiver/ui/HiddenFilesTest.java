@@ -10,9 +10,16 @@ import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises hidden files behavior using isolated fixtures. */
 class HiddenFilesTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path temp;
 
+    /**
+     * Verifies that persists the application expression and rejects invalid updates.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void persistsTheApplicationExpressionAndRejectsInvalidUpdates() throws Exception {
         var settingsPath = temp.resolve("config.json");
@@ -24,6 +31,11 @@ class HiddenFilesTest {
         assertEquals("", settings.hiddenFiles());
     }
 
+    /**
+     * Verifies that the hidden files combines global and inherited folder expressions without removing catalog entries.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void combinesGlobalAndInheritedFolderExpressionsWithoutRemovingCatalogEntries() throws Exception {
         var root = Files.createDirectory(temp.resolve("Archiv"));

@@ -17,13 +17,36 @@ import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+/** Indexes document metadata and searchable passages and maps matches back to document locations. */
 final class DocumentIndex {
+    /** Compiled pattern for matching word in document index. */
     private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{M}\\p{N}]+");
+    /** JSON codec used for the persisted or exchanged archive data. */
     private static final Gson JSON = new Gson();
+    /**
+     * Status and descriptive fields cached for one indexed document.
+     *
+     * @param status processing outcome shown to the caller or view
+     * @param subject subject extracted from the message headers
+     * @param metadata extracted descriptive attributes for the document
+     */
     record Info(String status, String subject, DocumentMetadata metadata) {}
 
+    /**
+     * Cached identity of indexed file content and its associated descriptive metadata.
+     *
+     * @param stamp file size and modification time used for change detection
+     * @param name name used to register, select or present the item
+     * @param info cached metadata and extraction status
+     */
     private record Indexed(String stamp, String name, Info info) {}
 
+    /**
+     * Initializes or upgrades the derived document index tables.
+     *
+     * @param connection open connection used by the operation
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static void create(Connection connection) throws SQLException {
         boolean hasRows = ArchiveCatalog.hasTable(connection, "document_rows");
         try (var sql = connection.createStatement()) {
@@ -48,6 +71,12 @@ final class DocumentIndex {
         }
     }
 
+    /**
+     * Clears derived document search data for rebuilding.
+     *
+     * @param connection open connection used by the operation
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static void clear(Connection connection) throws SQLException {
         try (var sql = connection.createStatement()) {
             sql.executeUpdate("DELETE FROM document_text");
@@ -56,16 +85,45 @@ final class DocumentIndex {
         }
     }
 
+    /**
+     * Refreshes extracted passages and metadata against the current file inventory.
+     *
+     * @param connection open connection used by the operation
+     * @param root root directory or model that bounds this operation
+     * @param entries document or message entries in the current scope
+     * @param progress recipient of progress updates or saved reading position
+     * @return the resulting entries keyed for lookup
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static Map<String, Info> refresh(Connection connection, Path root, List<LocalArchive.Entry> entries,
                                      Consumer<String> progress)
             throws SQLException {
         return refresh(connection, root, entries, progress, true);
     }
 
+    /**
+     * Extracts and stores searchable content for a newly observed document.
+     *
+     * @param connection open connection used by the operation
+     * @param root root directory or model that bounds this operation
+     * @param entries document or message entries in the current scope
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static void indexNew(Connection connection, Path root, List<LocalArchive.Entry> entries) throws SQLException {
         if (!entries.isEmpty()) refresh(connection, root, entries, unused -> {}, false);
     }
 
+    /**
+     * Refreshes extracted passages and metadata against the current file inventory.
+     *
+     * @param connection open connection used by the operation
+     * @param root root directory or model that bounds this operation
+     * @param entries document or message entries in the current scope
+     * @param progress recipient of progress updates or saved reading position
+     * @param complete whether the inventory covers the entire selected scope
+     * @return statuses
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static Map<String, Info> refresh(Connection connection, Path root, List<LocalArchive.Entry> entries,
                                             Consumer<String> progress, boolean complete) throws SQLException {
         var indexed = new HashMap<String, Indexed>();
@@ -148,11 +206,25 @@ final class DocumentIndex {
         return statuses;
     }
 
+    /**
+     * Tests whether the saved index fingerprint can be reused.
+     *
+     * @param old old
+     * @param entry archive entry to inspect or modify
+     * @return true when the saved index fingerprint can be reused
+     */
     private static boolean unchanged(Indexed old, LocalArchive.Entry entry) {
         String stamp = entry.digest() == null ? "" : entry.digest();
         return old != null && old.stamp().equals(stamp) && old.name().equals(entry.name());
     }
 
+    /**
+     * Drops derived index rows whose source documents disappeared.
+     *
+     * @param connection open connection used by the operation
+     * @param stale previous observation that requires revalidation
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static void removeStale(Connection connection, Set<String> stale) throws SQLException {
         if (stale.isEmpty()) return;
         try (var sql = connection.createStatement()) {
@@ -171,7 +243,14 @@ final class DocumentIndex {
         }
     }
 
-    /** Content and fragment locations are unchanged when an entry is renamed. */
+    /**
+     * Content and fragment locations are unchanged when an entry is renamed.
+     *
+     * @param connection open connection used by the operation
+     * @param id identifier used to look up the corresponding record
+     * @param name name used to register, select or present the item
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static void rename(Connection connection, String id, String name) throws SQLException {
         String previous;
         try (var query = connection.prepareStatement("SELECT name FROM indexed_documents WHERE id=?")) {
@@ -195,10 +274,22 @@ final class DocumentIndex {
         }
     }
 
+    /**
+     * Checks whether the indexed row has the stored metadata fields.
+     *
+     * @param extension filename extension used for format and policy checks
+     * @return true when the cached metadata is available
+     */
     private static boolean hasMetadata(String extension) {
         return extension.equals("eml") || extension.equals("epub");
     }
 
+    /**
+     * Deserializes the metadata cached for an indexed document.
+     *
+     * @param value value to apply or decode
+     * @return the metadata cached for an indexed document
+     */
     static DocumentMetadata decode(String value) {
         try {
             return JSON.fromJson(value, DocumentMetadata.class);
@@ -207,6 +298,13 @@ final class DocumentIndex {
         }
     }
 
+    /**
+     * Determines which metadata columns the stored index supplies.
+     *
+     * @param connection open connection used by the operation
+     * @return ordered names or patterns considered by the operation
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static Set<String> indexColumns(Connection connection) throws SQLException {
         var names = new HashSet<String>();
         try (var sql = connection.createStatement();
@@ -216,6 +314,13 @@ final class DocumentIndex {
         return names;
     }
 
+    /**
+     * Reads cached status and metadata for an indexed entry.
+     *
+     * @param connection open connection used by the operation
+     * @return the resulting entries keyed for lookup
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static Map<String, Info> cachedInfo(Connection connection) throws SQLException {
         var result = new HashMap<String, Info>();
         var names = indexColumns(connection);
@@ -230,6 +335,13 @@ final class DocumentIndex {
         return result;
     }
 
+    /**
+     * Compares stored and observed content signatures.
+     *
+     * @param path location of the file or archive entry
+     * @param expected expected state or content used for verification
+     * @return true if the observed contents still match the stored reference
+     */
     private static boolean sameContent(Path path, String expected) {
         try {
             return expected.equals(DocumentIdentity.digest(path));
@@ -238,6 +350,14 @@ final class DocumentIndex {
         }
     }
 
+    /**
+     * Maps tokenized search input to matching document passages.
+     *
+     * @param connection open connection used by the operation
+     * @param text text to parse, index or display
+     * @return the resulting entries keyed for lookup
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static Map<String, SearchResult> search(Connection connection, String text) throws SQLException {
         List<String> words = WORD.matcher(text).results().map(match -> "\"" + match.group() + "\"*")
                 .distinct().limit(64).toList();
@@ -281,6 +401,19 @@ final class DocumentIndex {
                 doc -> new SearchResult(doc.getValue(), List.copyOf(places.getOrDefault(doc.getKey(), List.of())))));
     }
 
+    /**
+     * Inserts an indexed passage and associates its full-text row with the document location.
+     *
+     * @param insert prepared statement used to add an index row
+     * @param lookup statement or function used to resolve an identifier
+     * @param rowid rowid
+     * @param id identifier used to look up the corresponding record
+     * @param unit reader unit containing the saved location
+     * @param block position within the indexed unit of the document
+     * @param label human-readable label presented in the interface
+     * @param body content used to build the message, request or document
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static void add(java.sql.PreparedStatement insert, java.sql.PreparedStatement lookup, long rowid,
                             String id, int unit, int block,
                             String label, String body) throws SQLException {
@@ -296,9 +429,16 @@ final class DocumentIndex {
         lookup.addBatch();
     }
 
+    /**
+     * Normalizes a passage to a single line for a result excerpt.
+     *
+     * @param text text to parse, index or display
+     * @return the resulting text
+     */
     private static String singleLine(String text) {
         return text.replaceAll("\\s+", " ").strip();
     }
 
+    /** Restricts construction to the static operations on this type. */
     private DocumentIndex() {}
 }

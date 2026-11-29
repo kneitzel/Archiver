@@ -25,13 +25,25 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/** Exercises folder contents search behavior using isolated fixtures. */
 class FolderContentsSearchTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
 
+    /**
+     * Starts the JavaFX test toolkit before exercising controls.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @BeforeAll static void toolkit() throws Exception {
         FolderContentsSelectionTest.toolkit();
     }
 
+    /**
+     * Verifies that changing archive cancels search and closing disconnects the find controls.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void changingArchiveCancelsSearchAndClosingDisconnectsTheFindControls() throws Exception {
         Path first = Files.createDirectory(root.resolve("first"));
         Path second = Files.createDirectory(root.resolve("second"));
@@ -106,10 +118,22 @@ class FolderContentsSearchTest {
         }
     }
 
+    /**
+     * Locates the folder search input in the active test view.
+     *
+     * @param tab target tab in the docking workspace
+     * @return the folder search input in the active test view
+     */
     private static TextField search(FolderContents tab) {
         return (TextField) tab.lookup("#search");
     }
 
+    /**
+     * Runs the fixture action on the JavaFX application thread.
+     *
+     * @param action operation to perform for the current selection
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void fx(Runnable action) throws Exception {
         var task = new FutureTask<Void>(action, null);
         Platform.runLater(task);

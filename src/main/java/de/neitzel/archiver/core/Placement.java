@@ -8,13 +8,31 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
+/** Resolves placement inside the archive and finds an available filename under destination constraints. */
 final class Placement {
+    /** Windows reserved used by placement. */
     private static final Set<String> WINDOWS_RESERVED = Set.of("CON", "PRN", "AUX", "NUL",
             "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
             "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9");
 
+    /**
+     * Validated archive directory with the rules used to choose and check an imported filename.
+     *
+     * @param directory filesystem directory on which the operation acts
+     * @param formats permitted document extensions at the destination
+     * @param names ordered names or patterns considered by the operation
+     */
     record Destination(Path directory, FolderRules.Effective formats, List<NamingRules.Rule> names) {}
 
+    /**
+     * Resolves the destination folder inside the archive and gathers its placement constraints.
+     *
+     * @param root root directory or model that bounds this operation
+     * @param relative path relative to the archive root
+     * @param loadNames load names
+     * @return validated target folder and its effective placement rules
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     static Destination destination(Path root, String relative, boolean loadNames) throws IOException {
         var directory = root.resolve(relative).normalize();
         if (Path.of(relative).isAbsolute() || !directory.startsWith(root) || TrashStore.internal(root, directory)
@@ -37,12 +55,29 @@ final class Placement {
         return new Destination(directory, formats, names);
     }
 
+    /**
+     * Applies the matched naming rule and retains the original file suffix.
+     *
+     * @param original original filename or entry before transformation
+     * @param match matched rule or search expression
+     * @return name used to register, select or present the item
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     static String suggestedName(String original, NamingRules.Match match) throws IOException {
         var name = match.name().isEmpty() ? original : match.name() + suffix(original);
         checkedName(name);
         return name;
     }
 
+    /**
+     * Resolves a destination file and rejects invalid or reserved archive names.
+     *
+     * @param root root directory or model that bounds this operation
+     * @param folder folder within the current archive or mailbox scope
+     * @param name name used to register, select or present the item
+     * @return resolved filesystem location
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     static Path file(Path root, Path folder, String name) throws IOException {
         checkedName(name);
         if (name.equalsIgnoreCase(FolderRules.FILE_NAME)
@@ -54,6 +89,12 @@ final class Placement {
         return folder.resolve(name);
     }
 
+    /**
+     * Rejects blank, reserved or otherwise invalid destination names.
+     *
+     * @param name name used to register, select or present the item
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     static void checkedName(String name) throws IOException {
         if (name.isBlank() || name.equals(".") || name.equals("..") || name.endsWith(".")
                 || !name.equals(name.strip()) || name.codePoints().anyMatch(c -> c < 32 || "/\\<>:\"|?*".indexOf(c) >= 0)
@@ -62,6 +103,13 @@ final class Placement {
         }
     }
 
+    /**
+     * Finds a collision-free filename while preserving the originally requested extension.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @param name name used to register, select or present the item
+     * @return name used to register, select or present the item
+     */
     static String availableName(Path folder, String name) {
         if (Files.notExists(folder.resolve(name), LinkOption.NOFOLLOW_LINKS)) {
             return name;
@@ -77,14 +125,27 @@ final class Placement {
         throw new IllegalStateException("Kein freier Dateiname gefunden.");
     }
 
+    /**
+     * Returns the filename without its final extension.
+     *
+     * @param name name used to register, select or present the item
+     * @return the filename without its final extension
+     */
     static String stem(String name) {
         return name.substring(0, name.length() - suffix(name).length());
     }
 
+    /**
+     * Returns the final extension including the dot, or an empty string.
+     *
+     * @param name name used to register, select or present the item
+     * @return the final extension including the dot, or an empty string
+     */
     private static String suffix(String name) {
         int dot = name.lastIndexOf('.');
         return dot > 0 ? name.substring(dot) : "";
     }
 
+    /** Restricts construction to the static operations on this type. */
     private Placement() {}
 }

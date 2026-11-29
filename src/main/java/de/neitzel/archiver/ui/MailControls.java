@@ -9,13 +9,18 @@ import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.ListView;
 
+/** Connects the mail-management controls to the active account model. */
 @Named
 @ViewModelClass(MailDialog.Controls.class)
 public final class MailControls implements HasViewModel {
+    /** FXML list view for accounts in the mail controls view. */
     @FXML private ListView<Account> accounts;
+    /** FXML button for configure in the mail controls view. */
     @FXML private Button configure;
+    /** FXML button for close in the mail controls view. */
     @FXML private Button close;
 
+    /** {@inheritDoc} */
     @Override
     public void setViewModel(ViewModel viewModel) {
         ((MailDialog.Controls) viewModel).installAccounts(accounts);

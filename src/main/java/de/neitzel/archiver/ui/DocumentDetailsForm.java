@@ -30,37 +30,65 @@ import javafx.scene.control.Button;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 
+/** Connects the document details fields and tag actions to their view model. */
 @Singleton
 @ViewModelClass(DocumentDetailsForm.State.class)
 public final class DocumentDetailsForm implements HasViewModel {
+    /** FXML button for add in the document details form view. */
     @FXML private Button add;
+    /** State captured for subsequent processing. */
     @Getter(lombok.AccessLevel.PACKAGE) private State state;
 
+    /** {@inheritDoc} */
     @Override
     public void setViewModel(ViewModel viewModel) {
         state = (State) viewModel;
         ArchiveIcons.ADD.install(add, "Tag hinzufügen");
     }
 
+    /** Executes the command to assign the entered label to the active document. */
     @FXML
     private void addTag() {
         state.getAddTag().execute();
     }
 
+    /**
+     * Selected archive entry, busy state and callback for applying tag changes.
+     *
+     * @param entry archive entry to inspect or modify
+     * @param busy observable flag blocking conflicting actions while work is running
+     * @param changeTag callback that adds or removes an assigned tag
+     */
     record Model(Entry entry, ObservableBooleanValue busy, BiConsumer<String, Boolean> changeTag) {}
 
+    /** View model exposing observable values and commands for document details form. */
     @Accessors(fluent = true)
     public static final class State extends ViewModel {
+        /** Observable entry bound by the document details form view. */
         @Getter private final ObjectProperty<Entry> entryProperty;
+        /** Observable tag bound by the document details form view. */
         @Getter private final StringProperty tagProperty = new SimpleStringProperty("");
+        /** Observable editable bound by the document details form view. */
         @Getter private final BooleanProperty editableProperty = new SimpleBooleanProperty();
+        /** Observable suggestions used by document details form. */
         private final ReadOnlyListWrapper<String> suggestions = new ReadOnlyListWrapper<>();
+        /** Observable known tags used by document details form. */
         private final ObjectProperty<List<String>> knownTags = new SimpleObjectProperty<>(List.of());
+        /** Observable edit blocked bound by the document details form view. */
         @Getter private final BooleanBinding editBlockedProperty;
+        /** Observable chips bound by the document details form view. */
         @Getter private final ListProperty<DocumentTag.Model> chipsProperty =
                 new SimpleListProperty<>(FXCollections.observableArrayList());
+        /** Command that assigns the entered label to the current document when editing is available. */
+        @Getter
+        @Accessors(fluent = false)
         private final Command addTag;
 
+        /**
+         * Initializes the state for document details form with the supplied model.
+         *
+         * @param model model presented by the current view
+         */
         State(Model model) {
             super(model);
             entryProperty = new SimpleObjectProperty<>(model.entry());
@@ -82,6 +110,12 @@ public final class DocumentDetailsForm implements HasViewModel {
                     () -> model.changeTag().accept(tagProperty.get().strip(), true));
         }
 
+        /**
+         * Rebuilds visible tag controls for the currently selected document.
+         *
+         * @param model model presented by the current view
+         * @param entry archive entry to inspect or modify
+         */
         private void refreshChips(Model model, Entry entry) {
             String documentId = entry.id();
             chipsProperty.setAll(entry.tags().stream().map(tag ->
@@ -93,22 +127,40 @@ public final class DocumentDetailsForm implements HasViewModel {
                     })).toList());
         }
 
+        /**
+         * Exposes observable suggestions for bindings in document details form.
+         *
+         * @return the observable suggestions used by the view
+         */
         public ReadOnlyListProperty<String> suggestionsProperty() { return suggestions.getReadOnlyProperty(); }
 
+        /**
+         * Refreshes the selected document, suggested labels and editing availability.
+         *
+         * @param current state or entry presently selected
+         * @param known values already registered in the catalog or model
+         * @param canEdit can edit
+         */
         void update(Entry current, Collection<String> known, boolean canEdit) {
             if (current != null) entryProperty.set(current);
             editableProperty.set(current != null && canEdit);
             knownTags.set(List.copyOf(known));
         }
 
-        public Command getAddTag() {
-            return addTag;
-        }
-
+        /**
+         * Exposes observable path for bindings in document details form.
+         *
+         * @return the observable path used by the view
+         */
         public ObservableValue<String> pathProperty() {
             return entryProperty.map(LocalArchive::originalPath);
         }
 
+        /**
+         * Exposes observable file state for bindings in document details form.
+         *
+         * @return the observable file state used by the view
+         */
         public ObservableValue<String> fileStateProperty() {
             return entryProperty.map(entry -> {
                 var format = entry.allowed() ? "Dateiformat im Ordner erlaubt" : LocalArchive.DISALLOWED_FORMAT;

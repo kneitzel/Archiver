@@ -11,16 +11,41 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/** Reads filename patterns and expands matched groups into suggested archive names and destinations. */
 final class NamingRules {
+    /** Identifier used to recognize naming rules data. */
     private static final String KEY = "namingRules";
+    /** Compiled pattern for matching group in naming rules. */
     private static final Pattern GROUP = Pattern.compile("\\$\\{([^{}]+)}");
+    /** JSON codec used for archive data. */
     private static final com.google.gson.Gson JSON = new GsonBuilder()
             .setStrictness(Strictness.STRICT).setPrettyPrinting().create();
 
+    /**
+     * Filename pattern with output templates for the name and destination.
+     *
+     * @param pattern pattern
+     * @param name name used to register, select or present the item
+     * @param folder folder within the current archive or mailbox scope
+     */
     record Rule(Pattern pattern, String name, String folder) {}
 
+    /**
+     * Suggested archive name and destination produced by a matching rule.
+     *
+     * @param name name used to register, select or present the item
+     * @param folder folder within the current archive or mailbox scope
+     */
     record Match(String name, String folder) {}
 
+    /**
+     * Loads the import naming rules from the archive.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @param inherited effective value inherited from the containing folder
+     * @return effective value inherited from the containing folder
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     static List<Rule> read(Path folder, List<Rule> inherited) throws IOException {
         var element = FolderRules.readJson(folder.resolve(FolderRules.FILE_NAME)).get(KEY);
         if (element == null) {
@@ -33,11 +58,25 @@ final class NamingRules {
         }
     }
 
+    /**
+     * Loads naming-rule definitions for presentation in the editor.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @return naming-rule definitions for presentation in the editor
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     static String readEditor(Path folder) throws IOException {
         var element = FolderRules.readJson(folder.resolve(FolderRules.FILE_NAME)).get(KEY);
         return element == null ? "" : JSON.toJson(element);
     }
 
+    /**
+     * Validates and writes the edited naming-rule definitions.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @param text text to parse, index or display
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     static void writeEditor(Path folder, String text) throws IOException {
         var data = FolderRules.readJson(folder.resolve(FolderRules.FILE_NAME));
         if (text.isBlank()) {
@@ -50,6 +89,13 @@ final class NamingRules {
         FolderRules.writeJson(folder, data);
     }
 
+    /**
+     * Selects the first naming rule whose pattern matches the supplied filename.
+     *
+     * @param rules configured placement or matching rules
+     * @param stem filename without its final suffix
+     * @return the first naming rule whose pattern matches the supplied filename
+     */
     static Match match(List<Rule> rules, String stem) {
         for (var rule : rules) {
             var match = rule.pattern().matcher(stem);
@@ -60,6 +106,12 @@ final class NamingRules {
         return new Match(stem, "");
     }
 
+    /**
+     * Parses naming patterns and validates the associated replacement templates.
+     *
+     * @param data serialized values or bytes to decode
+     * @return ordered results
+     */
     private static List<Rule> parse(JsonElement data) {
         if (data.isJsonNull()) {
             return List.of();
@@ -89,6 +141,12 @@ final class NamingRules {
         return List.copyOf(result);
     }
 
+    /**
+     * Checks capture-group references used by the naming template.
+     *
+     * @param rule folder or filename rule being evaluated
+     * @param template replacement text expanded using filename captures
+     */
     private static void validateGroups(Rule rule, String template) {
         var tokens = GROUP.matcher(template);
         while (tokens.find()) {
@@ -98,6 +156,13 @@ final class NamingRules {
         }
     }
 
+    /**
+     * Expands matched filename groups into the proposed destination text.
+     *
+     * @param template replacement text expanded using filename captures
+     * @param values values to compare, convert or persist
+     * @return the resulting text
+     */
     private static String expand(String template, Matcher values) {
         return GROUP.matcher(template).replaceAll(token -> {
             var value = values.group(token.group(1));
@@ -105,5 +170,6 @@ final class NamingRules {
         });
     }
 
+    /** Restricts construction to the static operations on this type. */
     private NamingRules() {}
 }

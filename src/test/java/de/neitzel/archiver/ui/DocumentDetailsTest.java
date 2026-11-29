@@ -20,9 +20,16 @@ import java.util.concurrent.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises document details behavior using isolated fixtures. */
 class DocumentDetailsTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path directory;
 
+    /**
+     * Starts the JavaFX test toolkit before exercising controls.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @BeforeAll static void toolkit() throws Exception {
         var started = new CountDownLatch(1);
         try { Platform.startup(started::countDown); }
@@ -31,12 +38,23 @@ class DocumentDetailsTest {
         fx(() -> Platform.setImplicitExit(false));
     }
 
+    /**
+     * Runs the fixture action on the JavaFX application thread.
+     *
+     * @param action operation to perform for the current selection
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void fx(Runnable action) throws Exception {
         var task = new FutureTask<Void>(action, null);
         Platform.runLater(task);
         task.get(10, TimeUnit.SECONDS);
     }
 
+    /**
+     * Verifies that adding first and further tags keeps input visible without reopening.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void addingFirstAndFurtherTagsKeepsInputVisibleWithoutReopening() throws Exception {
         Files.writeString(directory.resolve("document.txt"), "Text");
         try (var archive = new LocalArchive(directory, false)) {

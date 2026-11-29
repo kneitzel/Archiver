@@ -13,7 +13,9 @@ import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.web.WebView;
 
+/** Displays an EPUB chapter and tracks the reader position as the viewport changes. */
 final class EpubPane extends BorderPane {
+    /** Visible block used by EPUB pane. */
     private static final String VISIBLE_BLOCK = """
             (() => {
               const blocks = [...document.querySelectorAll('[data-archiver-paragraph]')];
@@ -22,17 +24,35 @@ final class EpubPane extends BorderPane {
             })()
             """;
 
+    /** Control used to display or edit view in EPUB pane. */
     private final WebView view = new WebView();
+    /** Opened EPUB package supplying chapter text and navigation. */
     private final EpubBook book;
+    /** Captures reader anchors as the visible position changes. */
     private final ReadingTracker tracker;
+    /** Bound reader navigation controls. */
     private final DocumentFxml toolbar;
+    /** Observable unit used by EPUB pane. */
     private final SimpleIntegerProperty unit = new SimpleIntegerProperty();
+    /** Observable closed used by EPUB pane. */
     private final SimpleBooleanProperty closed = new SimpleBooleanProperty();
+    /** Position within the indexed unit of the document. */
     private int block;
+    /** Current reader font size used to lay out chapter text. */
     private int fontSize = 18;
+    /** Whether user navigated applies to the current EPUB pane. */
     private boolean userNavigated;
+    /** Active load or subscription controlling the current view. */
     private boolean loading;
 
+    /**
+     * Initializes the EPUB pane with the supplied book.
+     *
+     * @param book book metadata or opened publication
+     * @param start initial offset or reader location
+     * @param tracker tracker
+     * @param status processing outcome shown to the caller or view
+     */
     EpubPane(EpubBook book, Anchor start, ReadingTracker tracker, Label status) {
         this.book = book;
         this.tracker = tracker;
@@ -63,6 +83,13 @@ final class EpubPane extends BorderPane {
         show(Math.clamp(start.unit(), 0, book.chapters().size() - 1), start.block(), false);
     }
 
+    /**
+     * Displays the selected chapter and updates the reader location.
+     *
+     * @param unit reader unit containing the saved location
+     * @param requestedBlock requested block
+     * @param deliberate whether the change was explicitly requested
+     */
     private void show(int unit, int requestedBlock, boolean deliberate) {
         if (closed.get()) return;
         this.unit.set(unit);
@@ -73,11 +100,17 @@ final class EpubPane extends BorderPane {
         view.getEngine().loadContent(DocumentViews.html(book.chapters().get(unit).html()));
     }
 
+    /**
+     * Changes font size within the supported range and reapplies chapter layout.
+     *
+     * @param delta change relative to the current value
+     */
     private void resize(int delta) {
         fontSize = Math.clamp(fontSize + delta, 10, 46);
         applyLayout();
     }
 
+    /** Updates reader sizing and scroll geometry after the layout changes. */
     private void applyLayout() {
         if (loading || closed.get()) {
             return;
@@ -92,6 +125,7 @@ final class EpubPane extends BorderPane {
                 """.formatted(fontSize, block));
     }
 
+    /** Observes viewport changes used for reading-position persistence. */
     private void observeScroll() {
         if (loading || closed.get()) {
             return;
@@ -103,12 +137,14 @@ final class EpubPane extends BorderPane {
         }
     }
 
+    /** Records the anchor corresponding to the current chapter viewport. */
     private void record() {
         var fragments = book.chapters().get(unit.get()).paragraphs();
         String fingerprint = block < 0 ? "" : fragments.get(block).anchor();
         tracker.moved(new Anchor(unit.get(), block, 0, 0, fingerprint));
     }
 
+    /** Releases the resources held by EPUB pane. */
     void close() {
         if (closed.get()) return;
         closed.set(true);

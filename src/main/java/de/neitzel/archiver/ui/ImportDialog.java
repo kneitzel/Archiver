@@ -23,18 +23,43 @@ import javafx.stage.Window;
 import javafx.stage.WindowEvent;
 import javafx.util.StringConverter;
 
+/** Creates and displays an import draft and executes accepted file placement in the background. */
 final class ImportDialog extends Dialog<Boolean> {
+    /** Controllers used by import dialog. */
     private static final ApplicationContext CONTROLLERS = controllers();
 
+    /** Editable parameters awaiting validation or acceptance. */
     private final ImportForm.DraftViewModel draft;
+    /** Current work or input awaiting completion. */
     private ImportForm.PendingImport pending;
 
+    /**
+     * Initializes the import dialog with the supplied owner.
+     *
+     * @param owner owner of the operation or view
+     * @param archive archive session or root being accessed
+     * @param source input location, object or synchronization source
+     * @param singleFile source exported by SingleFile
+     * @param availableFolders available folders
+     * @param initial initial value used to populate the view
+     */
     ImportDialog(Window owner, LocalArchive archive, Path source, boolean singleFile,
                  List<Folder> availableFolders, Folder initial) {
         this(owner, archive, source, singleFile, availableFolders, initial,
                 job -> Thread.ofVirtual().name("archiver-import").start(job));
     }
 
+    /**
+     * Initializes the import dialog with the supplied owner.
+     *
+     * @param owner owner of the operation or view
+     * @param archive archive session or root being accessed
+     * @param source input location, object or synchronization source
+     * @param singleFile source exported by SingleFile
+     * @param availableFolders available folders
+     * @param initial initial value used to populate the view
+     * @param worker executor running the background task
+     */
     ImportDialog(Window owner, LocalArchive archive, Path source, boolean singleFile,
                  List<Folder> availableFolders, Folder initial, Executor worker) {
         initOwner(owner);
@@ -107,12 +132,24 @@ final class ImportDialog extends Dialog<Boolean> {
         }
     }
 
+    /**
+     * Registers the controllers needed to construct the FXML view.
+     *
+     * @return application context used to resolve the view and its dependencies
+     */
     private static ApplicationContext controllers() {
         var context = new ApplicationContext(ImportForm.class);
         context.addSingleton(Localizer.class, MailLanguage.LANGUAGES);
         return context;
     }
 
+    /**
+     * Builds the background task that publishes the accepted import draft.
+     *
+     * @param archive archive session or root being accessed
+     * @param source input location, object or synchronization source
+     * @return the background task that publishes the accepted import draft
+     */
     private Task<Void> createImportTask(LocalArchive archive, Path source) {
         var request = draft.beginImport();
         if (request == null) {
@@ -127,6 +164,13 @@ final class ImportDialog extends Dialog<Boolean> {
         };
     }
 
+    /**
+     * Creates the destination chooser for archive folders.
+     *
+     * @param values values to compare, convert or persist
+     * @param selected value or rows currently selected
+     * @return values available for selection in the form
+     */
     static ComboBox<Folder> folderPicker(List<Folder> values, Folder selected) {
         var choices = new ComboBox<Folder>();
         configureFolderPicker(choices, values);
@@ -134,6 +178,12 @@ final class ImportDialog extends Dialog<Boolean> {
         return choices;
     }
 
+    /**
+     * Connects destination choices to the import form.
+     *
+     * @param choices values available for selection in the form
+     * @param values values to compare, convert or persist
+     */
     static void configureFolderPicker(ComboBox<Folder> choices, List<Folder> values) {
         choices.getItems().setAll(values);
         choices.setConverter(new StringConverter<>() {
@@ -147,10 +197,22 @@ final class ImportDialog extends Dialog<Boolean> {
         choices.setMaxWidth(Double.MAX_VALUE);
     }
 
+    /**
+     * Splits the entered labels into tag values for import.
+     *
+     * @param text text to parse, index or display
+     * @return ordered results
+     */
     static List<String> splitTags(String text) {
         return java.util.Arrays.stream(text.split(",")).map(String::strip).filter(tag -> !tag.isEmpty()).toList();
     }
 
+    /**
+     * Formats an archive-relative directory for the destination chooser.
+     *
+     * @param path location of the file or archive entry
+     * @return an archive-relative directory for the destination chooser
+     */
     static String display(String path) {
         return path.isEmpty() ? "Archivwurzel" : path;
     }

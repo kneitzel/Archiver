@@ -18,16 +18,44 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 
+/**
+ * Loads folder-local policy and resolves effective allowed file types, mail placement and visibility rules.
+ *
+ * @param mail mail account, message or metadata involved in the operation
+ * @param description human-readable folder or entry description
+ * @param base inherited starting policy
+ * @param add whether to add the tag instead of removing it
+ * @param remove callback or selection for removing the item
+ * @param hiddenFiles visibility expression for folder entries
+ */
 public record FolderRules(boolean mail, String description, Base base, Set<String> add,
                           Set<String> remove, String hiddenFiles) {
+    /** Reserved filename used by folder rules in the archive. */
     static final String FILE_NAME = ".config";
+    /** JSON codec used for the persisted or exchanged archive data. */
     private static final Gson JSON = new GsonBuilder().setStrictness(Strictness.STRICT)
             .setPrettyPrinting().serializeNulls().create();
 
+    /** Selection of inherited, unrestricted or explicit folder file-type policy. */
     public enum Base {
-        INHERIT, ALL, NONE
+        /** Inherit option in the base selection. */
+        INHERIT,
+        /** All option in the base selection. */
+        ALL,
+        /** None option in the base selection. */
+        NONE
     }
 
+    /**
+     * Initializes the folder rules with the supplied mail.
+     *
+     * @param mail mail account, message or metadata involved in the operation
+     * @param description human-readable folder or entry description
+     * @param base inherited starting policy
+     * @param add whether to add the tag instead of removing it
+     * @param remove callback or selection for removing the item
+     * @param hiddenFiles visibility expression for folder entries
+     */
     public FolderRules {
         Objects.requireNonNull(description);
         Objects.requireNonNull(base);
@@ -37,10 +65,26 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
         java.util.regex.Pattern.compile(hiddenFiles);
     }
 
+    /**
+     * Initializes the folder rules with the supplied mail.
+     *
+     * @param mail mail account, message or metadata involved in the operation
+     * @param description human-readable folder or entry description
+     * @param base inherited starting policy
+     * @param add whether to add the tag instead of removing it
+     * @param remove callback or selection for removing the item
+     */
     public FolderRules(boolean mail, String description, Base base, Set<String> add, Set<String> remove) {
         this(mail, description, base, add, remove, "");
     }
 
+    /**
+     * Reads this folder's local policy from its metadata file.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @return this folder's local policy from its metadata file
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     static FolderRules read(Path folder) throws IOException {
         var file = folder.resolve(FILE_NAME);
         try {
@@ -57,6 +101,12 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
         }
     }
 
+    /**
+     * Updates the managed rule properties while retaining unrelated folder metadata.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     void write(Path folder) throws IOException {
         var file = folder.resolve(FILE_NAME);
         var data = readJson(file);
@@ -70,6 +120,13 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
         writeJson(folder, data);
     }
 
+    /**
+     * Serializes folder-local rules to the archive configuration.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @param data serialized values or bytes to decode
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     static void writeJson(Path folder, JsonObject data) throws IOException {
         var file = folder.resolve(FILE_NAME);
         var temporary = Files.createTempFile(folder, ".archiver-rules-", ".tmp");
@@ -82,6 +139,12 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
         }
     }
 
+    /**
+     * Computes the effective rules after applying this folder's local overrides.
+     *
+     * @param parent containing folder or owning view
+     * @return file-type and mail rules after applying this folder's overrides
+     */
     Effective applyTo(Effective parent) {
         boolean all = switch (base) {
             case INHERIT -> parent.all();
@@ -106,19 +169,46 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
         return result;
     }
 
+    /**
+     * Extracts the lowercase extension from the last filename suffix.
+     *
+     * @param filename name used for storage or export
+     * @return the lowercase extension from the last filename suffix
+     */
     static String extension(String filename) {
         int dot = filename.lastIndexOf('.');
         return dot > 0 ? filename.substring(dot + 1).toLowerCase(Locale.ROOT) : "";
     }
 
+    /**
+     * Resolved file-type policy and mail flag after combining inherited and local rules.
+     *
+     * @param all whether all entries in the scope participate
+     * @param exceptions file extensions that override the default policy
+     * @param mail mail account, message or metadata involved in the operation
+     */
     record Effective(boolean all, Set<String> exceptions, boolean mail) {
+        /** Root option in the effective selection. */
         static final Effective ROOT = new Effective(true, Set.of(), false);
 
+        /**
+         * Checks whether the effective policy admits the given extension.
+         *
+         * @param extension filename extension used for format and policy checks
+         * @return true when the extension is permitted
+         */
         boolean allows(String extension) {
             return all != exceptions.contains(extension);
         }
     }
 
+    /**
+     * Parses the JSON representation of the folder policy.
+     *
+     * @param file file accessed by the operation
+     * @return serialized values or bytes to decode
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     static JsonObject readJson(Path file) throws IOException {
         if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) {
             return new JsonObject();
@@ -136,6 +226,14 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
         }
     }
 
+    /**
+     * Reads a string policy value or uses its fallback when the key is absent.
+     *
+     * @param data serialized values or bytes to decode
+     * @param key lookup key within the current collection or archive
+     * @param fallback value used when the requested setting is absent
+     * @return value used when the requested setting is absent
+     */
     static String string(JsonObject data, String key, String fallback) {
         if (!data.has(key)) {
             return fallback;
@@ -146,6 +244,13 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
         throw new IllegalArgumentException(key + " muss eine Zeichenkette sein.");
     }
 
+    /**
+     * Reads the permitted or excluded extension set from a JSON array.
+     *
+     * @param data serialized values or bytes to decode
+     * @param key lookup key within the current collection or archive
+     * @return the permitted or excluded extension set from a JSON array
+     */
     private static Set<String> formats(JsonObject data, String key) {
         if (!data.has(key)) {
             return Set.of();
@@ -163,6 +268,12 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
         return result;
     }
 
+    /**
+     * Canonicalizes the supplied extensions for case-insensitive policy checks.
+     *
+     * @param formats permitted document extensions at the destination
+     * @return distinct matching values
+     */
     private static Set<String> normalize(Set<String> formats) {
         var result = new HashSet<String>();
         for (var value : formats) {

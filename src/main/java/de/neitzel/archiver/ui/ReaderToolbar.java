@@ -25,26 +25,67 @@ import javafx.scene.input.KeyEvent;
 import javafx.util.StringConverter;
 import javafx.util.Subscription;
 
+/** Creates navigation and playback controls shared by the document readers. */
 @Singleton
 @ViewModelClass(ReaderToolbar.State.class)
 public final class ReaderToolbar implements HasViewModel, AutoCloseable {
 
+    /** FXML button for previous in the reader toolbar view. */
     @FXML Button previous;
+    /** FXML text field for page number in the reader toolbar view. */
     @FXML private TextField pageNumber;
+    /** FXML label for page count in the reader toolbar view. */
     @FXML private Label pageCount;
+    /** Scale factor used to render the current PDF page. */
     @FXML private ChoiceBox<String> zoom;
+    /** FXML choice box for chapters in the reader toolbar view. */
     @FXML private ChoiceBox<Integer> chapters;
-    @FXML private Button smaller, larger, playback;
+    /** FXML button for smaller in the reader toolbar view. */
+    @FXML private Button smaller;
+    /** FXML button for larger in the reader toolbar view. */
+    @FXML private Button larger;
+    /** FXML button for playback in the reader toolbar view. */
+    @FXML private Button playback;
+    /** Callback or permission needed to release the operation. */
     private Subscription release = Subscription.EMPTY;
 
+    /**
+     * Reader navigation commands with position display and toolbar configuration callback.
+     *
+     * @param previous previously recorded state or navigation action
+     * @param next next value or navigation action
+     * @param position reader location or index within the current sequence
+     * @param configure callback or setting controlling configuration
+     */
     record Navigation(Command previous, Command next, ObservableStringValue position,
                       Consumer<ReaderToolbar> configure) {}
 
+    /**
+     * Creates bounded previous and next commands for a picture gallery.
+     *
+     * @param index search index or position used by this operation
+     * @param count number of matching entries
+     * @param available observable condition enabling the action
+     * @param go callback for navigating to the requested position
+     * @param position reader location or index within the current sequence
+     * @return the navigation produced by this operation
+     */
     static Navigation pictures(ReadOnlyIntegerProperty index, int count, BooleanExpression available,
                                IntConsumer go, ObservableStringValue position) {
         return navigation(index, count, available, go, position, bar -> {});
     }
 
+    /**
+     * Creates navigation commands and the observable position label for the reader.
+     *
+     * @param index search index or position used by this operation
+     * @param count number of matching entries
+     * @param available observable condition enabling the action
+     * @param go callback for navigating to the requested position
+     * @param position reader location or index within the current sequence
+     * @param configure callback or setting controlling configuration
+     * @return the navigation produced by this operation
+     */
     private static Navigation navigation(ReadOnlyIntegerProperty index, int count, BooleanExpression available,
                                  IntConsumer go, ObservableStringValue position, Consumer<ReaderToolbar> configure) {
         var previous = new Command(available.and(index.greaterThan(0)), () -> go.accept(index.get() - 1));
@@ -52,6 +93,16 @@ public final class ReaderToolbar implements HasViewModel, AutoCloseable {
         return new Navigation(previous, next, position, configure);
     }
 
+    /**
+     * Creates page-navigation commands for the PDF reader.
+     *
+     * @param page page being requested or displayed
+     * @param pages available page count or page records
+     * @param available observable condition enabling the action
+     * @param go callback for navigating to the requested position
+     * @param zoomChanged zoom changed
+     * @return page-navigation commands for the PDF reader
+     */
     static Navigation pdf(ReadOnlyIntegerProperty page, int pages, BooleanExpression available,
                           IntConsumer go, DoubleConsumer zoomChanged) {
         return navigation(page, pages, available, go, null, bar -> {
@@ -79,6 +130,16 @@ public final class ReaderToolbar implements HasViewModel, AutoCloseable {
         });
     }
 
+    /**
+     * Creates chapter-navigation commands for the EPUB reader.
+     *
+     * @param unit reader unit containing the saved location
+     * @param labels ordered labels presented for navigation
+     * @param available observable condition enabling the action
+     * @param go callback for navigating to the requested position
+     * @param resize resize
+     * @return chapter-navigation commands for the EPUB reader
+     */
     static Navigation epub(ReadOnlyIntegerProperty unit, List<String> labels, BooleanExpression available,
                            IntConsumer go, IntConsumer resize) {
         return navigation(unit, labels.size(), available, go, null, bar -> {
@@ -100,6 +161,16 @@ public final class ReaderToolbar implements HasViewModel, AutoCloseable {
         });
     }
 
+    /**
+     * Creates navigation and playback commands for the gallery slideshow.
+     *
+     * @param index search index or position used by this operation
+     * @param count number of matching entries
+     * @param available observable condition enabling the action
+     * @param go callback for navigating to the requested position
+     * @param playing observable slideshow playback state
+     * @return the navigation produced by this operation
+     */
     static Navigation slideshow(ReadOnlyIntegerProperty index, int count, BooleanExpression available,
                                 IntConsumer go, BooleanProperty playing) {
         return navigation(index, count, available, go, null, bar -> {
@@ -114,14 +185,23 @@ public final class ReaderToolbar implements HasViewModel, AutoCloseable {
         });
     }
 
+    /** {@inheritDoc} */
     @Override public void setViewModel(ViewModel viewModel) {
         ((State) viewModel).navigation.configure().accept(this);
     }
 
+    /** {@inheritDoc} */
     @Override public void close() {
         release.unsubscribe();
     }
 
+    /**
+     * Registers navigation keystrokes for the active reader.
+     *
+     * @param view JavaFX content being installed or managed
+     * @param previous previously recorded state or navigation action
+     * @param next next value or navigation action
+     */
     static void installReaderShortcuts(Node view, Command previous, Command next) {
         view.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
             if (!event.isShortcutDown() || event.isShiftDown() || event.isAltDown()
@@ -133,22 +213,44 @@ public final class ReaderToolbar implements HasViewModel, AutoCloseable {
         });
     }
 
+    /** View model exposing observable values and commands for reader toolbar. */
     public static final class State extends ViewModel {
+        /** Reader navigation model bound to the toolbar. */
         private final Navigation navigation;
 
+        /**
+         * Initializes the state for reader toolbar with the supplied navigation.
+         *
+         * @param navigation reader navigation model bound to the toolbar
+         */
         State(Navigation navigation) {
             super(navigation);
             this.navigation = navigation;
         }
 
+        /**
+         * Exposes previous to the reader toolbar caller.
+         *
+         * @return the command bound to this action
+         */
         public Command getPrevious() {
             return navigation.previous();
         }
 
+        /**
+         * Exposes next to the reader toolbar caller.
+         *
+         * @return the command bound to this action
+         */
         public Command getNext() {
             return navigation.next();
         }
 
+        /**
+         * Exposes observable position for bindings in reader toolbar.
+         *
+         * @return the observable position used by the view
+         */
         public ObservableStringValue positionProperty() {
             return navigation.position();
         }

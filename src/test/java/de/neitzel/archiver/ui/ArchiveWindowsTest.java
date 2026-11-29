@@ -23,15 +23,27 @@ import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises archive windows behavior using isolated fixtures. */
 class ArchiveWindowsTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path directory;
 
+    /**
+     * Starts the JavaFX test toolkit before exercising controls.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @BeforeAll
     static void toolkit() throws Exception {
         FolderContentsSelectionTest.toolkit();
         fx(() -> Platform.setImplicitExit(false));
     }
 
+    /**
+     * Verifies that the archive windows opens from history in the empty window then uses another window until the last archive closes.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void opensFromHistoryInTheEmptyWindowThenUsesAnotherWindowUntilTheLastArchiveCloses() throws Exception {
         var first = Files.createDirectory(directory.resolve("Erstes Archiv")).toRealPath();
@@ -101,6 +113,12 @@ class ArchiveWindowsTest {
         }
     }
 
+    /**
+     * Invokes the requested recent-archive menu item in the test window.
+     *
+     * @param stage JavaFX window containing the controls
+     * @param path location of the file or archive entry
+     */
     private static void openRecent(Stage stage, Path path) {
         var archive = ((MenuBar) stage.getScene().lookup(".menu-bar")).getMenus().getFirst();
         archive.getOnShowing().handle(new javafx.event.Event(Menu.ON_SHOWING));
@@ -109,16 +127,36 @@ class ArchiveWindowsTest {
                 .findFirst().orElseThrow().fire();
     }
 
+    /**
+     * Checks that the expected archive is displayed in the open stage.
+     *
+     * @param stage JavaFX window containing the controls
+     * @param name name used to register, select or present the item
+     * @return whether the operation applies in the current state
+     */
     private static boolean isReady(Stage stage, String name) {
         return stage.isShowing() && stage.getTitle().startsWith("Archiver – " + name)
                 && stage.getScene().lookup(".menu-bar") != null && !item(stage, "Archiv schließen").isDisable();
     }
 
+    /**
+     * Resolves the specified menu item in the test window.
+     *
+     * @param stage JavaFX window containing the controls
+     * @param name name used to register, select or present the item
+     * @return the specified menu item in the test window
+     */
     private static MenuItem item(Stage stage, String name) {
         return ((MenuBar) stage.getScene().lookup(".menu-bar")).getMenus().getFirst().getItems().stream()
                 .filter(item -> item.getText().equals(name)).findFirst().orElseThrow();
     }
 
+    /**
+     * Waits for the observed fixture condition within the test timeout.
+     *
+     * @param condition predicate that must hold for the operation
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void await(BooleanSupplier condition) throws Exception {
         var matched = new AtomicBoolean();
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
@@ -130,6 +168,12 @@ class ArchiveWindowsTest {
         fail("Archivfenster hat den erwarteten Zustand nicht erreicht.");
     }
 
+    /**
+     * Runs the fixture action on the JavaFX application thread.
+     *
+     * @param action operation to perform for the current selection
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void fx(Runnable action) throws Exception {
         var task = new FutureTask<Void>(action, null);
         Platform.runLater(task);

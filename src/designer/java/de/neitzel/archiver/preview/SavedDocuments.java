@@ -10,8 +10,19 @@ import javafx.collections.FXCollections;
 
 /** Two local saved documents and their tag catalogues, owned by one designer session. */
 public final class SavedDocuments implements PreviewProvider<SavedDocuments.Model, ApplicationContext> {
+    /**
+     * Identifies the model type supplied to the designer for this example.
+     *
+     * @return model class supported by this example provider
+     */
     public Class<Model> modelType() { return Model.class; }
 
+    /**
+     * Creates the disposable session for the requested designer example.
+     *
+     * @param id identifier of the requested designer example
+     * @return the disposable session for the requested designer example
+     */
     public PreviewSession<Model, ApplicationContext> open(String id) {
         var model = new Model();
         model.show(switch (id) {
@@ -22,18 +33,41 @@ public final class SavedDocuments implements PreviewProvider<SavedDocuments.Mode
         return new Session(model, new ApplicationContext(SavedDocumentForm.class));
     }
 
+    /**
+     * Owns the model and lifecycle of one saved documents session.
+     *
+     * @param model model presented by the current view
+     * @param context application context used to resolve the view and its dependencies
+     */
     private record Session(Model model, ApplicationContext context) implements PreviewSession<Model, ApplicationContext> {
+        /**
+         * Signals that the example view can be inspected by the designer.
+         *
+         * @return completion signal for the requested view lifecycle transition
+         */
         public CompletionStage<Void> ready() { return model.firstLoad; }
+        /** Ends the example session and releases its owned resources. */
         public void close() { model.firstLoad.cancel(false); }
     }
 
+    /** Holds the observable example state shown in the saved documents. */
     public static final class Model {
+        /** Observable HTML used by saved documents. */
         final StringProperty html = new SimpleStringProperty();
+        /** Observable tags used by saved documents. */
         final ListProperty<String> tags = new SimpleListProperty<>();
+        /** Completion signal for first load in saved documents. */
         final CompletableFuture<Void> firstLoad = new CompletableFuture<>();
+        /** Loopback server supplying the sample delivery-note image. */
         private boolean delivery;
 
+        /** Switches between the invoice and delivery-note samples. */
         void next() { show(!delivery); }
+        /**
+         * Displays the selected sample together with its current tags.
+         *
+         * @param delivery whether to display the delivery-note sample
+         */
         private void show(boolean delivery) {
             this.delivery = delivery;
             tags.set(delivery ? FXCollections.observableArrayList("Lieferung", "Lieferschein")

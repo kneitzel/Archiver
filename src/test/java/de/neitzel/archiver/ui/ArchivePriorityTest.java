@@ -25,14 +25,26 @@ import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises archive priority behavior using isolated fixtures. */
 class ArchivePriorityTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path temporary;
 
+    /**
+     * Starts the JavaFX test toolkit before exercising controls.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @BeforeAll static void toolkit() throws Exception {
         FolderContentsSelectionTest.toolkit();
         fx(() -> Platform.setImplicitExit(false));
     }
 
+    /**
+     * Verifies that root folder and requested children can open documents before the scan continues.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void rootFolderAndRequestedChildrenCanOpenDocumentsBeforeTheScanContinues() throws Exception {
         var root = Files.createDirectory(temporary.resolve("Archiv"));
@@ -96,6 +108,11 @@ class ArchivePriorityTest {
         }
     }
 
+    /**
+     * Verifies that move menu reacts to snapshot and search uses the window context.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void moveMenuReactsToSnapshotAndSearchUsesTheWindowContext() throws Exception {
         var root = Files.createDirectory(temporary.resolve("Zustand"));
@@ -143,6 +160,12 @@ class ArchivePriorityTest {
         }
     }
 
+    /**
+     * Retrieves the catalog owned by the archive window under test.
+     *
+     * @param browser archive window driving the interaction
+     * @return the catalog owned by the archive window under test
+     */
     @SuppressWarnings("unchecked")
     private static javafx.beans.property.ObjectProperty<LocalArchive.Snapshot> catalogOf(ArchiveBrowser browser) {
         try {
@@ -154,18 +177,38 @@ class ArchivePriorityTest {
         }
     }
 
+    /**
+     * Finds the requested archive menu item in the test window.
+     *
+     * @param stage JavaFX window containing the controls
+     * @param label human-readable label presented in the interface
+     * @return the requested archive menu item in the test window
+     */
     private static javafx.scene.control.MenuItem menuItem(Stage stage, String label) {
         return ((MenuBar) stage.getScene().lookup(".menu-bar")).getMenus().stream()
                 .flatMap(menu -> menu.getItems().stream()).filter(item -> label.equals(item.getText()))
                 .findFirst().orElseThrow();
     }
 
+    /**
+     * Checks whether the requested result is visible on the active grid page.
+     *
+     * @param stage JavaFX window containing the controls
+     * @param path location of the file or archive entry
+     * @return true when the requested result is visible on the active grid page
+     */
     private static boolean visible(Stage stage, String path) {
         var state = grid(stage).stateProperty().get();
         return state != null && state.result() != null
                 && state.result().rows().stream().anyMatch(row -> row.model().path().equals(path));
     }
 
+    /**
+     * Invokes the row-opening action for the matching grid entry.
+     *
+     * @param stage JavaFX window containing the controls
+     * @param path location of the file or archive entry
+     */
     private static void openRow(Stage stage, String path) {
         var grid = grid(stage);
         var row = grid.stateProperty().get().result().rows().stream().map(item -> item.model())
@@ -173,21 +216,47 @@ class ArchivePriorityTest {
         FolderContentsSelectionTest.ownerOf(grid).contextMenu(row).getItems().getFirst().fire();
     }
 
+    /**
+     * Locates the live folder grid inside the archive window.
+     *
+     * @param stage JavaFX window containing the controls
+     * @return the live folder grid inside the archive window
+     */
     @SuppressWarnings("unchecked")
     private static DataGrid<String, FolderContents.Row> grid(Stage stage) {
         return (DataGrid<String, FolderContents.Row>) stage.getScene().lookup(".data-grid");
     }
 
+    /**
+     * Locates the folder tree inside the archive window.
+     *
+     * @param stage JavaFX window containing the controls
+     * @return the folder tree inside the archive window
+     */
     @SuppressWarnings("unchecked")
     private static TreeView<LocalArchive.Folder> tree(Stage stage) {
         return (TreeView<LocalArchive.Folder>) stage.getScene().lookup(".tree-view");
     }
 
+    /**
+     * Resolves the named child of the fixture tree item.
+     *
+     * @param parent containing folder or owning view
+     * @param name name used to register, select or present the item
+     * @return the named child of the fixture tree item
+     */
     private static TreeItem<LocalArchive.Folder> child(TreeItem<LocalArchive.Folder> parent, String name) {
         return parent.getChildren().stream().filter(item -> item.getValue() != null && item.getValue().name().equals(name))
                 .findFirst().orElseThrow();
     }
 
+    /**
+     * Installs a controlled dependency in the archive window fixture.
+     *
+     * @param browser archive window driving the interaction
+     * @param name name used to register, select or present the item
+     * @param value value to apply or decode
+     */
     private static void set(ArchiveBrowser browser, String name, Object value) {
         try {
             var field = ArchiveBrowser.class.getDeclaredField(name);
@@ -198,6 +267,12 @@ class ArchivePriorityTest {
         }
     }
 
+    /**
+     * Waits for the observed fixture condition within the test timeout.
+     *
+     * @param condition predicate that must hold for the operation
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void await(BooleanSupplier condition) throws Exception {
         var matched = new AtomicBoolean();
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
@@ -209,6 +284,12 @@ class ArchivePriorityTest {
         fail("Die Archivansicht hat den erwarteten Zustand nicht erreicht.");
     }
 
+    /**
+     * Runs the fixture action on the JavaFX application thread.
+     *
+     * @param action operation to perform for the current selection
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void fx(Runnable action) throws Exception {
         var task = new FutureTask<Void>(action, null);
         Platform.runLater(task);

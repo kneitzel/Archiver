@@ -20,14 +20,34 @@ import java.util.concurrent.atomic.*;
 import java.util.function.BooleanSupplier;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises document opening behavior using isolated fixtures. */
 class DocumentOpeningTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path temporary;
+    /**
+     * Starts the JavaFX test toolkit before exercising controls.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @BeforeAll static void toolkit() throws Exception {
         FolderContentsSelectionTest.toolkit(); fx(() -> Platform.setImplicitExit(false));
     }
+    /**
+     * Runs the fixture action on the JavaFX application thread.
+     *
+     * @param action operation to perform for the current selection
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void fx(Runnable action) throws Exception {
         var task = new FutureTask<Void>(action, null); Platform.runLater(task); task.get(10, TimeUnit.SECONDS);
     }
+    /**
+     * Waits for the observed fixture condition within the test timeout.
+     *
+     * @param condition predicate that must hold for the operation
+     * @param description human-readable folder or entry description
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void await(BooleanSupplier condition, String description) throws Exception {
         var matched = new AtomicBoolean();
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
@@ -39,6 +59,13 @@ class DocumentOpeningTest {
         fail("Timed out waiting for " + description);
     }
 
+    /**
+     * Verifies that opening from folder or trash uses tabs and reuses them without opening another window.
+     *
+     * @param extension filename extension used for format and policy checks
+     * @param trash trash inventory or control used by the view
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @ParameterizedTest @CsvSource({"pdf,false", "html,false", "pdf,true", "html,true", "JPG,false"})
     void openingFromFolderOrTrashUsesTabsAndReusesThemWithoutOpeningAnotherWindow(String extension, boolean trash) throws Exception {
         var root = Files.createDirectory(temporary.resolve("Archiv"));
@@ -178,12 +205,27 @@ class DocumentOpeningTest {
         }
     }
 
+    /**
+     * Checks the displayed picture caption against the expected result.
+     *
+     * @param stage JavaFX window containing the controls
+     * @param details view presenting document metadata and tags
+     * @param caption text describing the currently displayed item
+     * @return whether the operation applies in the current state
+     */
     private static boolean pictureShows(Stage stage, DocumentDetails details, String caption) {
         var label = (Label) details.getParent().lookup("#image-position");
         return stage.getScene().lookup("#document-details") == details && label != null
                 && caption.equals(label.getText()) && caption.endsWith(details.entry().name());
     }
 
+    /**
+     * Checks whether the requested slide finished loading into the stage.
+     *
+     * @param stage JavaFX window containing the controls
+     * @param caption text describing the currently displayed item
+     * @return true when the requested slide finished loading into the stage
+     */
     private static boolean slideLoaded(Stage stage, String caption) {
         var pane = stage.getScene().lookup("#archive-slideshow");
         if (pane == null) return false;
@@ -192,6 +234,13 @@ class DocumentOpeningTest {
                 .filter(Label.class::isInstance).map(Label.class::cast).anyMatch(label -> caption.equals(label.getText()));
     }
 
+    /**
+     * Locates a slideshow control inside the live stage.
+     *
+     * @param stage JavaFX window containing the controls
+     * @param label human-readable label presented in the interface
+     * @return a slideshow control inside the live stage
+     */
     private static Button slideshowButton(Stage stage, String label) {
         return stage.getScene().lookup("#archive-slideshow").lookupAll(".button").stream()
                 .filter(Button.class::isInstance).map(Button.class::cast)

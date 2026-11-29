@@ -25,14 +25,22 @@ import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises folder view controls behavior using isolated fixtures. */
 class FolderViewControlsTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path home;
 
+    /**
+     * Starts the JavaFX test toolkit before exercising controls.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @BeforeAll static void toolkit() throws Exception {
         FolderContentsSelectionTest.toolkit();
         fx(() -> { Platform.setImplicitExit(false); return null; });
     }
 
+    /** Verifies that profile rename preserves sort and grouping and requires an unambiguous destination. */
     @Test void profileRenamePreservesSortAndGroupingAndRequiresAnUnambiguousDestination() {
         var original = new FolderLayout.Column("mailSent", "timestamp", 168.0, true, null);
         var neighbour = new FolderLayout.Column("mailCc", "text", 182.0, false, null);
@@ -54,6 +62,11 @@ class FolderViewControlsTest {
         assertEquals(List.of(original.forDefinition(second), neighbour), resolved.withMissingColumns(next).columns());
     }
 
+    /**
+     * Verifies that profiles and overrides survive navigation and reopening.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void profilesAndOverridesSurviveNavigationAndReopening() throws Exception {
         Path root = Files.createDirectory(home.resolve("archive"));
         Files.createDirectories(root.resolve("inherited/leaf"));
@@ -171,6 +184,11 @@ class FolderViewControlsTest {
         }
     }
 
+    /**
+     * Verifies that named profiles follow only their archive and migrate assigned layouts.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void namedProfilesFollowOnlyTheirArchiveAndMigrateAssignedLayouts() throws Exception {
         var firstRoot = Files.createDirectories(home.resolve("first/folder")).getParent();
         var secondRoot = Files.createDirectories(home.resolve("second/folder")).getParent();
@@ -211,6 +229,11 @@ class FolderViewControlsTest {
         }
     }
 
+    /**
+     * Verifies that mail defaults follow account boundaries and sent can be selected and reset.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test void mailDefaultsFollowAccountBoundariesAndSentCanBeSelectedAndReset() throws Exception {
         var root = Files.createDirectory(home.resolve("mail-archive"));
         var settings = new FolderViewSettings(new UserSettings(home.resolve("config.json")));
@@ -303,6 +326,12 @@ class FolderViewControlsTest {
         }
     }
 
+    /**
+     * Resets the selected folder profile through its management dialog.
+     *
+     * @param manage callback for opening management controls
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void resetSelectedProfile(Button manage) throws Exception {
         var interact = new FutureTask<Void>(() -> {
             var pane = openDialog("Anzeigeprofile verwalten");
@@ -333,6 +362,12 @@ class FolderViewControlsTest {
         interact.get(2, TimeUnit.SECONDS);
     }
 
+    /**
+     * Locates the currently displayed profile-management dialog.
+     *
+     * @param title title displayed for the document or view
+     * @return the currently displayed profile-management dialog
+     */
     private static javafx.scene.control.DialogPane openDialog(String title) {
         return javafx.stage.Window.getWindows().stream().filter(javafx.stage.Stage.class::isInstance)
                 .map(javafx.stage.Stage.class::cast).filter(stage -> stage.isShowing() && title.equals(stage.getTitle()))
@@ -340,9 +375,27 @@ class FolderViewControlsTest {
                 .findFirst().orElseThrow();
     }
 
+    /**
+     * Live grid, profile selection and editing controls used by the test.
+     *
+     * @param contents entries or view associated with the current folder
+     * @param grid DataGrid whose presentation or selection is accessed
+     * @param profiles profiles
+     * @param save callback to persist the accepted change
+     * @param clear command that resets the current selection or layout
+     */
     private record Controls(FolderContents contents, DataGrid<?, ?> grid, ComboBox<String> profiles,
                             Button save, Button clear) {}
 
+    /**
+     * Constructs a live folder view and binds its test controls.
+     *
+     * @param settings configuration values used for the operation
+     * @param archive archive session or root being accessed
+     * @param snapshot current catalog and folder observations
+     * @param failure error to report or callback receiving a failure
+     * @return the controls produced by this operation
+     */
     @SuppressWarnings("unchecked")
     private static Controls open(FolderViewSettings settings, LocalArchive archive, LocalArchive.Snapshot snapshot,
                                  AtomicReference<Throwable> failure) {
@@ -358,17 +411,37 @@ class FolderViewControlsTest {
                 (Button) contents.lookup("#clear-folder-view-layout"));
     }
 
+    /**
+     * Checks whether the folder grid has finished restoring its layout.
+     *
+     * @param controls controls bound to the active view
+     * @return true when the folder grid has finished restoring its layout
+     */
     private static boolean ready(Controls controls) {
         return controls.grid.stateProperty().get().phase() == GridCoordinator.Phase.READY
                 && !controls.profiles.isDisabled();
     }
 
+    /**
+     * Runs the fixture action on the JavaFX application thread.
+     *
+     * @param <T> type of the value produced by the operation
+     * @param action operation to perform for the current selection
+     * @return value produced by the supplied operation
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static <T> T fx(java.util.concurrent.Callable<T> action) throws Exception {
         var task = new FutureTask<>(action);
         Platform.runLater(task);
         return task.get(10, TimeUnit.SECONDS);
     }
 
+    /**
+     * Waits for the observed fixture condition within the test timeout.
+     *
+     * @param condition predicate that must hold for the operation
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static void await(java.util.concurrent.Callable<Boolean> condition) throws Exception {
         long timeout = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (System.nanoTime() < timeout) {

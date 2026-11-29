@@ -7,9 +7,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises user settings behavior using isolated fixtures. */
 class UserSettingsTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path temp;
 
+    /**
+     * Verifies that the user settings remembers successful opens across sessions and deduplicates aliases.
+     *
+     * @throws IOException if the fixture cannot read or write its test data
+     */
     @Test void remembersSuccessfulOpensAcrossSessionsAndDeduplicatesAliases() throws IOException {
         var config = temp.resolve("settings/config.json");
         var history = new UserSettings(config);
@@ -25,6 +32,11 @@ class UserSettingsTest {
         assertFalse(Files.isRegularFile(new UserSettings(config).paths().getFirst()));
     }
 
+    /**
+     * Verifies that the user settings leaves invalid settings intact.
+     *
+     * @throws IOException if the fixture cannot read or write its test data
+     */
     @Test void leavesInvalidSettingsIntact() throws IOException {
         var config = Files.writeString(temp.resolve("config.json"), "{broken");
         var history = new UserSettings(config);
@@ -33,6 +45,11 @@ class UserSettingsTest {
         assertEquals("{broken", Files.readString(config));
     }
 
+    /**
+     * Verifies that the user settings remembers archive directories in order and preserves open mode and other settings.
+     *
+     * @throws IOException if the fixture cannot read or write its test data
+     */
     @Test void remembersArchiveDirectoriesInOrderAndPreservesOpenModeAndOtherSettings() throws IOException {
         var config = temp.resolve("config.json");
         var settings = new UserSettings(config);
