@@ -211,7 +211,7 @@ final class ArchiveWorkspace {
     /**
      * Registers a callback for changes to the active docking view.
      *
-     * @param action operation to perform for the current selection
+     * @param action listener that receives the newly active dockable
      */
     void onActivation(java.util.function.Consumer<Dockable> action) {
         manager.activeDockableProperty().addListener((property, old, active) -> action.accept(active));

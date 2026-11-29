@@ -142,7 +142,7 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
     /**
      * Computes the effective rules after applying this folder's local overrides.
      *
-     * @param parent containing folder or owning view
+     * @param parent effective rules inherited from the parent folder
      * @return file-type and mail rules after applying this folder's overrides
      */
     Effective applyTo(Effective parent) {

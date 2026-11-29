@@ -58,7 +58,7 @@ public final class LocalArchive implements AutoCloseable {
      * Observed archive folder with its parent and effective local rules.
      *
      * @param path location of the file or archive entry
-     * @param parent containing folder or owning view
+     * @param parent archive-relative path of the parent folder, or {@code null} for the archive root
      * @param name name used to register, select or present the item
      * @param rules configured placement or matching rules
      */

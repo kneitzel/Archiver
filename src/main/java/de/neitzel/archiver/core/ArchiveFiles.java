@@ -413,7 +413,7 @@ final class ArchiveFiles {
      * Tests whether the candidate lies at or below the specified directory boundary.
      *
      * @param path location of the file or archive entry
-     * @param parent containing folder or owning view
+     * @param parent archive-relative path tested as the candidate ancestor
      * @return true when the candidate lies at or below the specified directory boundary
      */
     private static boolean within(String path, String parent) { return path.equals(parent) || path.startsWith(parent + "/"); }

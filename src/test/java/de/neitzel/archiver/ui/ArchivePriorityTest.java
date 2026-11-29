@@ -241,7 +241,7 @@ class ArchivePriorityTest {
     /**
      * Resolves the named child of the fixture tree item.
      *
-     * @param parent containing folder or owning view
+     * @param parent tree item whose immediate children are searched
      * @param name name used to register, select or present the item
      * @return the named child of the fixture tree item
      */

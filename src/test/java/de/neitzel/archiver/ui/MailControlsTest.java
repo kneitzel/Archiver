@@ -240,7 +240,7 @@ class MailControlsTest {
      * Retrieves the named field of the test subject for binding assertions.
      *
      * @param <T> type of the value produced by the operation
-     * @param owner owner of the operation or view
+     * @param owner fixture object declaring the field
      * @param name name used to register, select or present the item
      * @param type type name or format discriminator
      * @return the named field of the test subject for binding assertions
@@ -255,7 +255,7 @@ class MailControlsTest {
     /**
      * Runs the fixture action on the JavaFX application thread.
      *
-     * @param action operation to perform for the current selection
+     * @param action fixture operation to run on the JavaFX application thread
      * @throws Exception if fixture setup, the exercised operation or cleanup fails
      */
     private static void fx(FxAction action) throws Exception {

@@ -280,7 +280,7 @@ class TrashStoreTest {
      *
      * @param db database connection or fixture catalog
      * @param item entry targeted by the operation
-     * @param action operation to perform for the current selection
+     * @param action trash operation type written to the fixture journal
      * @param source serialized source identifier or input text
      * @param target destination of the requested operation
      * @throws Exception if fixture setup, the exercised operation or cleanup fails

@@ -1204,7 +1204,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     /**
      * Creates a tree cell for the archive's folder navigator.
      *
-     * @return operation to perform for the current selection
+     * @return tree cell with navigation and archive actions for its folder
      */
     private TreeCell<Folder> folderCell() {
         return new TreeCell<>() {
@@ -1837,7 +1837,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     /**
      * Presents an archive failure in a window-owned alert.
      *
-     * @param title title displayed for the document or view
+     * @param title heading shown above the error message in the alert
      * @param message message being processed or text displayed to the user
      */
     private void error(String title, String message) {

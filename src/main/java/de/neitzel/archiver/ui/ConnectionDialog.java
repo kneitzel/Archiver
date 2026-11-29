@@ -99,8 +99,8 @@ final class ConnectionDialog {
      *
      * @param owner JavaFX parent window for the dialog or failure alert
      * @param source configured mail synchronization source and its profile
-     * @param title title displayed for the document or view
-     * @param action operation to perform for the current selection
+     * @param title window title of the synchronization dialog
+     * @param action text of the button that confirms synchronization
      * @return accepted credentials and connection settings
      */
     static Optional<Login> synchronize(Window owner, ArchiveDatabase.Source source, String title, String action) {

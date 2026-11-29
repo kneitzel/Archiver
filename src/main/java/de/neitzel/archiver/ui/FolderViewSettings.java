@@ -34,13 +34,13 @@ final class FolderViewSettings {
 
         /** Identifier used to look up the corresponding record. */
         final String id;
-        /** Title displayed for the document or view. */
+        /** Display name of this built-in folder layout. */
         final String title;
 
         /**
          * Initializes the standard profile for folder view settings with the supplied title.
          *
-         * @param title title displayed for the document or view
+         * @param title display name of this built-in folder layout
          */
         StandardProfile(String title) {
             this.id = "\0" + name();

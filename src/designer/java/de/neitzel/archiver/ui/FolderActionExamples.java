@@ -310,7 +310,7 @@ public final class FolderActionExamples implements PreviewProvider<FolderTab.Inp
         /**
          * Shows the requested action and selected sample paths in the feedback area.
          *
-         * @param action operation to perform for the current selection
+         * @param action label shown next to the selected sample paths
          * @param rows rows in the order supplied by the caller
          */
         private void report(String action, List<Row> rows) {

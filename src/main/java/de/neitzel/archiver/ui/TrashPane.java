@@ -503,7 +503,7 @@ final class TrashPane extends VBox implements AutoCloseable {
          * Creates a trash table column backed by the supplied value mapping.
          *
          * @param <T> type of the value produced by the operation
-         * @param title title displayed for the document or view
+         * @param title heading displayed above this table column
          * @param text text to parse, index or display
          * @param width requested display width
          * @return column definition to inspect or update

@@ -237,7 +237,7 @@ public final class FolderTab implements HasViewModel, AutoCloseable {
         @Getter private final ObjectProperty<Grouping> groupingProperty = new SimpleObjectProperty<>(Grouping.NONE);
         /** Observable view disabled bound by the folder tab view. */
         @Getter private final BooleanBinding viewDisabledProperty;
-        /** Owner of the operation or view. */
+        /** Host providing the tab’s rows, selection, and search actions. */
         private final Owner owner;
         /** Backing wrapper for the list of rows exposed to the folder tab. */
         private final ReadOnlyObjectWrapper<ObservableList<Row>> displayedRows;

@@ -24,10 +24,10 @@ public record DocumentMetadata(Mail mail, Book book) {
     /**
      * Bibliographic metadata read from an archived publication.
      *
-     * @param title title displayed for the document or view
+     * @param title title of the publication as recorded in its metadata
      * @param authors author names extracted from the book metadata
      * @param publisher publisher extracted from the publication metadata
-     * @param language language selected for display
+     * @param language language of the publication as recorded in its metadata
      */
     public record Book(String title, String authors, String publisher, String language) {}
 

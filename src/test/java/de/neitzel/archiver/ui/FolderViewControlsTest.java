@@ -365,7 +365,7 @@ class FolderViewControlsTest {
     /**
      * Locates the currently displayed profile-management dialog.
      *
-     * @param title title displayed for the document or view
+     * @param title exact window title of the open dialog
      * @return the currently displayed profile-management dialog
      */
     private static javafx.scene.control.DialogPane openDialog(String title) {
