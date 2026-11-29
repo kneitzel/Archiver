@@ -98,7 +98,7 @@ final class ArchiveImages {
      *
      * @param path location of the file or archive entry
      * @return image to render in the reader
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the image cannot be read or decoded from the archive file
      */
     static Image load(Path path) throws IOException {
         try (var input = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {

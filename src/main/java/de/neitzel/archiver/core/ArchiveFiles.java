@@ -83,7 +83,7 @@ final class ArchiveFiles {
      * @param names ordered names or patterns considered by the operation
      * @param expected expected state or content used for verification
      * @return refreshed inventory reflecting the completed archive operation
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if source or destination is ineligible, a collision occurs or relocation fails
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     static LocalArchive.Snapshot move(LocalArchive archive, List<String> selected, String folder,
@@ -126,7 +126,7 @@ final class ArchiveFiles {
      * @param plan filesystem and catalog changes to execute
      * @param expected expected state or content used for verification
      * @return new state to publish
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if files changed, an active server binding prohibits the mutation or a move fails
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     private static LocalArchive.Snapshot change(LocalArchive archive, List<Path> sources,
@@ -214,7 +214,7 @@ final class ArchiveFiles {
      * @param root directory that bounds the archive or fixture filesystem operation
      * @param selected value or rows currently selected
      * @return ordered results
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the selection is empty, overlaps internal storage or no longer exists
      */
     static List<Path> sources(Path root, List<String> selected) throws IOException {
         if (selected.isEmpty()) throw new IOException("Bitte mindestens einen Eintrag auswählen.");
@@ -242,7 +242,7 @@ final class ArchiveFiles {
      * @param target filesystem destination of the operation
      * @param inherited effective value inherited from the containing folder
      * @return files and directories in the affected subtree
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the source cannot be inspected as an eligible file or directory
      */
     static Contents inspectMove(Path root, Path source, Path target, FolderRules.Effective inherited) throws IOException {
         var rules = new HashMap<Path, FolderRules.Effective>();

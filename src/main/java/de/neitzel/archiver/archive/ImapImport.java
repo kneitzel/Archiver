@@ -203,7 +203,7 @@ public final class ImapImport {
      * @param password credential supplied for this connection
      * @param progress callback receiving synchronization or scan progress
      * @return counts and state produced by the completed operation
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if local storage fails or the selected source changes during synchronization
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     public Result run(ArchiveIndex index, Settings settings, String password, Consumer<Progress> progress)
@@ -221,7 +221,7 @@ public final class ImapImport {
      * @param session current archive or preview session
      * @param progress callback receiving synchronization or scan progress
      * @return counts and state produced by the completed operation
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if local storage fails or the selected source changes during synchronization
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     Result run(ArchiveIndex index, Settings settings, String password, Session session, Consumer<Progress> progress)
@@ -240,7 +240,7 @@ public final class ImapImport {
      * @param mode mail operation permitted for this synchronization phase
      * @param permission authorization check before a restricted mail operation
      * @return counts and state produced by the completed operation
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if local storage fails or the selected source changes during synchronization
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     Result run(ArchiveIndex index, Settings settings, String password, Consumer<Progress> progress,
@@ -260,7 +260,7 @@ public final class ImapImport {
      * @param mode mail operation permitted for this synchronization phase
      * @param permission authorization check before a restricted mail operation
      * @return counts and state produced by the completed operation
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if local storage fails or the selected source changes during synchronization
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     Result run(ArchiveIndex index, Settings settings, String password, Session session,
@@ -465,7 +465,7 @@ public final class ImapImport {
      * @param verify permission or callback for validating archive copies
      * @return expired
      * @throws MessagingException if the mail message or server response cannot be processed
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if archiving fails or the server inventory changes while it is being read
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     private static List<ImapArchive.Key> fetchFolder(IMAPFolder folder, ImapArchive destination, Counts counts,

@@ -328,7 +328,7 @@ public final class LocalArchive implements AutoCloseable {
      *
      * @param root directory that bounds the archive or fixture filesystem operation
      * @param readOnly whether archive writes are disallowed
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the archive directory, catalog or trash recovery cannot be opened
      */
     public LocalArchive(Path root, boolean readOnly) throws IOException {
         this(root, readOnly, readingProfileDirectory());
@@ -361,7 +361,7 @@ public final class LocalArchive implements AutoCloseable {
      * @param root directory that bounds the archive or fixture filesystem operation
      * @param readOnly whether archive writes are disallowed
      * @param readingProfile per-user directory for archive reader positions
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the archive directory, catalog or trash recovery cannot be opened
      */
     LocalArchive(Path root, boolean readOnly, Path readingProfile) throws IOException {
         this(root, readOnly, readingProfile, true);
@@ -374,7 +374,7 @@ public final class LocalArchive implements AutoCloseable {
      * @param readOnly whether archive writes are disallowed
      * @param readingProfile per-user directory for archive reader positions
      * @param recover whether to resume incomplete journaled work
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the archive directory, catalog or trash recovery cannot be opened
      */
     private LocalArchive(Path root, boolean readOnly, Path readingProfile, boolean recover) throws IOException {
         this.readingProfile = readingProfile;
@@ -751,7 +751,7 @@ public final class LocalArchive implements AutoCloseable {
      * Reads the grid presentation profiles saved with this archive.
      *
      * @return the grid presentation profiles saved with this archive
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if stored folder presentation profiles cannot be read
      */
     public JsonObject displayProfiles() throws IOException {
         if (Files.notExists(database, LinkOption.NOFOLLOW_LINKS)) return null;
@@ -766,7 +766,7 @@ public final class LocalArchive implements AutoCloseable {
      * Applies changes to the grid profiles stored with the archive.
      *
      * @param edit change to apply to the document or settings
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the active archive cannot persist the new presentation profiles
      */
     public void updateDisplayProfiles(UnaryOperator<JsonObject> edit) throws IOException {
         writable();
@@ -849,7 +849,7 @@ public final class LocalArchive implements AutoCloseable {
      * Validates the proposed location against mail folder restrictions.
      *
      * @param path location of the file or archive entry
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the requested destination is outside the configured mail subtree
      */
     public void checkMailPlacement(Path path) throws IOException {
         writable();
@@ -864,7 +864,7 @@ public final class LocalArchive implements AutoCloseable {
      * Checks that the proposed account root is valid for this archive.
      *
      * @param path location of the file or archive entry
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the account folder is no longer configured as a mail subtree
      */
     public void checkMailAccount(Path path) throws IOException {
         writable();
@@ -878,7 +878,7 @@ public final class LocalArchive implements AutoCloseable {
      *
      * @param path location of the file or archive entry
      * @return validated target folder and its effective placement rules
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the requested account directory is not a valid child of the archive
      */
     private Placement.Destination mailDirectory(Path path) throws IOException {
         var directory = path.toAbsolutePath().normalize();
@@ -980,7 +980,7 @@ public final class LocalArchive implements AutoCloseable {
      * @param folder folder within the current archive or mailbox scope
      * @param name name used to register, select or present the item
      * @param tags labels associated with the document
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if placement is not permitted, the source is invalid or publishing the copy fails
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     public synchronized void importFile(Path source, String folder, String name, List<String> tags)
@@ -1309,7 +1309,7 @@ public final class LocalArchive implements AutoCloseable {
      * @param rows rows in the order supplied by the caller
      * @param entry archive entry to inspect or modify
      * @return row selected for display or persistence
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the expected identity is no longer active
      */
     ArchiveCatalog.Row requireActive(Map<String, ArchiveCatalog.Row> rows, Entry entry) throws IOException {
         var row = rows.get(entry.id());
@@ -1342,7 +1342,7 @@ public final class LocalArchive implements AutoCloseable {
      * @param rows rows in the order supplied by the caller
      * @param pending operation or identity awaiting completion
      * @return row selected for display or persistence
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the identity no longer awaits assignment
      */
     private static ArchiveCatalog.Row requirePending(Map<String, ArchiveCatalog.Row> rows, Pending pending)
             throws IOException {
@@ -1367,7 +1367,7 @@ public final class LocalArchive implements AutoCloseable {
      *
      * @param original original filename or entry before transformation
      * @param name name used to register, select or present the item
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if renaming the document would change its extension
      */
     private static void requireSameExtension(String original, String name) throws IOException {
         if (!FolderRules.extension(original).equals(FolderRules.extension(name))) {
@@ -1380,7 +1380,7 @@ public final class LocalArchive implements AutoCloseable {
      *
      * @param destination target location for the file or operation
      * @param extension filename extension used for format and policy checks
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the effective folder policy rejects the document extension
      */
     private static void requireAllowed(Placement.Destination destination, String extension) throws IOException {
         if (!destination.formats().allows(extension)) {
@@ -1438,7 +1438,7 @@ public final class LocalArchive implements AutoCloseable {
     /**
      * Rejects changes when the archive is open in read-only mode.
      *
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the archive was opened in read-only mode
      */
     private void writable() throws IOException {
         if (readOnly) {

@@ -83,7 +83,7 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
      *
      * @param folder local directory selected for this archive operation
      * @return this folder's local policy from its metadata file
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if folder metadata cannot be read or contains invalid rule definitions
      */
     static FolderRules read(Path folder) throws IOException {
         var file = folder.resolve(FILE_NAME);
@@ -207,7 +207,7 @@ public record FolderRules(boolean mail, String description, Base base, Set<Strin
      *
      * @param file file accessed by the operation
      * @return serialized values or bytes to decode
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the metadata file is not a regular JSON object or cannot be read
      */
     static JsonObject readJson(Path file) throws IOException {
         if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) {

@@ -135,7 +135,7 @@ final class DocumentViews {
      * @param entry archive entry to inspect or modify
      * @param place reader location associated with the match
      * @return document data and reader factory for opening the selected entry
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the selected archived document cannot be loaded into its reader
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     static Prepared prepare(LocalArchive archive, LocalArchive.Entry entry,
@@ -423,7 +423,7 @@ final class DocumentViews {
      * Hands the selected file to its desktop application.
      *
      * @param path location of the file or archive entry
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the platform cannot open files externally or the file cannot be opened
      */
     static void openExternally(Path path) throws IOException {
         if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {

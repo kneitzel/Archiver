@@ -44,7 +44,7 @@ final class NamingRules {
      * @param folder local directory selected for this archive operation
      * @param inherited effective value inherited from the containing folder
      * @return effective value inherited from the containing folder
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the archive's naming configuration cannot be read or contains invalid patterns
      */
     static List<Rule> read(Path folder, List<Rule> inherited) throws IOException {
         var element = FolderRules.readJson(folder.resolve(FolderRules.FILE_NAME)).get(KEY);

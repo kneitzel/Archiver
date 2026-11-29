@@ -60,7 +60,7 @@ public final class PdfFile implements AutoCloseable {
      * Extracts page text after checking the document's extraction permissions.
      *
      * @return ordered results
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if extraction is disallowed by the PDF permissions or the document cannot be read
      */
     public synchronized List<DocumentContent.Fragment> text() throws IOException {
         if (!document.getCurrentAccessPermission().canExtractContent()) {

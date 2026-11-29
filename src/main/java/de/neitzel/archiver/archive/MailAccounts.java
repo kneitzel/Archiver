@@ -123,7 +123,7 @@ public final class MailAccounts {
      * Initializes the mail accounts with the supplied archive.
      *
      * @param archive open document archive supplying the inventory and catalog
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if the archive is read-only or its account catalog cannot be opened
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     public MailAccounts(LocalArchive archive) throws IOException, SQLException {
@@ -135,7 +135,7 @@ public final class MailAccounts {
      *
      * @param archive open document archive supplying the inventory and catalog
      * @param transport protocol implementation that performs synchronization
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if the archive is read-only or its account catalog cannot be opened
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     MailAccounts(LocalArchive archive, Transport transport) throws IOException, SQLException {
@@ -210,7 +210,7 @@ public final class MailAccounts {
      * Enables the selected mail action for the account's current configuration.
      *
      * @param account registered local mail account and its archive root
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if the account lacks a configured server connection
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     public synchronized void enable(ArchiveDatabase.Account account) throws IOException, SQLException {
@@ -225,7 +225,7 @@ public final class MailAccounts {
      * Grants the account permission to perform the release-controlled operation.
      *
      * @param account registered local mail account and its archive root
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if successful verification or the required retention setting is missing
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     public synchronized void release(ArchiveDatabase.Account account) throws IOException, SQLException {
@@ -467,7 +467,7 @@ public final class MailAccounts {
      * @param account registered local mail account and its archive root
      * @param minimum minimum account permission phase required to continue
      * @return active source, local archive site and permission phase
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if the selected account has not reached the required permission phase
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     private Session require(ArchiveDatabase.Account account, Phase minimum) throws IOException, SQLException {
@@ -483,7 +483,7 @@ public final class MailAccounts {
      *
      * @param account registered local mail account and its archive root
      * @return account root and catalog selected for this run
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if the account storage location has changed or cannot be identified
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     private Site currentSite(ArchiveDatabase.Account account) throws IOException, SQLException {
@@ -503,7 +503,7 @@ public final class MailAccounts {
      * @param name name used to register, select or present the item
      * @param folder folder within the current archive or mailbox scope
      * @return account whose archive or server bindings are being accessed
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if the account name or chosen folder is invalid or the directory cannot be created
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     public synchronized ArchiveDatabase.Account create(String name, String folder) throws IOException, SQLException {
@@ -531,7 +531,7 @@ public final class MailAccounts {
      *
      * @param directory filesystem directory on which the operation acts
      * @param created paths created by the current operation
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if a directory cannot be created or its identity changes during setup
      */
     private static void createDirectories(Path directory, List<Created> created) throws IOException {
         if (Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)) {

@@ -31,7 +31,7 @@ final class Placement {
      * @param relative path relative to the archive root
      * @param loadNames whether to load inherited filename rules while resolving placement
      * @return validated target folder and its effective placement rules
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the path escapes the archive, targets internal storage or is not a real directory
      */
     static Destination destination(Path root, String relative, boolean loadNames) throws IOException {
         var directory = root.resolve(relative).normalize();
@@ -76,7 +76,7 @@ final class Placement {
      * @param folder local directory selected for this archive operation
      * @param name name used to register, select or present the item
      * @return validated absolute target for placement inside the selected archive folder
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the destination name is invalid, reserved or outside an eligible archive folder
      */
     static Path file(Path root, Path folder, String name) throws IOException {
         checkedName(name);
@@ -93,7 +93,7 @@ final class Placement {
      * Rejects blank, reserved or otherwise invalid destination names.
      *
      * @param name name used to register, select or present the item
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the name is empty, unsafe or reserved on a supported filesystem
      */
     static void checkedName(String name) throws IOException {
         if (name.isBlank() || name.equals(".") || name.equals("..") || name.endsWith(".")

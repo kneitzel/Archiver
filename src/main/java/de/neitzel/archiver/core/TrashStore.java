@@ -179,7 +179,7 @@ final class TrashStore {
      * @param archive open document archive supplying the inventory and catalog
      * @param selected value or rows currently selected
      * @return refreshed inventory reflecting the completed archive operation
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if server bindings protect any selected item or the trash move cannot be completed
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     static LocalArchive.Snapshot trash(LocalArchive archive, List<String> selected) throws IOException, SQLException {
@@ -268,7 +268,7 @@ final class TrashStore {
      * @param folder folder within the current archive or mailbox scope
      * @param name name used to register, select or present the item
      * @return refreshed inventory reflecting the completed archive operation
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the retained item cannot be restored at the chosen destination
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     static LocalArchive.Snapshot restore(LocalArchive archive, String id, String folder, String name)
@@ -327,7 +327,7 @@ final class TrashStore {
      * @param archive open document archive supplying the inventory and catalog
      * @param ids identifiers included in this operation
      * @return refreshed inventory reflecting the completed archive operation
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if no items were selected or retained content cannot be removed
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     static LocalArchive.Snapshot purge(LocalArchive archive, List<String> ids) throws IOException, SQLException {
@@ -389,7 +389,7 @@ final class TrashStore {
      * Resumes pending operations recorded in the trash journal.
      *
      * @param archive open document archive supplying the inventory and catalog
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if pending cleanup requires a writable archive or journal recovery fails
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     static void recover(LocalArchive archive) throws IOException, SQLException {
@@ -445,7 +445,7 @@ final class TrashStore {
      *
      * @param archive open document archive supplying the inventory and catalog
      * @param operation operation to run or journal entry to recover
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the journal action is invalid or its filesystem operation fails
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     private static void replay(LocalArchive archive, Operation operation) throws IOException, SQLException {
@@ -620,7 +620,7 @@ final class TrashStore {
      * @param db database connection or fixture catalog
      * @param id identifier of the retained trash item
      * @return entry targeted by the operation
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the selected item has already been removed from the trash
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     private static LocalArchive.TrashItem requireItem(Connection db, String id) throws IOException, SQLException {
@@ -724,7 +724,7 @@ final class TrashStore {
      * Prepares internal trash storage and validates its location.
      *
      * @param root directory that bounds the archive or fixture filesystem operation
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the trash location is unsafe or its directories cannot be created
      */
     private static void ensureStore(Path root) throws IOException {
         Path store = root.resolve(DIRECTORY);
@@ -748,7 +748,7 @@ final class TrashStore {
      * @param root directory that bounds the archive or fixture filesystem operation
      * @param relative path relative to the archive root
      * @return location of the file or archive entry
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the resolved journal path would escape its permitted storage root
      */
     private static Path checked(Path root, String relative) throws IOException {
         Path path = root.resolve(relative).normalize();

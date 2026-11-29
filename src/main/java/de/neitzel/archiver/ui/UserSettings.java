@@ -30,7 +30,7 @@ record UserSettings(Path file) {
      * Decodes the ordered paths in the recent catalog history.
      *
      * @return the ordered paths in the recent catalog history
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the recent-database list is malformed or cannot be read
      */
     List<Path> paths() throws IOException {
         return paths(read());
@@ -40,7 +40,7 @@ record UserSettings(Path file) {
      * Reads the per-user settings document, supplying defaults for a missing file.
      *
      * @return the per-user settings document, supplying defaults for a missing file
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the settings file cannot be read as a valid JSON configuration
      */
     JsonObject read() throws IOException {
         if (Files.notExists(file)) return new JsonObject();
@@ -56,7 +56,7 @@ record UserSettings(Path file) {
      *
      * @param settings configuration values used for the operation
      * @return the ordered paths in the recent catalog history
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the recent-database list is malformed or cannot be read
      */
     private static List<Path> paths(JsonObject settings) throws IOException {
         var result = new ArrayList<Path>();
@@ -97,7 +97,7 @@ record UserSettings(Path file) {
      * Reads recent archive locations together with their saved access modes.
      *
      * @return recent archive locations together with their saved access modes
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the recent archive locations or access modes cannot be read
      */
     List<ArchiveLocation> archives() throws IOException {
         return archives(read());
@@ -108,7 +108,7 @@ record UserSettings(Path file) {
      *
      * @param settings configuration values used for the operation
      * @return recent archive locations together with their saved access modes
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the recent archive locations or access modes cannot be read
      */
     private static List<ArchiveLocation> archives(JsonObject settings) throws IOException {
         var result = new ArrayList<ArchiveLocation>();

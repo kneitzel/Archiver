@@ -83,7 +83,7 @@ public record EpubBook(String text, List<Chapter> chapters, String status, Docum
      *
      * @param path location of the file or archive entry
      * @return publication metadata and chapters in reading order
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the EPUB archive cannot be read or exceeds extraction limits
      */
     public static EpubBook read(Path path) throws IOException {
         return read(path, true);
@@ -106,7 +106,7 @@ public record EpubBook(String text, List<Chapter> chapters, String status, Docum
      * @param path location of the file or archive entry
      * @param withImages whether chapter markup should include embedded image resources
      * @return publication metadata and chapters in reading order
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the EPUB archive cannot be read or exceeds extraction limits
      */
     private static EpubBook read(Path path, boolean withImages) throws IOException {
         try (var zip = new ZipFile(path.toFile())) {
@@ -120,7 +120,7 @@ public record EpubBook(String text, List<Chapter> chapters, String status, Docum
      * @param zip opened EPUB or fixture ZIP container
      * @param withImages whether chapter markup should include embedded image resources
      * @return publication metadata and chapters in reading order
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the EPUB archive cannot be read or exceeds extraction limits
      */
     private static EpubBook read(ZipFile zip, boolean withImages) throws IOException {
         var publication = packageDocument(zip);
@@ -206,7 +206,7 @@ public record EpubBook(String text, List<Chapter> chapters, String status, Docum
      *
      * @param zip opened EPUB or fixture ZIP container
      * @return package entry, parsed XML and its bibliographic metadata
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the EPUB container does not identify a readable package document
      */
     private static PackageDocument packageDocument(ZipFile zip) throws IOException {
         var container = parse(bytes(zip, "META-INF/container.xml", MAX_CHAPTER), true);
@@ -323,7 +323,7 @@ public record EpubBook(String text, List<Chapter> chapters, String status, Docum
      * @param name name used to register, select or present the item
      * @param max upper bound on the accepted result size
      * @return raw message or resource bytes
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the resource is missing, is a directory or exceeds the byte limit
      */
     private static byte[] bytes(ZipFile zip, String name, int max) throws IOException {
         var entry = zip.getEntry(name);
@@ -345,7 +345,7 @@ public record EpubBook(String text, List<Chapter> chapters, String status, Docum
      * @param relativeTo package path used as the base for resolving a relative EPUB resource
      * @param path location of the file or archive entry
      * @return a chapter-relative resource reference within the EPUB container
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the reference cannot be resolved to a valid internal publication path
      */
     private static String resource(String relativeTo, String path) throws IOException {
         try {

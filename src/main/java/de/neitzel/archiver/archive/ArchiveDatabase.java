@@ -134,7 +134,7 @@ public record ArchiveDatabase(Path file, boolean portable) {
      * @param create whether to create a missing catalog or storage object
      * @return database connection or fixture catalog
      * @throws SQLException if the archive catalog cannot execute the database operation
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the file cannot be opened, created or recognized as this application's catalog
      */
     public static ArchiveDatabase open(Path file, boolean create) throws SQLException, IOException {
         if (create) Files.createFile(file);
@@ -181,7 +181,7 @@ public record ArchiveDatabase(Path file, boolean portable) {
      * @param file file accessed by the operation
      * @return SQLite catalog or index backing the operation
      * @throws SQLException if the archive catalog cannot execute the database operation
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the directory archive is unavailable or has no initialized catalog
      */
     static ArchiveDatabase forArchive(Path file) throws SQLException, IOException {
         var database = new ArchiveDatabase(file.toRealPath(), true);
@@ -269,7 +269,7 @@ public record ArchiveDatabase(Path file, boolean portable) {
      * @param name name used to register, select or present the item
      * @param directory filesystem directory on which the operation acts
      * @return account whose archive or server bindings are being accessed
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the path is invalid, resolves outside the portable archive or overlaps another account root
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     public Account locate(long id, String name, Path directory) throws IOException, SQLException {
@@ -292,7 +292,7 @@ public record ArchiveDatabase(Path file, boolean portable) {
      * @param name name used to register, select or present the item
      * @param root directory that bounds the archive or fixture filesystem operation
      * @return registered account and its local archive root
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the path is invalid, resolves outside the portable archive or overlaps another account root
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     Account locate(Connection c, long id, String name, Path root) throws IOException, SQLException {

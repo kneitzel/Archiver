@@ -133,7 +133,7 @@ final class FolderViewSettings {
      * Initializes archive-local display profiles, migrating older values when appropriate.
      *
      * @param archive open document archive supplying the inventory and catalog
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if legacy settings are invalid or cannot be transferred into the archive
      */
     void initialize(LocalArchive archive) throws IOException {
         if (archive.isReadOnly() || archive.displayProfiles() != null) return;
@@ -153,7 +153,7 @@ final class FolderViewSettings {
      *
      * @param key archive and folder path whose presentation is selected
      * @return prepared JavaFX content and its cleanup action
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the stored folder layouts are malformed or unavailable
      */
     View view(FolderKey key) throws IOException {
         try {

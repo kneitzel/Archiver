@@ -216,7 +216,7 @@ public final class DocumentContent {
      *
      * @param file file accessed by the operation
      * @return raw message or resource bytes
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the file cannot be read or exceeds the markup size limit
      */
     private static byte[] markupBytes(Path file) throws IOException {
         try (var input = Files.newInputStream(file)) {
