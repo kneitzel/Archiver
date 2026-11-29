@@ -53,7 +53,7 @@ final class DocumentViews {
     /**
      * Constructed JavaFX content with the cleanup required when its tab closes.
      *
-     * @param content prepared document data or JavaFX content to display
+     * @param content JavaFX node installed in the document tab
      * @param close cleanup callback for the associated view
      */
     record View(Node content, Runnable close) {}
@@ -77,7 +77,7 @@ final class DocumentViews {
      * Prepared document with resolved local path, reader content and initial position.
      *
      * @param path location of the file or archive entry
-     * @param content prepared document data or JavaFX content to display
+     * @param content prepared reader input for the document at this path
      * @param progress storage used to restore and save the document's reader position
      */
     record Document(Path path, Content content, ReadingProgress progress) implements Prepared {

@@ -105,7 +105,7 @@ public final class FolderActionExamples implements PreviewProvider<FolderTab.Inp
      *
      * @param zip opened EPUB or fixture ZIP container
      * @param name name used to register, select or present the item
-     * @param content prepared document data or JavaFX content to display
+     * @param content text written as UTF-8 bytes to the ZIP entry
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     private static void entry(ZipOutputStream zip, String name, String content) throws IOException {
