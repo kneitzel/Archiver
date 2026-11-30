@@ -20,6 +20,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises trash pane behavior using isolated fixtures. */
 class TrashPaneTest {
+
+    /** Creates the TrashPaneTest fixture. */
+    TrashPaneTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
     /**

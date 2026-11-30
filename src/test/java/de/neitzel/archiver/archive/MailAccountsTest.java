@@ -13,6 +13,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises mail accounts behavior using isolated fixtures. */
 class MailAccountsTest {
+
+    /** Creates the MailAccountsTest fixture. */
+    MailAccountsTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path temporary;
 

@@ -22,6 +22,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises document opening behavior using isolated fixtures. */
 class DocumentOpeningTest {
+
+    /** Creates the DocumentOpeningTest fixture. */
+    DocumentOpeningTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path temporary;
     /**

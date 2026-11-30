@@ -18,6 +18,10 @@ import lombok.Getter;
 @Singleton
 @ViewModelClass(AttachmentToolbar.State.class)
 public final class AttachmentToolbar implements AutoCloseable {
+
+    /** Creates an instance of {@code AttachmentToolbar}. */
+    public AttachmentToolbar() {}
+
     /** Localized strings used by the attachment toolbar. */
     private static final Messages TEXTS = MailLanguage.LANGUAGES.forClass(MessagePane.class);
 

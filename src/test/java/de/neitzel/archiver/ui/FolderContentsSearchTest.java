@@ -27,6 +27,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Exercises folder contents search behavior using isolated fixtures. */
 class FolderContentsSearchTest {
+
+    /** Creates the FolderContentsSearchTest fixture. */
+    FolderContentsSearchTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
 

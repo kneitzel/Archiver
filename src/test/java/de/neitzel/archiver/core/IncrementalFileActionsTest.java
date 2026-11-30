@@ -8,6 +8,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises incremental file actions behavior using isolated fixtures. */
 class IncrementalFileActionsTest {
+
+    /** Creates the IncrementalFileActionsTest fixture. */
+    IncrementalFileActionsTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
 

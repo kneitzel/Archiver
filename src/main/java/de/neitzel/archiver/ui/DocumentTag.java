@@ -17,6 +17,10 @@ import lombok.experimental.Accessors;
 @Singleton
 @ViewModelClass(DocumentTag.State.class)
 public final class DocumentTag extends StackPane {
+
+    /** Creates an instance of {@code DocumentTag}. */
+    public DocumentTag() {}
+
     /** Observable model bound by the document tag view. */
     @Getter @Accessors(fluent = true)
     private final ObjectProperty<Model> modelProperty = new SimpleObjectProperty<>(this, "model");

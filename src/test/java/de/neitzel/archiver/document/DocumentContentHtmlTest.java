@@ -8,6 +8,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises document content HTML behavior using isolated fixtures. */
 class DocumentContentHtmlTest {
+
+    /** Creates the DocumentContentHtmlTest fixture. */
+    DocumentContentHtmlTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path temporary;
 

@@ -4,6 +4,10 @@ import java.util.concurrent.CancellationException;
 
 /** Gives foreground reads priority at safe boundaries of an archive scan. */
 final class ScanPriority {
+
+    /** Creates an instance of {@code ScanPriority}. */
+    ScanPriority() {}
+
     /** Number of foreground reads with priority over the background scan. */
     private int readers;
     /** Whether closed applies to the current scan priority. */

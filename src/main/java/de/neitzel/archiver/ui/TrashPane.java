@@ -256,10 +256,18 @@ final class TrashPane extends VBox implements AutoCloseable {
 
     /** Connects the context menu entries to the actions available for the selected item. */
     @Singleton @ViewModelClass(ItemCommands.class)
-    public static final class ItemMenuController {}
+    public static final class ItemMenuController {
+
+        /** Creates an instance of {@code ItemMenuController}. */
+        public ItemMenuController() {}
+    }
     /** Connects the context menu entries to the actions available for the selected file. */
     @Singleton @ViewModelClass(FileCommands.class)
-    public static final class FileMenuController {}
+    public static final class FileMenuController {
+
+        /** Creates an instance of {@code FileMenuController}. */
+        public FileMenuController() {}
+    }
 
     /** Actions available for the selected trash entries. */
     @Getter
@@ -299,6 +307,10 @@ final class TrashPane extends VBox implements AutoCloseable {
     @Singleton
     @ViewModelClass(Presentation.class)
     public static final class Controller implements HasViewModel, AutoCloseable {
+
+        /** Creates an instance of {@code Controller}. */
+        public Controller() {}
+
         /** Formatter for date in the archive interface. */
         private static final DateTimeFormatter DATE = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
                 .withZone(ZoneId.systemDefault());

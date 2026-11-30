@@ -34,6 +34,10 @@ import lombok.experimental.Accessors;
 @Singleton
 @ViewModelClass(DocumentDetailsForm.State.class)
 public final class DocumentDetailsForm implements HasViewModel {
+
+    /** Creates an instance of {@code DocumentDetailsForm}. */
+    public DocumentDetailsForm() {}
+
     /** FXML button for add in the document details form view. */
     @FXML private Button add;
     /** State captured for subsequent processing. */

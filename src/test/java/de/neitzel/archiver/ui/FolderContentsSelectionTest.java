@@ -16,6 +16,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises folder contents selection behavior using isolated fixtures. */
 class FolderContentsSelectionTest {
+
+    /** Creates the FolderContentsSelectionTest fixture. */
+    FolderContentsSelectionTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path directory;
 

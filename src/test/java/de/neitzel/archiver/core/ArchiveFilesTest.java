@@ -10,6 +10,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises archive files behavior using isolated fixtures. */
 class ArchiveFilesTest {
+
+    /** Creates the ArchiveFilesTest fixture. */
+    ArchiveFilesTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
 

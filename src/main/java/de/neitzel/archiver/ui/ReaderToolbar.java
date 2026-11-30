@@ -30,6 +30,9 @@ import javafx.util.Subscription;
 @ViewModelClass(ReaderToolbar.State.class)
 public final class ReaderToolbar implements HasViewModel, AutoCloseable {
 
+    /** Creates an instance of {@code ReaderToolbar}. */
+    public ReaderToolbar() {}
+
     /** FXML button for previous in the reader toolbar view. */
     @FXML Button previous;
     /** FXML text field for page number in the reader toolbar view. */

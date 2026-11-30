@@ -34,6 +34,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises document navigation behavior using isolated fixtures. */
 class DocumentNavigationTest {
+
+    /** Creates the DocumentNavigationTest fixture. */
+    DocumentNavigationTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
 

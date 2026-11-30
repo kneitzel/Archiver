@@ -396,6 +396,10 @@ public record EpubBook(String text, List<Chapter> chapters, String status, Docum
 
     /** Tracks remaining bytes available for embedding chapter images. */
     private static final class ImageBudget {
+
+        /** Creates an instance of {@code ImageBudget}. */
+        private ImageBudget() {}
+
         /** Bytes still available for embedding chapter images. */
         int remaining = MAX_IMAGES;
     }

@@ -76,6 +76,10 @@ import java.util.concurrent.Executors;
 /** Coordinates mail archive selection, synchronization, search and message presentation. */
 @Slf4j
 public final class ArchiverApp extends Application {
+
+    /** Creates an instance of {@code ArchiverApp}. */
+    public ArchiverApp() {}
+
     /** Localized strings used by the archiver app. */
     private static final Messages TEXTS = MailLanguage.LANGUAGES.forClass(ArchiverApp.class);
 

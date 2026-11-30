@@ -15,6 +15,10 @@ import javafx.scene.control.TreeView;
 @Named
 @ViewModelClass(ArchiveBrowser.WindowViewModel.class)
 public final class ArchiveWindowController implements HasViewModel, AutoCloseable {
+
+    /** Creates an instance of {@code ArchiveWindowController}. */
+    public ArchiveWindowController() {}
+
     /** Window that owns the controls or operation. */
     private ArchiveWindowModel window;
 

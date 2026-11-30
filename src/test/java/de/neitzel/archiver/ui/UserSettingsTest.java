@@ -9,6 +9,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises user settings behavior using isolated fixtures. */
 class UserSettingsTest {
+
+    /** Creates the UserSettingsTest fixture. */
+    UserSettingsTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path temp;
 

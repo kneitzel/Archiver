@@ -17,6 +17,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises document tabs behavior using isolated fixtures. */
 class DocumentTabsTest {
+
+    /** Creates the DocumentTabsTest fixture. */
+    DocumentTabsTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
 

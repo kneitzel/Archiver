@@ -24,6 +24,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** Exercises reading and search behavior using isolated fixtures. */
 class ReadingAndSearchTest {
+
+    /** Creates the ReadingAndSearchTest fixture. */
+    ReadingAndSearchTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path temporary;
     /** Start used by reading and search fixture. */

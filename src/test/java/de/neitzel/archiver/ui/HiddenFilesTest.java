@@ -12,6 +12,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises hidden files behavior using isolated fixtures. */
 class HiddenFilesTest {
+
+    /** Creates the HiddenFilesTest fixture. */
+    HiddenFilesTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path temp;
 

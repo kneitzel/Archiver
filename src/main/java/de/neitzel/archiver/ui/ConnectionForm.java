@@ -29,6 +29,10 @@ import lombok.experimental.Accessors;
 @Named
 @ViewModelClass(ConnectionForm.Fields.class)
 public final class ConnectionForm implements HasViewModel {
+
+    /** Creates an instance of {@code ConnectionForm}. */
+    public ConnectionForm() {}
+
     /** FXML combo box for protocol in the connection form view. */
     @FXML private ComboBox<String> protocol;
     // Declares the element type of both FXML bindings on the security selector.

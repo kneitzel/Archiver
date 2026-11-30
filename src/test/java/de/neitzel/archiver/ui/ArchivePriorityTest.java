@@ -27,6 +27,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises archive priority behavior using isolated fixtures. */
 class ArchivePriorityTest {
+
+    /** Creates the ArchivePriorityTest fixture. */
+    ArchivePriorityTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path temporary;
 

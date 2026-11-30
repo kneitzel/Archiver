@@ -9,6 +9,10 @@ import javafx.scene.control.ListView;
 
 /** State and command availability for one account management form. */
 public abstract class MailAccountModel {
+
+    /** Creates an instance of {@code MailAccountModel}. */
+    public MailAccountModel() {}
+
     /** Mail-account operation dispatched by the management controls. */
     enum Action {
         /** Create option in the action selection. */

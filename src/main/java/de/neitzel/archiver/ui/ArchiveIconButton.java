@@ -5,6 +5,10 @@ import lombok.Getter;
 
 /** A static reader action whose symbol and accessible description are authored in FXML. */
 public final class ArchiveIconButton extends Button {
+
+    /** Creates an instance of {@code ArchiveIconButton}. */
+    public ArchiveIconButton() {}
+
     /** Archive action icon installed on the button. */
     @Getter private ArchiveIcons symbol;
 

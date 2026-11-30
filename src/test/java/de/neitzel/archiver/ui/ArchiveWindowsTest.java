@@ -25,6 +25,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises archive windows behavior using isolated fixtures. */
 class ArchiveWindowsTest {
+
+    /** Creates the ArchiveWindowsTest fixture. */
+    ArchiveWindowsTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path directory;
 

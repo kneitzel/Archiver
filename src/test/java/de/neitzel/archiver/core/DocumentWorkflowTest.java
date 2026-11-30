@@ -14,6 +14,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** Exercises document workflow behavior using isolated fixtures. */
 class DocumentWorkflowTest {
+
+    /** Creates the DocumentWorkflowTest fixture. */
+    DocumentWorkflowTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path workspace;
 

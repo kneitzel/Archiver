@@ -27,6 +27,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises folder view controls behavior using isolated fixtures. */
 class FolderViewControlsTest {
+
+    /** Creates the FolderViewControlsTest fixture. */
+    FolderViewControlsTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path home;
 

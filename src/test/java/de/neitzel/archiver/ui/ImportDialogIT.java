@@ -25,6 +25,10 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Exercises import dialog behavior using isolated fixtures. */
 @FxTest
 class ImportDialogIT {
+
+    /** Creates the ImportDialogIT fixture. */
+    ImportDialogIT() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path workspace;
 

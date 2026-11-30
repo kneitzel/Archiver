@@ -22,6 +22,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises document details behavior using isolated fixtures. */
 class DocumentDetailsTest {
+
+    /** Creates the DocumentDetailsTest fixture. */
+    DocumentDetailsTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path directory;
 

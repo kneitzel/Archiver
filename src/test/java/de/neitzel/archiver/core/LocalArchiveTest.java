@@ -12,6 +12,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** Exercises local archive behavior using isolated fixtures. */
 class LocalArchiveTest {
+
+    /** Creates the LocalArchiveTest fixture. */
+    LocalArchiveTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path workspace;
 

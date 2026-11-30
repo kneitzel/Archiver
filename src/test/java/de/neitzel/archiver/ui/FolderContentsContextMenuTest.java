@@ -16,6 +16,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises folder contents context menu behavior using isolated fixtures. */
 class FolderContentsContextMenuTest {
+
+    /** Creates the FolderContentsContextMenuTest fixture. */
+    FolderContentsContextMenuTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
 

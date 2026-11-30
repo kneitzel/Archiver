@@ -38,6 +38,10 @@ import lombok.experimental.Accessors;
 @Singleton
 @ViewModelClass(FolderTab.State.class)
 public final class FolderTab implements HasViewModel, AutoCloseable {
+
+    /** Creates an instance of {@code FolderTab}. */
+    public FolderTab() {}
+
     /** FXML choice box for view in the folder tab view. */
     @FXML private ChoiceBox<View> view;
     /** FXML choice box for grouping in the folder tab view. */

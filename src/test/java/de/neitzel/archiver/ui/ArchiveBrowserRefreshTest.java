@@ -17,6 +17,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /** Exercises archive browser refresh behavior using isolated fixtures. */
 class ArchiveBrowserRefreshTest {
+
+    /** Creates the ArchiveBrowserRefreshTest fixture. */
+    ArchiveBrowserRefreshTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path directory;
 

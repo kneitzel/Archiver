@@ -13,6 +13,10 @@ import javafx.scene.control.ListView;
 @Named
 @ViewModelClass(MailDialog.Controls.class)
 public final class MailControls implements HasViewModel {
+
+    /** Creates an instance of {@code MailControls}. */
+    public MailControls() {}
+
     /** FXML list view for accounts in the mail controls view. */
     @FXML private ListView<Account> accounts;
     /** FXML button for configure in the mail controls view. */

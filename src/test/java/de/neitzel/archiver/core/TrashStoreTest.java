@@ -10,6 +10,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises trash store behavior using isolated fixtures. */
 class TrashStoreTest {
+
+    /** Creates the TrashStoreTest fixture. */
+    TrashStoreTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
 

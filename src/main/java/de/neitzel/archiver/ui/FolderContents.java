@@ -622,6 +622,10 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
     @Singleton
     @ViewModelClass(MenuCommands.class)
     public static final class MenuController implements HasViewModel {
+
+        /** Creates an instance of {@code MenuController}. */
+        public MenuController() {}
+
         /** Transient menu attached to the selected trash row. */
         @FXML private ContextMenu menu;
         /** FXML menu item for slideshow in the folder contents view. */

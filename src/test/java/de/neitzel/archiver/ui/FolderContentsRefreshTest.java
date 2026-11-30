@@ -15,6 +15,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /** Exercises folder contents refresh behavior using isolated fixtures. */
 class FolderContentsRefreshTest {
+
+    /** Creates the FolderContentsRefreshTest fixture. */
+    FolderContentsRefreshTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
 

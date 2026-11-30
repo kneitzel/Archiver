@@ -9,6 +9,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises mail file actions behavior using isolated fixtures. */
 class MailFileActionsTest {
+
+    /** Creates the MailFileActionsTest fixture. */
+    MailFileActionsTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path root;
 

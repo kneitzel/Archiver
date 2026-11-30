@@ -32,6 +32,10 @@ import lombok.experimental.Accessors;
 @Singleton
 @ViewModelClass(ImportForm.DraftViewModel.class)
 public final class ImportForm implements HasViewModel {
+
+    /** Creates an instance of {@code ImportForm}. */
+    public ImportForm() {}
+
     /** Bound FXML form receiving updates from the current model. */
     @FXML @Getter(lombok.AccessLevel.PACKAGE) private GridPane form;
     /** FXML combo box for folders in the import form view. */

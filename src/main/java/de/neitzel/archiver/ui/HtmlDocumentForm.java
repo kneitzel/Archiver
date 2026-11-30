@@ -13,6 +13,10 @@ import lombok.Setter;
 /** Owns the viewer and its asynchronous loads for the lifetime of one HTML document tab. */
 @Singleton
 public final class HtmlDocumentForm implements AutoCloseable {
+
+    /** Creates an instance of {@code HtmlDocumentForm}. */
+    public HtmlDocumentForm() {}
+
     /** FXML HTML viewer for article in the HTML document form view. */
     @FXML @Getter(lombok.AccessLevel.PACKAGE) private HtmlViewer article;
 
