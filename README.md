@@ -1,6 +1,6 @@
 # Archiver
 
-Archiver ist eine eigenständige JavaFX-Anwendung für verzeichnisbasierte Archive. Sie öffnet Ordnerarchive, verwaltet Archiveinträge und Tags und bietet einen gemeinsamen Ablagedialog für Dateien und SingleFile-Exporte. Die [Produktspezifikation](https://gitea.neitzel.de/konrad/workspace-java/src/branch/main/docs/issues/2026-11-20-mailarchive-universelles-archiv/spec.md) beschreibt die weiteren Ausbauschritte.
+Archiver ist eine eigenständige JavaFX-Anwendung für verzeichnisbasierte Archive. Sie öffnet Ordnerarchive, verwaltet Archiveinträge und Tags und bietet einen gemeinsamen Ablagedialog für Dateien und SingleFile-Exporte.
 
 ## Archiv öffnen
 
@@ -34,7 +34,7 @@ Unter **Bearbeiten → Suchen …** ergänzt **Gelöschte Dateien einbeziehen** 
 
 **Papierkorb leeren …** entfernt nach einer gesonderten Bestätigung Dateien, Metadaten und Suchdaten endgültig. Fehlgeschlagene Löschungen bleiben mit einer Fehlermeldung gelistet und werden beim erneuten Leeren oder beim nächsten beschreibbaren Öffnen wieder versucht. Ein in der Archivdatenbank gespeichertes Operationsjournal ermöglicht, unterbrochene Papierkorbverschiebungen und Wiederherstellungen beim nächsten Öffnen abzuschließen. Ein Archiv mit noch offenen Operationen muss dafür zunächst beschreibbar geöffnet werden. Die Pfade bleiben relativ zur Archivwurzel, sodass der Papierkorb mit dem Archiv umziehen kann.
 
-Die [lokalen KI-Ablagevorschläge](https://gitea.neitzel.de/konrad/workspace-java/src/branch/main/docs/issues/2026-11-20-mailarchive-universelles-archiv/ki-ablagevorschlaege.md) sind als zukünftiges Feature dokumentiert. Die Umsetzung ist zurückgestellt.
+Die lokalen KI-Ablagevorschläge sind als zukünftiges Feature dokumentiert. Die Umsetzung ist zurückgestellt.
 
 ## Mailkonto anlegen und abgleichen
 
@@ -195,7 +195,7 @@ Archiver liest eine UTF-8-JSON-Datei namens `.config` direkt im jeweiligen Ordne
 
 Der Paketbuild verwendet JDK 25 mit aktuellem Wartungsstand und JavaFX 27.0.1.1. Die Version der OpenJFX-Module ist unabhängig vom eingebundenen NeitzelLib-Snapshot im POM festgelegt.
 
-Mit einem vollständigen JDK 25 auf dem Zielbetriebssystem bauen. Maven bezieht NeitzelLib 1.0.8 aus der Gitea-Registry.
+Mit einem vollständigen JDK 25 auf dem Zielbetriebssystem bauen. Maven bezieht NeitzelLib 1.0.8 aus dem auf GitHub gehosteten Maven-Repository.
 
 ```sh
 ./mvnw -pl fx-test -am -Dtest=FxFixtureTest -Dsurefire.failIfNoSpecifiedTests=false install
@@ -217,3 +217,7 @@ Ein SingleFile-Export kann auch beim Start übergeben werden. Ohne angegebenes A
 ```sh
 Archiver --singlefile /Pfad/Seite.html /Pfad/Archiv
 ```
+
+## Lizenz
+
+Dieses Projekt steht unter der [MIT-Lizenz](LICENSE).
