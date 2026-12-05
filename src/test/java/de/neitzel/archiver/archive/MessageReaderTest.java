@@ -73,6 +73,7 @@ class MessageReaderTest {
         byte[] original = Files.readAllBytes(eml);
         var reader = new MessageReader();
         var preview = reader.preview(eml);
+        moveAwayAndBack(eml);
         assertEquals("Grüße", preview.headers().subject());
         assertTrue(preview.headers().sender().contains("Hanna Müller"));
         assertTrue(preview.plain().contains("Grüße zur Zahlung"));
@@ -90,13 +91,21 @@ class MessageReaderTest {
         assertEquals("grüsse.bin", attachment.name());
         Path target = temporary.resolve("saved.bin");
         reader.saveAttachment(eml, preview, attachment, target);
+        moveAwayAndBack(eml);
         assertEquals("abc", Files.readString(target));
         assertThrows(IOException.class, () -> reader.saveAttachment(eml, preview, attachment, target));
         assertArrayEquals(original, Files.readAllBytes(eml));
 
         var projection = reader.index(eml);
+        moveAwayAndBack(eml);
         assertTrue(projection.body().contains("Grüße zur Zahlung"));
         assertFalse(projection.body().contains("HTML-Alternative"));
+        assertEquals("Grüße", reader.subject(eml));
+        moveAwayAndBack(eml);
+        assertEquals("Grüße", reader.headers(eml).subject());
+        moveAwayAndBack(eml);
+        assertTrue(reader.searchContent(eml).text().contains("Grüße zur Zahlung"));
+        moveAwayAndBack(eml);
         Files.writeString(eml, "Subject: Changed\n\nChanged");
         assertThrows(IOException.class, () -> reader.saveAttachment(
                 eml, preview, attachment, temporary.resolve("stale.bin")));
@@ -117,5 +126,16 @@ class MessageReaderTest {
                 """);
         var index = new MessageReader().index(file);
         assertEquals("Fahrt & Hotel", index.body());
+    }
+
+    /**
+     * Verifies that the reader released the file before returning, as required for moves on Windows.
+     *
+     * @param file original message to move
+     * @throws IOException if the file cannot be moved
+     */
+    private static void moveAwayAndBack(Path file) throws IOException {
+        Path moved = Files.move(file, file.resolveSibling("moved.eml"));
+        Files.move(moved, file);
     }
 }
