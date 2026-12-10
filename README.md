@@ -141,7 +141,7 @@ Für die Einzelvorschau `HtmlDocument.fxml` oder `DocumentDetails.fxml` direkt m
 Die Dokumentdetails verwenden für jeden vergebenen Tag die Component `DocumentTag.fxml`. In deren **Form controls** lässt sich **TagChip #chip** gestalten. Nach Speichern und erneutem Build der Dokumentdetails erscheint die Änderung an allen Chips. Der Schreibschutz blendet × aus. Während eines laufenden Vorgangs sind Eingabe und Chips gesperrt.
 
 
-Das Beispiel verwendet die produktiven Ansichten [HtmlDocument.fxml](src/main/resources/de/neitzel/archiver/ui/HtmlDocument.fxml) und [DocumentDetails.fxml](src/main/resources/de/neitzel/archiver/ui/DocumentDetails.fxml). Die Provider liefern für NeitzelLib 1.0.8 verwaltete `ViewDependencies`. Die Beispieldateien liegen in einem temporären Verzeichnis, Tagänderungen gelten für die Vorschau-Sitzung.
+Das Beispiel verwendet die produktiven Ansichten [HtmlDocument.fxml](src/main/resources/de/neitzel/archiver/ui/HtmlDocument.fxml) und [DocumentDetails.fxml](src/main/resources/de/neitzel/archiver/ui/DocumentDetails.fxml). Die Provider liefern für NeitzelLib 1.0.11 verwaltete `ViewDependencies`. Die Beispieldateien liegen in einem temporären Verzeichnis, Tagänderungen gelten für die Vorschau-Sitzung.
 
 Das Beispiel **HTML · Viewer-Zuordnung mit lokalen Medien** zeigt die Bildabrufe für Rechnung und Lieferschein getrennt. Einen zweiten HtmlViewer vor dem Medienbutton einfügen, damit seine `fx:id` beim Laden der FXML bereits verfügbar ist. Unter **Form controls** den **HtmlMediaButton** wählen, bei **viewer** das Ziel auswählen und **Set property** klicken. **Reset property** entfernt die Zuordnung. Das Beispiel liefert nur Bilder vom eigenen lokalen Server.
 
@@ -193,15 +193,9 @@ Archiver liest eine UTF-8-JSON-Datei namens `.config` direkt im jeweiligen Ordne
 
 ## Bauen und starten
 
-Der Paketbuild verwendet JDK 25 mit aktuellem Wartungsstand und JavaFX 27.0.1.1. Die Version der OpenJFX-Module ist unabhängig vom eingebundenen NeitzelLib-Snapshot im POM festgelegt.
+Der Paketbuild verwendet JDK 25 mit aktuellem Wartungsstand und JavaFX 27.0.1.1. Die Version der OpenJFX-Module ist unabhängig vom eingebundenen NeitzelLib-Release im POM festgelegt.
 
-Mit einem vollständigen JDK 25 auf dem Zielbetriebssystem bauen. Maven bezieht NeitzelLib 1.0.8 aus der Gitea-Maven-Registry.
-
-```sh
-./mvnw -pl fx-test -am -Dtest=FxFixtureTest -Dsurefire.failIfNoSpecifiedTests=false install
-```
-
-Dieser gezielte Lauf funktioniert auch ohne Desktop. Archiver und der Designer-Build für Archiver müssen dasselbe lokale Maven-Repository verwenden. Unter Windows heißt der Maven-Wrapper `mvnw.cmd`. Führe anschließend im Archiver-Checkout aus:
+Mit einem vollständigen JDK 25 auf dem Zielbetriebssystem bauen. Maven bezieht NeitzelLib 1.0.11 aus der Gitea-Maven-Registry. Unter Windows heißt der Maven-Wrapper `mvnw.cmd`. Führe im Archiver-Checkout aus:
 
 ```sh
 ./mvnw verify
