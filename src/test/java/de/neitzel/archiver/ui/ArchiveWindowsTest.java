@@ -117,7 +117,8 @@ class ArchiveWindowsTest {
                 assertNull(stages[1].getScene().lookup("#document-details"));
                 openRecent(stages[1], first);
             });
-            await(() -> isReady(stages[1], "Erstes Archiv"));
+            // The reopened writable archive must finish its SQLite transaction before fixture cleanup.
+            await(() -> isReady(stages[1], "Erstes Archiv") && !item(stages[1], "Neu einlesen").isDisable());
         } finally {
             priority.endRead();
             fx(() -> {
