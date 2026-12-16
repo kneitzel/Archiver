@@ -288,7 +288,10 @@ class ArchivePriorityTest {
             browser[0].start(stage[0]);
         });
         try {
-            await(() -> grid(stage[0]).lookupAll(".entry-tags").size() == 2);
+            // Cached rows can appear before the scan has verified their identities.
+            await(() -> !menuItem(stage[0], "Neu einlesen").isDisable()
+                    && grid(stage[0]).stateProperty().get().phase() == de.neitzel.grid.GridCoordinator.Phase.READY
+                    && grid(stage[0]).lookupAll(".entry-tags").size() == 2 && tagCellShows(stage[0], "Beleg"));
             var input = new AutoCompleteTextField[1];
             fx(() -> {
                 var grid = grid(stage[0]);
@@ -381,13 +384,15 @@ class ArchivePriorityTest {
         });
         try {
             await(() -> {
-                if (menuItem(stage[0], "Datei importieren …").isDisable()) return false;
+                // Import drafts are available during indexing, while moves require a completed scan.
+                if (menuItem(stage[0], "Neu einlesen").isDisable()) return false;
                 var state = grid(stage[0]).stateProperty().get();
                 return state.phase() == de.neitzel.grid.GridCoordinator.Phase.READY
                         && state.result().rows().stream().map(row -> row.model().entry())
                                 .anyMatch(entry -> entry != null && entry.name().equals("Start.md") && !entry.provisional());
             });
             fx(() -> {
+                assertFalse(menuItem(stage[0], "Datei importieren …").isDisable());
                 grid(stage[0]).select(grid(stage[0]).stateProperty().get().result().rows().getFirst().key());
                 var move = menuItem(stage[0], "Verschieben oder umbenennen …");
                 assertFalse(move.isDisable());
