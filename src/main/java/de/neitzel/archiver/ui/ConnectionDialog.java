@@ -32,7 +32,7 @@ final class ConnectionDialog {
      * @return application context used to resolve the view and its dependencies
      */
     private static ApplicationContext controllers() {
-        var context = new ApplicationContext(ConnectionForm.class);
+        var context = ArchiveViews.controllers();
         context.addSingleton(Localizer.class, MailLanguage.LANGUAGES);
         return context;
     }

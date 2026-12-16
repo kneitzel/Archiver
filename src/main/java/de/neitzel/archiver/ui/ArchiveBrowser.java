@@ -36,7 +36,6 @@ import de.neitzel.fx.view.LoadedView;
 import de.neitzel.fx.view.ViewLoader;
 import de.neitzel.fx.view.ViewModel;
 import de.neitzel.fx.view.ViewModelContext;
-import de.neitzel.injection.ApplicationContext;
 import javafx.beans.Observable;
 import javafx.beans.binding.Bindings;
 import javafx.beans.property.ObjectProperty;
@@ -49,6 +48,7 @@ import javafx.application.Platform;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.concurrent.Task;
 import javafx.event.ActionEvent;
+import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.image.Image;
 import javafx.scene.control.Alert;
@@ -76,6 +76,7 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
+import javafx.stage.Popup;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import javafx.stage.WindowEvent;
@@ -94,7 +95,31 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     /** Observable folder selected used by archive browser. */
     private final SimpleBooleanProperty folderSelected = new SimpleBooleanProperty();
     /** Observable can close archive used by archive browser. */
-    private final SimpleBooleanProperty canCloseArchive = new SimpleBooleanProperty(true);
+    private final SimpleBooleanProperty canCloseArchive = new SimpleBooleanProperty();
+    /** Canonical reservation before any journal or catalog write. */
+    private Path reserved;
+    /** Pending automatic restore, superseded by explicit requests. */
+    private boolean restoring = true;
+    /** Close request deferred to the end of the critical operation. */
+    private Runnable pendingClose;
+    /** Verified previous catalog for folders still awaiting a live listing. */
+    private Snapshot cached;
+    /** Latest background phase, independent of selection and preference updates. */
+    private String phase = "";
+    /** Normal document tabs, including previews whose identity has since been verified. */
+    private final Map<Dockable, DocumentDetails> normalTabs = new HashMap<>();
+    /** Active import drafts kept through a retry. */
+    private final Set<ImportDialog> drafts = new HashSet<>();
+    /** Last metadata changes made while extraction was in progress. */
+    private final Map<String, List<String>> editedTags = new HashMap<>();
+    /** True when a preferences change superseded the initial settings read. */
+    private boolean preferenceEdited;
+    /** Whether the complete root listing is available. */
+    private boolean rootListed;
+    /** Guard for the initial recovery and listing workers. */
+    private boolean recovered;
+    /** Whether to initialize the root tab when the first response arrives. */
+    private boolean firstListing;
     /** View-model context shared by components of the archive window. */
     private final ViewModelContext windowModels = new ViewModelContext();
     /** Loaded FXML instance owning the window controller and its models. */
@@ -106,6 +131,8 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     private final Map<Dockable, FolderContents> folderTabs = new java.util.LinkedHashMap<>();
     /** Collection of document details maintained by archive browser. */
     private final Set<DocumentDetails> documentDetails = new HashSet<>();
+    /** Tag editor anchored to a file cell, retained while its grid rows refresh. */
+    private Popup tagPopup;
     /** Lookup of picture tabs maintained by archive browser. */
     private final Map<Dockable, DocumentDetails> pictureTabs = new java.util.LinkedHashMap<>();
     /** Folder tab receiving window-level actions. */
@@ -116,8 +143,14 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     private long documentTabSequence;
     /** Visibility expression for folder entries. */
     private String hiddenFiles = UserSettings.DEFAULT_HIDDEN_FILES;
-    /** Collection of hidden entries maintained by archive browser. */
-    private Set<String> hiddenEntries = Set.of();
+    /** Inactive folder tabs waiting for their next visible update. */
+    private final Set<FolderContents> deferredTabs = new HashSet<>();
+    /** Stable tree nodes allow navigation and expansion to survive catalog changes. */
+    private final Map<String, TreeItem<Folder>> treeItems = new HashMap<>();
+    /** Latest background projection of the catalog. */
+    private CatalogView projection;
+    /** Rejects a previous filter or inventory result. */
+    private long revision;
     /** Status text shared between the running archive operation and the window model. */
     private final StringProperty operationStatus = new SimpleStringProperty("Öffne einen Ordner als Archiv.");
     /** Blocks conflicting window commands while a background archive operation runs. */
@@ -169,7 +202,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
 
     /** Initializes the archive browser. */
     public ArchiveBrowser() {
-        this(new java.util.LinkedHashSet<>(), MailLanguage.SETTINGS, new FolderViewSettings(MailLanguage.SETTINGS));
+        this(new java.util.LinkedHashSet<>(), UserSettings.DEFAULT, new FolderViewSettings(UserSettings.DEFAULT));
     }
 
     /**
@@ -188,6 +221,8 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     /** {@inheritDoc} */
     @Override
     public void start(Stage window) {
+        readPreferences();
+        MailLanguage.restore();
         initializeWindow(window);
         startArguments();
     }
@@ -201,18 +236,14 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         stage = window;
         windows.add(this);
         stage.addEventFilter(WindowEvent.WINDOW_CLOSE_REQUEST, event -> {
-            if (operationBusy.get() || foregroundReads > 0) event.consume();
+            if (operationBusy.get()) {
+                event.consume();
+                deferClose(workspace::quit);
+            }
         });
         stage.addEventHandler(WindowEvent.WINDOW_HIDDEN, event -> disposeWindow());
         stage.getIcons().add(new Image(ArchiveBrowser.class.getResource("/icon.png").toExternalForm()));
-        try {
-            var expression = settings.hiddenFiles();
-            java.util.regex.Pattern.compile(expression);
-            hiddenFiles = expression;
-        } catch (IOException | IllegalArgumentException failure) {
-            operationStatus.set("Versteckte Dateien konnten nicht geladen werden · " + failure.getMessage());
-        }
-        var context = new ApplicationContext(ArchiveWindowController.class);
+        var context = ArchiveViews.controllers();
         try {
             windowView = ViewLoader.loadWithDependencies(ArchiveBrowser.class.getResource("ArchiveWindow.fxml"), this,
                     ArchiveViews.dependencies(context), windowModels);
@@ -314,41 +345,59 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      * @param readOnly whether archive writes are disallowed
      */
     private void restoreArchive(boolean readOnly) {
-        try {
-            var recent = settings.archives();
-            if (!recent.isEmpty()) {
-                var last = recent.getFirst();
-                if (Files.isDirectory(last.path())) {
-                    openArchive(last.path(), readOnly || last.readOnly(), null);
-                } else {
-                    operationStatus.set("Das zuletzt geöffnete Archiv ist derzeit nicht verfügbar.");
-                }
+        Thread.ofVirtual().name("archiver-restore").start(() -> {
+            try {
+                var history = settings.archives();
+                if (history.isEmpty()) return;
+                var last = history.getFirst();
+                boolean available = Files.isDirectory(last.path());
+                Platform.runLater(() -> {
+                    if (!restoring || !windows.contains(this)) return;
+                    if (available) openArchive(last.path(), readOnly || last.readOnly(), null);
+                    else operationStatus.set("Das zuletzt geöffnete Archiv ist derzeit nicht verfügbar.");
+                });
+            } catch (IOException failure) {
+                Platform.runLater(() -> {
+                    if (restoring && windows.contains(this)) operationStatus.set(failure.getMessage());
+                });
             }
-        } catch (IOException failure) {
-            error("Archivhistorie konnte nicht geladen werden", failure.getMessage());
-        }
+        });
+    }
+
+    /** Overlaps settings lookup with JavaFX construction. */
+    private void readPreferences() {
+        Thread.ofVirtual().name("archiver-preferences").start(() -> {
+            try {
+                var expression = settings.hiddenFiles();
+                java.util.regex.Pattern.compile(expression);
+                Platform.runLater(() -> {
+                    if (!preferenceEdited && windows.contains(this) && !hiddenFiles.equals(expression)) {
+                        hiddenFiles = expression;
+                        refreshContents();
+                    }
+                });
+                settings.archives();
+            } catch (IOException | IllegalArgumentException failure) {
+                Platform.runLater(() -> {
+                    if (windows.contains(this) && !canCloseArchive.get()) operationStatus.set(failure.getMessage());
+                });
+            }
+        });
     }
 
     /** {@inheritDoc} */
     @Override
     public void populateRecent(Menu recent) {
         recent.getItems().clear();
-        try {
-            for (var location : settings.archives()) {
-                var entry = new MenuItem(location.path() + (location.readOnly() ? " (schreibgeschützt)" : ""));
-                entry.setDisable(!Files.isDirectory(location.path()));
-                entry.setOnAction(event -> openArchive(location.path(), location.readOnly(), null));
-                recent.getItems().add(entry);
-            }
-            if (recent.getItems().isEmpty()) {
-                var empty = new MenuItem("Keine zuletzt geöffneten Archive");
-                empty.setDisable(true);
-                recent.getItems().add(empty);
-            }
-        } catch (IOException failure) {
-            var unavailable = new MenuItem("Archivhistorie konnte nicht geladen werden");
-            unavailable.setDisable(true);
-            recent.getItems().add(unavailable);
+        for (var location : settings.recent()) {
+            var entry = new MenuItem(location.path() + (location.readOnly() ? " (schreibgeschützt)" : ""));
+            entry.setOnAction(event -> openArchive(location.path(), location.readOnly(), null));
+            recent.getItems().add(entry);
+        }
+        if (recent.getItems().isEmpty()) {
+            var empty = new MenuItem("Keine zuletzt geöffneten Archive");
+            empty.setDisable(true);
+            recent.getItems().add(empty);
         }
     }
 
@@ -368,12 +417,17 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
                 error("Ungültiger regulärer Ausdruck", failure.getDescription());
             }
         });
-        dialog.showAndWait().ifPresent(expression -> run("Einstellung wird gespeichert …", () -> {
-            settings.rememberHiddenFiles(expression);
-            return expression;
-        }, saved -> {
-            hiddenFiles = saved;
-            refreshContents();
+        dialog.showAndWait().ifPresent(expression -> Thread.ofVirtual().name("archiver-save-settings").start(() -> {
+            try {
+                settings.rememberHiddenFiles(expression);
+                Platform.runLater(() -> windows.forEach(window -> {
+                    window.preferenceEdited = true;
+                    window.hiddenFiles = expression;
+                    window.refreshContents();
+                }));
+            } catch (IOException failure) {
+                Platform.runLater(() -> { if (windows.contains(this)) reportFailure(failure); });
+            }
         }));
     }
 
@@ -383,7 +437,9 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      * @return the command that activates the archive overview
      */
     private MenuItem overviewItem() {
-        return item("Archivübersicht anzeigen", this::showOverview);
+        var item = new MenuItem("Archivübersicht anzeigen");
+        item.setOnAction(event -> showOverview());
+        return item;
     }
 
     /** Activates the overview in the current docking workspace. */
@@ -403,7 +459,16 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         var close = new MenuItem("Fenster schließen");
         close.setAccelerator(new KeyCodeCombination(KeyCode.W, KeyCombination.SHORTCUT_DOWN));
         close.setOnAction(event -> window.fireEvent(new WindowEvent(window, WindowEvent.WINDOW_CLOSE_REQUEST)));
-        var menu = new MenuBar(new Menu("Archiv", null, overviewItem(), closeArchiveItem(), close),
+        var recent = new Menu("Zuletzt geöffnet");
+        var archiveMenu = new Menu("Archiv", null, new MenuItem("Archiv öffnen …"),
+                new MenuItem("Schreibgeschützt öffnen …"), recent, overviewItem(), closeArchiveItem(), close);
+        archiveMenu.getItems().get(0).setOnAction(event -> chooseArchive(false));
+        archiveMenu.getItems().get(1).setOnAction(event -> chooseArchive(true));
+        archiveMenu.setOnShowing(event -> populateRecent(recent));
+        var settingsItem = new MenuItem("Einstellungen …");
+        settingsItem.setOnAction(event -> editPreferences());
+        archiveMenu.getItems().add(settingsItem);
+        var menu = new MenuBar(archiveMenu,
                 new Menu("Bearbeiten", null, findItem(window)));
         menu.setUseSystemMenuBar(true);
         return menu;
@@ -418,7 +483,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     private MenuItem findItem(Window window) {
         var find = new MenuItem("Suchen …");
         find.setAccelerator(new KeyCodeCombination(KeyCode.F, KeyCombination.SHORTCUT_DOWN));
-        var command = new Command(archiveVisible.and(initialScan.not()), () -> findIn(window));
+        var command = new Command(archiveVisible, () -> findIn(window));
         var registration = CommandBindings.bind(find, command);
         window.addEventHandler(WindowEvent.WINDOW_HIDDEN, event -> registration.close());
         return find;
@@ -439,7 +504,8 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
             var tab = visible.get();
             workspace.activate(tab.getKey().getId().value());
             tab.getValue().showFind();
-        } else if (window == stage) {
+        } else {
+            stage.toFront();
             showOverview();
             folderTabs.get(overview).showFind();
         }
@@ -474,9 +540,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     private void chooseArchive(boolean readOnly, Path incoming) {
         var chooser = new DirectoryChooser();
         chooser.setTitle(readOnly ? "Archiv schreibgeschützt öffnen" : "Archiv öffnen");
-        if (archive != null && Files.isDirectory(archive.getRoot())) {
-            chooser.setInitialDirectory(archive.getRoot().toFile());
-        }
+        restoring = false;
         var directory = chooser.showDialog(stage);
         if (directory != null) {
             openArchive(directory.toPath(), readOnly, incoming);
@@ -491,8 +555,10 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      * @param incoming new observation to compare with the stored value
      */
     private void openArchive(Path path, boolean readOnly, Path incoming) {
-        if (archive != null) {
+        restoring = false;
+        if (canCloseArchive.get()) {
             var additional = new ArchiveBrowser(windows, settings, folderViewSettings);
+            additional.hiddenFiles = hiddenFiles;
             additional.initializeWindow(new Stage());
             additional.loadArchive(path, readOnly, incoming, true);
         } else {
@@ -509,59 +575,140 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      * @param closeOnFailure whether to close the newly opened window when loading fails
      */
     private void loadArchive(Path path, boolean readOnly, Path incoming, boolean closeOnFailure) {
-        record Opened(LocalArchive archive, LocalArchive.FolderListing root, IOException settingsFailure) {}
-        String previousTitle = stage.getTitle();
+        canCloseArchive.set(true);
+        initialScan.set(true);
+        browsingDuringScan.set(true);
+        rootListed = false;
+        recovered = false;
+        firstListing = true;
+        phase = "Archivordner lesen …";
+        operationStatus.set(phase);
         stage.setTitle(archiveTitle(path.toAbsolutePath().normalize(), readOnly));
-        runWithProgress("Archivordner lesen …", progress -> {
-            var opened = LocalArchive.openForBrowsing(path, readOnly);
-            try {
-                var root = opened.readFolder("");
-                IOException settingsFailure = null;
-                try {
-                    settings.rememberArchive(opened.getRoot(), opened.isReadOnly());
-                    folderViewSettings.initialize(opened);
-                } catch (IOException failure) {
-                    settingsFailure = failure;
-                }
-                return new Opened(opened, root, settingsFailure);
-            } catch (Exception failure) {
-                try {
-                    opened.close();
-                } catch (Exception closing) {
-                    failure.addSuppressed(closing);
-                }
-                throw failure;
+        var session = scanPriority;
+        background(() -> LocalArchive.openForBrowsing(path, readOnly), opened -> {
+            var existing = windows.stream().filter(window -> opened.getRoot().equals(window.reserved)).findFirst();
+            if (existing.isPresent()) {
+                closeArchive(opened);
+                var other = existing.get();
+                other.stage.toFront();
+                if (incoming != null) other.pendingImports.add(incoming);
+                other.offerImports();
+                if (closeOnFailure) workspace.quit();
+                else closeCurrentArchive();
+                return;
             }
-        }, opened -> {
-            archive = opened.archive();
-            catalogSnapshot.set(null);
-            mailAccounts = null;
-            catalogRefreshFailed = false;
-            canWrite.set(false);
-            initialScan.set(true);
-            folderListings.put("", opened.root());
-            folders.setRoot(null);
-            folderTabs.keySet().stream().filter(tab -> tab != overview).toList().forEach(workspace::close);
-            showOverview();
-            var initialContents = folderTabs.get(overview);
-            initialContents.closeFind();
-            initialContents.open(opened.root().folder());
-            overview.setTitle("Archiv");
-            if (opened.settingsFailure() != null) {
-                error("Archiveinstellungen konnten nicht übernommen werden", opened.settingsFailure().getMessage());
-            }
-            Runnable finished = () -> {
-                if (incoming != null) {
-                    showImport(incoming, true);
-                }
+            reserved = opened.getRoot();
+            archive = opened;
+            canWrite.set(!opened.isReadOnly());
+            if (incoming != null) pendingImports.add(incoming);
+            rememberLocation(opened, session);
+            Runnable ready = () -> {
+                if (!rootListed || !recovered) return;
+                browsingDuringScan.set(false);
+                scanArchive(false);
             };
+            background(() -> opened.readFolder("", page -> Platform.runLater(() -> {
+                if (session == scanPriority && !rootListed && cached == null) displayRoot(page);
+            }), session::checkOpen), root -> {
+                rootListed = true;
+                displayRoot(root);
+                ready.run();
+            }, failure -> openFailed(failure, closeOnFailure));
+            background(() -> {
+                opened.recover();
+                session.checkOpen();
+                return null;
+            }, ignored -> {
+                recovered = true;
+                background(opened::cachedSnapshot, result -> {
+                    if (initialScan.get()) result.ifPresent(previous -> {
+                        cached = previous;
+                        if (rootListed) showFolderListings();
+                        else {
+                            show(previous);
+                            offerImports();
+                        }
+                    });
+                }, failure -> { /* The scan reports a damaged database through the retry status. */ });
+                ready.run();
+            }, failure -> {
+                browsingDuringScan.set(false);
+                scanFailure(failure);
+            });
+        }, failure -> openFailed(failure, closeOnFailure));
+    }
+
+    /** Displays live data before hashing; partial pages do not establish folder coverage.
+     * @param root direct children
+     */
+    private void displayRoot(LocalArchive.FolderListing root) {
+        if (firstListing) {
+            firstListing = false;
+            if (snapshot() == null) {
+                showOverview();
+                var contents = folderTabs.get(overview);
+                contents.closeFind();
+                contents.open(root.folder());
+            }
+        }
+        if (rootListed) {
+            folderListings.put("", root);
             showFolderListings();
-            scanArchive(false, finished);
-        }, failure -> {
-            stage.setTitle(previousTitle);
-            reportFailure(failure);
-            if (closeOnFailure && windows.size() > 1) workspace.quit();
-        });
+        } else {
+            var known = new ArrayList<Folder>();
+            known.add(root.folder());
+            known.addAll(root.directories());
+            show(new Snapshot(known, root.files(), 0, List.of()));
+        }
+        offerImports();
+        updateStatus();
+    }
+
+    /** Keeps safe navigation and retry available after an interrupted scan.
+     * @param failure cause of the scan failure
+     */
+    private void scanFailure(Throwable failure) {
+        browsingDuringScan.set(false);
+        catalogRefreshFailed = true;
+        phase = "Einlesen fehlgeschlagen · " + failure.getMessage() + " · Mit „Neu einlesen“ erneut versuchen";
+        updateStatus();
+    }
+
+    /** Background reader and content evidence.
+     * @param entry verified preview
+     * @param prepared resources
+     */
+    private record Preview(Entry entry, DocumentViews.Prepared prepared) {}
+
+    /** Pending SingleFile startup requests for this session. */
+    private final List<Path> pendingImports = new ArrayList<>();
+
+    /** Starts queued drafts once their initial folder can be displayed. */
+    private void offerImports() {
+        if (snapshot() == null) return;
+        while (!pendingImports.isEmpty()) showImport(pendingImports.removeFirst(), true);
+    }
+
+    /** Persists history without delaying the first listing.
+     * @param opened current archive
+     * @param session session token
+     */
+    private void rememberLocation(LocalArchive opened, ScanPriority session) {
+        background(() -> {
+            session.checkOpen();
+            settings.rememberArchive(opened.getRoot(), opened.isReadOnly());
+            return null;
+        }, ignored -> {}, this::reportFailure);
+    }
+
+    /** Releases a failed reservation.
+     * @param failure opening error
+     * @param additional whether this is a secondary window
+     */
+    private void openFailed(Throwable failure, boolean additional) {
+        reportFailure(failure);
+        if (additional && windows.size() > 1) workspace.quit();
+        else closeCurrentArchive();
     }
 
     /**
@@ -571,13 +718,17 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      */
     private MenuItem closeArchiveItem() {
         var close = item("Archiv schließen", this::closeCurrentArchive);
-        close.disableProperty().bind(operationBusy.or(folders.rootProperty().isNull()));
+        close.disableProperty().bind(canCloseArchive.not());
         return close;
     }
 
     /** Releases the active archive and updates the window lifecycle. */
     private void closeCurrentArchive() {
-        if (archive == null || operationBusy.get() || foregroundReads > 0) return;
+        if (!canCloseArchive.get()) return;
+        if (operationBusy.get()) {
+            deferClose(this::closeCurrentArchive);
+            return;
+        }
         if (windows.size() > 1) {
             workspace.quit();
             return;
@@ -602,34 +753,62 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      * @param rebuild whether to reconstruct derived data even for unchanged files
      */
     private void scanArchive(boolean rebuild) {
-        scanArchive(rebuild, () -> {});
-    }
-
-    /**
-     * Starts a background inventory refresh and publishes progress to the window.
-     *
-     * @param rebuild whether to reconstruct derived data even for unchanged files
-     * @param finished callback observing completion of the operation
-     */
-    private void scanArchive(boolean rebuild, Runnable finished) {
+        if (archive == null || browsingDuringScan.get() || operationBusy.get()) return;
         browsingDuringScan.set(true);
+        initialScan.set(true);
+        if (trashPane != null) trashPane.update(snapshot(), false);
+        catalogRefreshFailed = false;
+        editedTags.clear();
         var priority = scanPriority;
         var source = archive;
-        runWithProgress(rebuild ? "Volltextindex wird neu aufgebaut …" : "Archiv im Hintergrund einlesen …",
-                progress -> source.refresh(rebuild, progress, priority::checkpoint), scanned -> {
-                    browsingDuringScan.set(false);
-                    catalogRefreshFailed = false;
-                    initialScan.set(false);
-                    folderListings.clear();
-                    canWrite.set(!source.isReadOnly());
-                    show(scanned);
-                    finished.run();
-                }, failure -> {
-                    browsingDuringScan.set(false);
-                    catalogRefreshFailed = true;
-                    operationStatus.set("Aktualisierung fehlgeschlagen");
-                    error("Archiv konnte nicht aktualisiert werden", failure.getMessage());
+        phase = "Archiv im Hintergrund einlesen …";
+        operationStatus.set(phase);
+        refreshDocumentDetails();
+        boolean opening = !folderListings.isEmpty();
+        boolean recoveryComplete = recovered;
+        background(() -> {
+            priority.checkOpen();
+            if (opening) {
+                if (!recoveryComplete) source.recover();
+                priority.checkOpen();
+                try { folderViewSettings.initialize(source); }
+                catch (IOException failure) {
+                    System.getLogger(ArchiveBrowser.class.getName()).log(System.Logger.Level.WARNING, "Anzeigeprofil", failure);
+                }
+            }
+            var last = new long[2];
+            return source.refresh(rebuild, message -> {
+                var now = System.nanoTime();
+                if (now - last[0] < 80_000_000L && message.contains(" · ")) return;
+                last[0] = now;
+                boolean advance = message.startsWith("Volltextindex prüfen") && now - last[1] > 750_000_000L;
+                if (advance) last[1] = now;
+                Platform.runLater(() -> {
+                    if (priority == scanPriority && browsingDuringScan.get()) {
+                        phase = message;
+                        if (advance && activeContents != null) activeContents.indexAdvanced();
+                        updateStatus();
+                    }
                 });
+            }, priority::checkpoint, verified -> Platform.runLater(() -> {
+                if (priority != scanPriority) return;
+                initialScan.set(false);
+                cached = null;
+                folderListings.clear();
+                show(verified);
+            }));
+        }, scanned -> {
+            browsingDuringScan.set(false);
+            phase = "";
+            if (!editedTags.isEmpty()) {
+                var entries = scanned.entries().stream().map(entry -> editedTags.containsKey(entry.id())
+                        ? entry.withTags(editedTags.get(entry.id())) : entry).toList();
+                scanned = new Snapshot(scanned.folders(), entries, scanned.newViolations(), scanned.pending(),
+                        scanned.serverBoundPaths(), scanned.deletedEntries(), scanned.trashItems(), scanned.mailAccountRoots());
+            }
+            show(scanned);
+            updateStatus();
+        }, this::scanFailure);
     }
 
     /**
@@ -660,16 +839,31 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
             error("Schreibgeschütztes Archiv", "Dateien können hier nur gelesen werden.");
             return;
         }
-        if (!Files.isRegularFile(file) || (singleFile && !file.getFileName().toString()
-                .toLowerCase(Locale.ROOT).matches(".+\\.html?"))) {
-            error("Import nicht möglich", singleFile ? "Bitte eine vorhandene HTML-Datei auswählen."
-                    : "Bitte eine vorhandene Datei auswählen.");
+        if (singleFile && !file.getFileName().toString().toLowerCase(Locale.ROOT).matches(".+\\.html?")) {
+            error("Import nicht möglich", "Bitte eine HTML-Datei auswählen.");
             return;
         }
-        var dialog = new ImportDialog(stage, archive, file, singleFile, orderedFolders(), selectedFolder());
-        if (dialog.showAndWait().orElse(false)) {
-            run("Archiv wird eingelesen …", archive::refresh, this::show);
-        }
+        var session = scanPriority;
+        var source = archive;
+        var dialog = new ImportDialog(stage, source, file, singleFile, orderedFolders(), selectedFolder());
+        dialog.guard(canWrite.and(initialScan.not()).and(browsingDuringScan.not()).and(operationBusy.not()),
+                session::checkOpen, operationBusy);
+        dialog.onWriteFinished(() -> {
+            if (pendingClose != null && session == scanPriority) Platform.runLater(() -> {
+                if (session == scanPriority && !operationBusy.get()) finishClose();
+            });
+        });
+        drafts.add(dialog);
+        var cleanup = dialog.getOnHidden();
+        dialog.setOnHidden(event -> {
+            cleanup.handle(event);
+            drafts.remove(dialog);
+            if (session != scanPriority || finishClose()) return;
+            if (Boolean.TRUE.equals(dialog.getResult())) {
+                run("Ablage wird aktualisiert …", () -> source.cachedSnapshot().orElseThrow(), this::showEdited);
+            }
+        });
+        dialog.show();
     }
 
     /** Starts a separate view for the current selection. */
@@ -737,7 +931,18 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         dialog.setTitle("Tags bearbeiten");
         dialog.setHeaderText(entry.path());
         dialog.setContentText("Tags, durch Kommas getrennt");
-        dialog.showAndWait().ifPresent(text -> updateEntries(() -> archive.setTags(entry, ImportDialog.splitTags(text))));
+        dialog.showAndWait().ifPresent(text -> {
+            var tags = ImportDialog.splitTags(text);
+            var source = archive;
+            run("Tags werden gespeichert …", () -> {
+                source.setTags(entry, tags);
+                return source.cachedSnapshot().orElseThrow();
+            }, updated -> {
+                if (browsingDuringScan.get()) updated.entries().stream().filter(e -> e.id().equals(entry.id()))
+                        .findFirst().ifPresent(e -> editedTags.put(e.id(), e.tags()));
+                showEdited(updated);
+            });
+        });
     }
 
     /** Opens the relocation workflow for the selected movable document. */
@@ -860,7 +1065,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     private void updateEntries(EntryEdit edit) {
         run("Archiv wird aktualisiert …", () -> {
             edit.save();
-            return archive.refresh();
+            return archive.cachedSnapshot().orElseThrow();
         }, this::showEdited);
     }
 
@@ -873,7 +1078,11 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         show(updated);
         // Reload after selection, tree and context-menu callbacks have finished.
         // Resolve the tabs at execution time so closed tabs are not reloaded.
-        Platform.runLater(() -> folderTabs.values().forEach(FolderContents::reload));
+        var session = scanPriority;
+        var active = activeContents;
+        Platform.runLater(() -> {
+            if (session == scanPriority && active != null && active == activeContents) active.reload();
+        });
     }
 
     /**
@@ -884,38 +1093,43 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     private void show(Snapshot updated) {
         var selection = folders.getSelectionModel().getSelectedItem();
         String selected = selection == null || selection.getValue() == null ? "" : selection.getValue().path();
-        var expanded = new java.util.HashSet<String>();
-        rememberExpanded(folders.getRoot(), expanded);
         catalogSnapshot.set(updated);
-
-        var items = new HashMap<String, TreeItem<Folder>>();
+        if (!drafts.isEmpty()) drafts.forEach(draft -> draft.destinations(orderedFolders()));
+        var children = new HashMap<String, List<TreeItem<Folder>>>();
         for (var folder : updated.folders()) {
-            var item = new TreeItem<>(folder);
-            item.setExpanded(folder.parent() == null || expanded.contains(folder.path()));
-            items.put(folder.path(), item);
-            if (folder.parent() != null) {
-                items.get(folder.parent()).getChildren().add(item);
-            }
+            var item = treeItems.computeIfAbsent(folder.path(), ignored -> new TreeItem<>(folder));
+            if (!folder.equals(item.getValue())) item.setValue(folder);
+            children.put(folder.path(), new ArrayList<>());
+            if (folder.parent() != null) children.get(folder.parent()).add(item);
         }
-        var byName = Comparator.comparing((TreeItem<Folder> item) -> item.getValue().name(),
-                String.CASE_INSENSITIVE_ORDER);
-        items.values().forEach(item -> {
-            item.getChildren().sort(byName);
-            if (initialScan.get() && !folderListings.containsKey(item.getValue().path())
-                    && item.getChildren().isEmpty()) item.getChildren().add(new TreeItem<>());
+        treeItems.keySet().retainAll(children.keySet());
+        var byName = Comparator.comparing((TreeItem<Folder> item) -> item.getValue().name(), String.CASE_INSENSITIVE_ORDER);
+        children.forEach((path, next) -> {
+            next.sort(byName);
+            var current = treeItems.get(path).getChildren();
+            if (initialScan.get() && !folderListings.containsKey(path) && next.isEmpty()) {
+                if (current.size() == 1 && current.getFirst().getValue() == null) return;
+                next.add(new TreeItem<>());
+            }
+            if (!current.equals(next)) current.setAll(next);
         });
-        var root = items.get("");
-        root.addEventHandler(TreeItem.<Folder>branchExpandedEvent(), event -> {
-            var expandedItem = event.getTreeItem();
-            if (expandedItem.getValue() != null) requestFolder(expandedItem.getValue());
-        });
-        folders.setRoot(root);
-        folders.getSelectionModel().select(items.getOrDefault(selected, items.get("")));
+        var root = treeItems.get("");
+        if (folders.getRoot() != root) {
+            root.setExpanded(true);
+            root.addEventHandler(TreeItem.<Folder>branchExpandedEvent(), event -> {
+                var value = event.getTreeItem().getValue();
+                if (value != null) requestFolder(value);
+            });
+            folders.setRoot(root);
+        }
+        var target = treeItems.getOrDefault(selected, root);
+        if (selection != target) folders.getSelectionModel().select(target);
         stage.setTitle(archiveTitle(archive.getRoot(), archive.isReadOnly()));
         refreshContents();
-        folderTabs.forEach((tab, contents) -> updated.folders().stream()
-                .filter(folder -> folder.path().equals(contents.folderPath())).findFirst()
-                .ifPresent(folder -> tab.setTitle(folder.name())));
+        folderTabs.forEach((tab, contents) -> {
+            var item = treeItems.get(contents.folderPath());
+            if (item != null) tab.setTitle(item.getValue().name());
+        });
     }
 
     /**
@@ -935,39 +1149,35 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         return "Archiver – " + location + (readOnly ? " · Schreibgeschützt" : "");
     }
 
-    /**
-     * Captures the folders expanded in the navigation tree.
-     *
-     * @param item entry targeted by the operation
-     * @param paths paths involved in the operation
-     */
-    private static void rememberExpanded(TreeItem<Folder> item, Set<String> paths) {
-        if (item != null && item.getValue() != null) {
-            if (item.isExpanded()) {
-                paths.add(item.getValue().path());
-            }
-            for (var child : item.getChildren()) {
-                rememberExpanded(child, paths);
-            }
-        }
-    }
-
     /** Refreshes open folder views against the latest archive state. */
     private void refreshContents() {
         if (snapshot() == null) return;
-        hiddenEntries = HiddenFiles.entries(snapshot(), hiddenFiles);
-        folderTabs.values().forEach(contents -> {
-            contents.setPartial(initialScan.get());
-            contents.update(archive, snapshot(), hiddenEntries);
-        });
+        var data = snapshot();
+        var expression = hiddenFiles;
+        long expected = ++revision;
+        Consumer<CatalogView> publish = result -> {
+            if (expected != revision) return;
+            projection = result;
+            folderTabs.values().forEach(contents -> {
+                if (contents != activeContents && contents.getScene() == null) {
+                    deferredTabs.add(contents);
+                } else {
+                    contents.setPartial(initialScan.get());
+                    contents.setIndexing(browsingDuringScan.get());
+                    contents.update(archive, result);
+                }
+            });
+            refreshDocumentDetails();
+        };
+        if (data.entries().size() < 200) publish.accept(CatalogView.create(data, expression));
+        else background(() -> CatalogView.create(data, expression), publish, this::reportFailure);
         trashButton.setText(snapshot().trashItems().isEmpty() ? "" : Integer.toString(snapshot().trashItems().size()));
-        if (trashPane != null) trashPane.update(snapshot(), !archive.isReadOnly());
-        refreshDocumentDetails();
+        if (trashPane != null) trashPane.update(snapshot(), !archive.isReadOnly() && !browsingDuringScan.get() && !initialScan.get());
     }
 
     /** Opens or activates the docked archive trash view. */
     private void showTrash() {
-        if (operationBusy.get() || snapshot() == null) return;
+        if (operationBusy.get() || snapshot() == null || initialScan.get() || browsingDuringScan.get()) return;
         if (trashTab == null) {
             trashPane = new TrashPane(operationBusy, new TrashPane.Actions() {
                 public void open(Entry entry) { showFile(entry, null); }
@@ -994,7 +1204,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      * @param remaining remaining byte or item allowance
      */
     private void restoreNext(java.util.ArrayDeque<LocalArchive.TrashItem> remaining) {
-        if (operationBusy.get() || archive == null || archive.isReadOnly() || remaining.isEmpty()) return;
+        if (operationBusy.get() || initialScan.get() || browsingDuringScan.get() || archive == null || archive.isReadOnly() || remaining.isEmpty()) return;
         var item = remaining.removeFirst();
         Path original = Path.of(item.originalPath());
         String parent = original.getParent() == null ? "" : original.getParent().toString().replace('\\', '/');
@@ -1026,7 +1236,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
 
     /** Permanently purges all retained trash entries. */
     private void emptyTrash() {
-        if (operationBusy.get() || archive == null || archive.isReadOnly() || snapshot().trashItems().isEmpty()) return;
+        if (operationBusy.get() || initialScan.get() || browsingDuringScan.get() || archive == null || archive.isReadOnly() || snapshot().trashItems().isEmpty()) return;
         var confirm = new Alert(Alert.AlertType.CONFIRMATION,
                 "Alle Einträge im Papierkorb werden endgültig gelöscht. Dieser Vorgang kann nicht rückgängig gemacht werden.",
                 ButtonType.OK, ButtonType.CANCEL);
@@ -1041,7 +1251,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      * @param items selected or retained items to process
      */
     private void purgeTrash(List<LocalArchive.TrashItem> items) {
-        if (operationBusy.get() || archive == null || archive.isReadOnly() || items.isEmpty()) return;
+        if (operationBusy.get() || initialScan.get() || browsingDuringScan.get() || archive == null || archive.isReadOnly() || items.isEmpty()) return;
         var confirm = new Alert(Alert.AlertType.CONFIRMATION,
                 String.join("\n", items.stream().map(LocalArchive.TrashItem::originalPath).toList())
                         + "\n\nDiese Einträge werden endgültig gelöscht, Ordner samt Inhalt. Dieser Vorgang kann nicht rückgängig gemacht werden.",
@@ -1054,7 +1264,15 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
 
     /** Reflects the latest operation or selection in the status display. */
     private void updateStatus() {
-        if (snapshot() == null || operationBusy.get()) return;
+        if (operationBusy.get() || snapshot() == null) return;
+        if (!phase.isEmpty()) {
+            var coverage = initialScan.get() ? (cached == null ? "Teilansicht · Dateinamen" : "Teilansicht · letzter Index")
+                    : "Katalog geprüft · Volltext teilweise";
+            var result = activeContents == null ? "" : activeContents.searchError().isEmpty()
+                    ? activeContents.resultSummary() : activeContents.searchError();
+            operationStatus.set(phase + " · " + coverage + " · " + result);
+            return;
+        }
         if (viewingTrash) {
             operationStatus.set("Papierkorb · " + snapshot().trashItems().size() + " Einträge · " + snapshot().deletedEntries().size() + " Dateien"
                     + (archive.isReadOnly() ? " · Schreibgeschützt" : ""));
@@ -1081,26 +1299,31 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         var contents = new FolderContents(entry -> showFile(entry, null),
                 this::openFolderIn, this::showPlace, this::updateStatus, new FolderContents.RowActions() {
             @Override public void open(FolderContents owner, FolderContents.Row row, boolean newTab) {
-                if (operationBusy.get() && !browsingDuringScan.get()) return;
+                if (operationBusy.get()) return;
                 if (row.directory() != null) {
                     if (newTab) openFolder(row.directory(), true);
                     else openFolderIn(owner, row.directory());
                 } else showFile(row.entry(), null, newTab);
             }
             @Override public void external(FolderContents.Row row) {
-                if (operationBusy.get() && !browsingDuringScan.get()) return;
+                if (operationBusy.get()) return;
+                var source = archive;
+                var session = scanPriority;
                 if (row.directory() == null) openFile(row.entry());
                 else prioritize(() -> {
-                    var path = archive.getRoot().resolve(row.archivePath()).toRealPath();
-                    if (!path.startsWith(archive.getRoot())) throw new IOException("Ordner liegt außerhalb des Archivs.");
+                    var path = source.getRoot().resolve(row.archivePath()).toRealPath();
+                    session.checkOpen();
+                    if (!path.startsWith(source.getRoot())) throw new IOException("Ordner liegt außerhalb des Archivs.");
                     DocumentViews.openExternally(path);
                     return null;
                 }, unused -> {}, ArchiveBrowser.this::reportFailure);
             }
             @Override public void move(List<FolderContents.Row> rows) { moveRows(rows); }
             @Override public void delete(List<FolderContents.Row> rows) { deleteRows(rows); }
-            @Override public boolean busy() { return operationBusy.get() && !browsingDuringScan.get(); }
+            @Override public void editTags(Entry entry, Node cell) { showTagEditor(entry, cell); }
+            @Override public boolean busy() { return operationBusy.get(); }
             @Override public boolean editsBlocked() { return operationBusy.get() || initialScan.get(); }
+            @Override public boolean relocationBlocked() { return browsingDuringScan.get(); }
             @Override public List<Observable> availabilityDependencies() {
                 return List.of(operationBusy, browsingDuringScan, initialScan);
             }
@@ -1109,7 +1332,10 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
                 else showSlideshow(row.entry().folder(), row.entry().path());
             }
         });
-        contents.configureViews(folderViewSettings, this::reportFailure);
+        contents.configureViews(folderViewSettings, failure -> {
+            System.getLogger(ArchiveBrowser.class.getName()).log(System.Logger.Level.WARNING, "Anzeigeprofil", failure);
+            if (phase.isEmpty()) operationStatus.set("Anzeigeprofil konnte nicht übernommen werden · " + failure.getMessage());
+        });
         return contents;
     }
 
@@ -1119,7 +1345,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      * @param rows rows in the order supplied by the caller
      */
     private void moveRows(List<FolderContents.Row> rows) {
-        if (operationBusy.get() || archive == null || archive.isReadOnly()) return;
+        if (operationBusy.get() || browsingDuringScan.get() || initialScan.get() || archive == null || archive.isReadOnly()) return;
         var selected = rows.stream().map(FolderContents.Row::archivePath).toList();
         var choices = orderedFolders().stream().filter(folder -> selected.stream()
                 .noneMatch(path -> folder.path().equals(path) || folder.path().startsWith(path + "/"))).toList();
@@ -1144,7 +1370,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      * @param rows rows in the order supplied by the caller
      */
     private void deleteRows(List<FolderContents.Row> rows) {
-        if (operationBusy.get() || archive == null || archive.isReadOnly()) return;
+        if (operationBusy.get() || browsingDuringScan.get() || initialScan.get() || archive == null || archive.isReadOnly()) return;
         if (snapshot() == null || rows.stream().anyMatch(row -> LocalArchive.isDeleted(row.entry()) || !snapshot().canMove(row.archivePath()))) return;
         var confirm = new Alert(Alert.AlertType.CONFIRMATION,
                 "Die ausgewählten Dateien und Ordner samt Inhalt werden in den lokalen Papierkorb verschoben.\n"
@@ -1192,6 +1418,11 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         if (activeContents == null) {
             selectedEntry.set(null);
         } else {
+            if (deferredTabs.remove(activeContents) && projection != null && archive != null) {
+                activeContents.setPartial(initialScan.get());
+                activeContents.setIndexing(browsingDuringScan.get());
+                activeContents.update(archive, projection);
+            }
             var selection = activeContents.selection();
             selectedEntry.bind(javafx.beans.binding.Bindings.createObjectBinding(() -> {
                 var row = selection.get();
@@ -1215,6 +1446,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
             private final javafx.scene.control.ContextMenu actions = new javafx.scene.control.ContextMenu(open, tab, config, slideshow);
 
             {
+                config.disableProperty().bind(operationBusy.or(browsingDuringScan).or(initialScan));
                 setOnMouseClicked(event -> {
                     if (!isEmpty() && event.getButton() == javafx.scene.input.MouseButton.PRIMARY
                             && event.getClickCount() == 2) {
@@ -1225,14 +1457,14 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
 
             private MenuItem slideshowItem() {
                 var action = new MenuItem("Diashow starten");
-                action.disableProperty().bind(operationBusy.and(browsingDuringScan.not()));
+                action.disableProperty().bind(operationBusy);
                 action.setOnAction(event -> showSlideshow(getItem().path(), null));
                 return action;
             }
 
             private MenuItem folderItem(String label, boolean newTab) {
                 var action = new MenuItem(label);
-                action.disableProperty().bind(operationBusy.and(browsingDuringScan.not()));
+                action.disableProperty().bind(operationBusy);
                 action.setOnAction(event -> openFolder(getItem(), newTab));
                 return action;
             }
@@ -1252,7 +1484,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      * @param newTab whether to create a separate tab for this view
      */
     private void openFolder(Folder folder, boolean newTab) {
-        if (folder == null || snapshot() == null || operationBusy.get() && !browsingDuringScan.get()) return;
+        if (folder == null || snapshot() == null || operationBusy.get()) return;
         requestFolder(folder);
         if (newTab) {
             var contents = createContents();
@@ -1260,12 +1492,14 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
             tab.setTitle(folder.name());
             tab.setOnClosed(() -> {
                 folderTabs.remove(tab);
+                deferredTabs.remove(contents);
                 contents.close();
             });
             folderTabs.put(tab, contents);
             contents.open(folder);
             contents.setPartial(initialScan.get());
-            contents.update(archive, snapshot(), hiddenEntries);
+            contents.setIndexing(browsingDuringScan.get());
+            if (projection != null && projection.data() == snapshot()) contents.update(archive, projection);
             workspace.showDocument(tab);
         } else {
             if (activeContents == null) showOverview();
@@ -1281,7 +1515,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      * @param folder archive folder record selected for browsing
      */
     private void openFolderIn(FolderContents target, Folder folder) {
-        if (operationBusy.get() && !browsingDuringScan.get()) return;
+        if (operationBusy.get()) return;
         requestFolder(folder);
         target.open(folder);
         folderTabs.forEach((tab, contents) -> {
@@ -1305,13 +1539,17 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      */
     private void requestFolder(Folder folder) {
         String path = folder.path();
-        if (!initialScan.get() || folderListings.containsKey(path) || !requestedFolders.add(path)) return;
+        archive.preferFolder(path);
+        if (!initialScan.get() || path.isEmpty() || folderListings.containsKey(path)) return;
+        if (rootListed && folderListings.isEmpty() && cached == null) return;
+        if (!requestedFolders.add(path)) return;
         var source = archive;
-        prioritize(() -> source.readFolder(path), listing -> {
+        var session = scanPriority;
+        prioritize(() -> source.readFolder(path, ignored -> {}, session::checkOpen), listing -> {
             requestedFolders.remove(path);
             if (initialScan.get()) {
                 folderListings.put(path, listing);
-                showFolderListings();
+                if (cached != null || folderListings.containsKey("")) showFolderListings();
             }
         }, failure -> {
             requestedFolders.remove(path);
@@ -1323,10 +1561,26 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     private void showFolderListings() {
         var knownFolders = new java.util.TreeMap<String, Folder>();
         var entries = new ArrayList<Entry>();
+        var byPath = new HashMap<String, Entry>();
+        if (cached != null) {
+            var listedPaths = new HashSet<String>();
+            folderListings.values().forEach(listing -> listing.directories().forEach(folder -> listedPaths.add(folder.path())));
+            for (var folder : cached.folders()) {
+                if (folder.parent() != null && !knownFolders.containsKey(folder.parent())) continue;
+                var live = folder.parent() == null ? null : folderListings.get(folder.parent());
+                if (live == null || listedPaths.contains(folder.path()))
+                    knownFolders.put(folder.path(), folder);
+            }
+            for (var entry : cached.entries()) {
+                if (!knownFolders.containsKey(entry.folder())) continue;
+                if (folderListings.containsKey(entry.folder())) byPath.put(entry.path(), entry);
+                else entries.add(entry);
+            }
+        }
         for (var listing : folderListings.values()) {
             knownFolders.put(listing.folder().path(), listing.folder());
             listing.directories().forEach(folder -> knownFolders.putIfAbsent(folder.path(), folder));
-            entries.addAll(listing.files());
+            listing.files().forEach(file -> entries.add(byPath.getOrDefault(file.path(), file)));
         }
         show(new Snapshot(List.copyOf(knownFolders.values()), List.copyOf(entries), 0, List.of()));
     }
@@ -1384,7 +1638,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      * @param newTab whether to create a separate tab for this view
      */
     private void showFile(Entry entry, SearchResult.Place place, boolean newTab) {
-        if (entry == null || operationBusy.get() && !browsingDuringScan.get()) {
+        if (entry == null || operationBusy.get()) {
             return;
         }
         if (!DocumentViews.supported(entry.extension())) {
@@ -1396,22 +1650,53 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
             return;
         }
         LocalArchive source = archive;
-        String key = "document:" + source.getRoot() + ":" + entry.id();
-        if (!newTab && place == null && workspace.activate(key)) return;
-        String tabKey = newTab || place != null ? key + ":" + ++documentTabSequence : key;
-        if (!openingDocuments.add(tabKey)) return;
-        prioritize(() -> DocumentViews.prepare(source, entry, place), prepared -> {
-            openingDocuments.remove(tabKey);
-            var details = details(source, entry);
+        boolean normal = !newTab && place == null;
+        if (normal && !entry.provisional() && activateDocument(entry)) return;
+        String tabKey = "document:" + ++documentTabSequence;
+        String request = normal ? "opening:" + entry.path() : tabKey;
+        if (!openingDocuments.add(request)) return;
+        prioritize(() -> {
+            var verified = source.preview(entry);
+            var prepared = DocumentViews.prepareVerified(source, verified, place);
+            try {
+                source.documentPath(verified);
+                return new Preview(verified, prepared);
+            } catch (IOException changed) {
+                prepared.discard();
+                throw changed;
+            }
+        }, result -> {
+            var prepared = result.prepared();
+            openingDocuments.remove(request);
+            if (normal && activateDocument(result.entry())) {
+                prepared.discard();
+                return;
+            }
+            var details = details(source, result.entry());
             var view = prepared.view(details);
             var tab = new Dockable(new DockableId(tabKey), view.content());
             tab.setTitle(prepared.title());
-            tab.setOnClosed(() -> { documentDetails.remove(details); view.close().run(); });
+            if (normal) normalTabs.put(tab, details);
+            tab.setOnClosed(() -> { normalTabs.remove(tab); documentDetails.remove(details); view.close().run(); });
             workspace.showDocument(tab);
         }, failure -> {
-            openingDocuments.remove(tabKey);
+            openingDocuments.remove(request);
             reportFailure(failure);
         });
+    }
+
+    /** Reuses an existing regular tab only when its displayed bytes match.
+     * @param entry verified target
+     * @return whether a tab was activated
+     */
+    private boolean activateDocument(Entry entry) {
+        for (var tab : normalTabs.entrySet()) {
+            var shown = tab.getValue().entry();
+            if (entry.digest() != null && entry.digest().equals(shown.digest())
+                    && (entry.id().equals(shown.id()) || entry.provisional() && entry.path().equals(shown.path()))
+                    && workspace.activate(tab.getKey().getId().value())) return true;
+        }
+        return false;
     }
 
     /**
@@ -1425,7 +1710,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
             for (var tab : pictureTabs.entrySet()) {
                 var shown = tab.getValue().entry();
                 if (shown.path().equals(entry.path())
-                        && (shown.id().equals(entry.id()) || shown.provisional() || entry.provisional())
+                        && shown.id().equals(entry.id()) && (entry.digest() == null || entry.digest().equals(shown.digest()))
                         && workspace.activate(tab.getKey().getId().value())) return;
             }
         }
@@ -1435,17 +1720,20 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         var source = archive;
         var catalog = snapshot();
         String hiddenExpression = hiddenFiles;
-        record Picture(ArchiveImages.Gallery gallery, javafx.scene.image.Image image) {}
+        record Picture(ArchiveImages.Gallery gallery, javafx.scene.image.Image image, Entry entry,
+                       de.neitzel.archiver.core.ViewScale scale) {}
         prioritize(() -> {
-            var image = ArchiveImages.load(source.documentPath(entry));
+            var verified = source.preview(entry);
+            var image = ArchiveImages.load(source.getRoot().resolve(verified.path()));
+            source.documentPath(verified);
             var gallery = LocalArchive.isDeleted(entry) ? new ArchiveImages.Gallery(entry.name(), List.of(entry))
                     : ArchiveImages.gallery(source, entry.folder(), catalog, hiddenExpression).including(entry);
-            return new Picture(gallery, image);
+            return new Picture(gallery, image, verified, source.scale(verified, "picture"));
         }, result -> {
             openingDocuments.remove(requestKey);
-            var details = details(source, entry);
+            var details = details(source, result.entry());
             var title = new javafx.beans.property.SimpleStringProperty(entry.name());
-            var pane = new PicturePane(details, result.gallery(), result.image(), next -> {
+            var pane = new PicturePane(details, result.gallery(), result.image(), result.scale(), next -> {
                 details.showEntry(next);
                 refreshDocumentDetails();
                 title.set(next.name());
@@ -1473,7 +1761,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
      * @param startPath initial archive or document location to open
      */
     private void showSlideshow(String folder, String startPath) {
-        if (archive == null || snapshot() == null || operationBusy.get() && !browsingDuringScan.get()) return;
+        if (archive == null || snapshot() == null || operationBusy.get()) return;
         var source = archive;
         var catalog = snapshot();
         String hiddenExpression = hiddenFiles;
@@ -1507,17 +1795,52 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         return details;
     }
 
+    /**
+     * Edits one file using the document reader's live set of known tags.
+     * The owner window survives the replacement of the row after each save.
+     *
+     * @param entry file represented by the clicked cell
+     * @param cell anchor in the main window or a detached folder tab
+     */
+    private void showTagEditor(Entry entry, Node cell) {
+        if (operationBusy.get() || !canWrite.get() || initialScan.get() || cell.getScene() == null) return;
+        var bounds = cell.localToScreen(cell.getBoundsInLocal());
+        if (bounds == null) return;
+        if (tagPopup != null) tagPopup.hide();
+        var editor = new DocumentDetails(archive, entry, operationBusy, this::changeTag, "EntryTags.fxml");
+        documentDetails.add(editor);
+        refreshDocumentDetails();
+        var popup = new Popup();
+        popup.setAutoHide(true);
+        popup.setConsumeAutoHidingEvents(false);
+        popup.getContent().add(editor);
+        popup.setOnHidden(event -> {
+            tagPopup = null;
+            documentDetails.remove(editor);
+            editor.close();
+        });
+        tagPopup = popup;
+        popup.show(cell.getScene().getWindow(), bounds.getMinX(), bounds.getMaxY());
+        editor.lookup("#tag-input").requestFocus();
+    }
+
     /** Refreshes metadata and tag controls for the active document. */
     private void refreshDocumentDetails() {
         if (documentDetails.isEmpty() || snapshot() == null) return;
-        var known = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
-        var entries = new HashMap<String, Entry>();
-        java.util.stream.Stream.concat(snapshot().entries().stream(), snapshot().deletedEntries().stream()).forEach(entry -> {
-            known.addAll(entry.tags());
-            entries.put(entry.id(), entry);
-        });
+        if (projection == null || projection.data() != snapshot()) return;
+        var known = projection.tags();
+        var entries = projection.entries();
         for (var details : documentDetails) {
             var current = details.archive() == archive ? entries.get(details.entry().id()) : null;
+            if (current != null && !details.entry().provisional()
+                    && !java.util.Objects.equals(details.entry().digest(), current.digest())) current = null;
+            if (details.entry().provisional() && current != null) current = details.entry();
+            if (details.entry().provisional() && details.entry().digest() != null && !initialScan.get()) {
+                var shown = details.entry();
+                current = snapshot().entries().stream().filter(entry -> entry.path().equals(shown.path())
+                        && shown.digest().equals(entry.digest())).findFirst().orElse(null);
+                if (current != null) details.showEntry(current);
+            }
             details.update(current, known, !initialScan.get() && !archive.isReadOnly()
                     && !LocalArchive.isDeleted(current), operationBusy);
         }
@@ -1533,15 +1856,19 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     private void changeTag(DocumentDetails editor, String tag, boolean add) {
         var source = editor.archive();
         String id = editor.entry().id();
-        if (operationBusy.get() || source != archive || archive.isReadOnly()) return;
+        if (operationBusy.get() || initialScan.get() || source != archive || archive.isReadOnly()) return;
         snapshot().entries().stream().filter(entry -> entry.id().equals(id)).findFirst().ifPresent(entry ->
                 run("Tags werden gespeichert …", () -> source.changeTag(entry, tag, add), updated -> {
+                    if (browsingDuringScan.get()) editedTags.put(id, updated);
                     var entries = snapshot().entries().stream().map(current -> current.id().equals(id)
                             ? current.withTags(updated) : current).toList();
                     catalogSnapshot.set(new Snapshot(snapshot().folders(), entries, snapshot().newViolations(), snapshot().pending(),
                             snapshot().serverBoundPaths(), snapshot().deletedEntries(), snapshot().trashItems(), snapshot().mailAccountRoots()));
                     refreshContents();
-                    if (add && documentDetails.contains(editor) && editor.entry().id().equals(id)) editor.clearInput();
+                    if (documentDetails.contains(editor) && editor.entry().id().equals(id)) {
+                        if (add) editor.clearInput();
+                        else if (tagPopup != null && tagPopup.getContent().contains(editor)) editor.focusInput();
+                    }
                 }));
     }
 
@@ -1564,12 +1891,26 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
 
     /** Disconnects the current session, selection and per-archive background work. */
     private void releaseArchive() {
+        scanPriority.close();
+        if (archive != null) archive.cancelScan();
+        scanPriority = new ScanPriority();
+        if (tagPopup != null) tagPopup.hide();
         activateContents(null);
         var primary = folderTabs.get(overview);
         if (primary != null) primary.close();
         folderTabs.clear();
-        scanPriority.close();
-        scanPriority = new ScanPriority();
+        canCloseArchive.set(false);
+        reserved = null;
+        pendingImports.clear();
+        List.copyOf(drafts).forEach(ImportDialog::close);
+        drafts.clear();
+        phase = "";
+        cached = null;
+        normalTabs.clear();
+        pictureTabs.clear();
+        documentDetails.clear();
+        foregroundReads = 0;
+        pendingClose = null;
         folderListings.clear();
         requestedFolders.clear();
         openingDocuments.clear();
@@ -1579,11 +1920,17 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         archive = null;
         catalogSnapshot.set(null);
         mailAccounts = null;
-        hiddenEntries = Set.of();
+        deferredTabs.clear();
+        treeItems.clear();
+        revision++;
+        projection = null;
         canWrite.set(false);
         folders.setRoot(null);
         trashButton.setText("");
-        if (previous != null) closeArchive(previous);
+        if (previous != null) {
+            folderViewSettings.release(previous);
+            closeArchive(previous);
+        }
     }
 
     /**
@@ -1718,8 +2065,10 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
             return;
         }
         var source = archive;
+        var session = scanPriority;
         prioritize(() -> {
             var path = source.documentPath(selected);
+            session.checkOpen();
             DocumentViews.openExternally(path);
             return null;
         }, unused -> {}, this::reportFailure);
@@ -1749,7 +2098,6 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         var priority = scanPriority;
         priority.beginRead();
         foregroundReads++;
-        canCloseArchive.set(false);
         var task = new Task<T>() {
             @Override protected T call() throws Exception {
                 try {
@@ -1760,22 +2108,72 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
             }
         };
         task.setOnSucceeded(event -> {
+            if (priority != scanPriority) {
+                discard(task.getValue());
+                return;
+            }
             foregroundReads--;
-            canCloseArchive.set(foregroundReads == 0);
-            if (priority == scanPriority) finished.accept(task.getValue());
+            finished.accept(task.getValue());
         });
         task.setOnFailed(event -> {
+            if (priority != scanPriority) return;
             foregroundReads--;
-            canCloseArchive.set(foregroundReads == 0);
-            if (priority == scanPriority) failed.accept(task.getException());
+            failed.accept(task.getException());
         });
         Thread.ofVirtual().name("archiver-read").start(task);
     }
 
-    /**
-     * Archive operation that can publish progress updates while running.
-     *
-     * @param <T> type of the value produced by the operation
+    /** Runs a nonexclusive session task, dropping callbacks from previous sessions.
+     * @param operation background work
+     * @param done result consumer
+     * @param failed error consumer
+     * @param <T> result type
+     */
+    private <T> void background(Callable<T> operation, Consumer<T> done, Consumer<Throwable> failed) {
+        var session = scanPriority;
+        Thread.ofVirtual().name("archiver-session").start(() -> {
+            try {
+                session.checkOpen();
+                T result = operation.call();
+                Platform.runLater(() -> {
+                    if (session == scanPriority) done.accept(result);
+                    else discard(result);
+                });
+            } catch (Exception failure) {
+                Platform.runLater(() -> { if (session == scanPriority) failed.accept(failure); });
+            }
+        });
+    }
+
+    /** Releases prepared resources after a window has gone away.
+     * @param value unused worker result
+     */
+    private static void discard(Object value) {
+        if (value instanceof LocalArchive unused) closeArchive(unused);
+        if (value instanceof Preview preview) preview.prepared().discard();
+    }
+
+    /** Defers closing only while a critical operation owns the writer.
+     * @param close continuation
+     */
+    private void deferClose(Runnable close) {
+        pendingClose = close;
+        operationStatus.set("Archiv wird geschlossen …");
+    }
+
+    /** Starts a requested close before accepting additional worker callbacks.
+     * @return whether the session is closing
+     */
+    private boolean finishClose() {
+        if (pendingClose == null) return false;
+        var close = pendingClose;
+        pendingClose = null;
+        close.run();
+        return true;
+    }
+
+    /** A background operation reporting progress.
+     * @param <T> result type
      */
     @FunctionalInterface
     private interface ProgressOperation<T> {
@@ -1812,13 +2210,13 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         });
         task.setOnSucceeded(event -> {
             operationBusy.set(false);
-            if (!windows.contains(this)) return;
+            if (!windows.contains(this) || finishClose()) return;
             finished.accept(task.getValue());
             updateStatus();
         });
         task.setOnFailed(event -> {
             operationBusy.set(false);
-            if (!windows.contains(this)) return;
+            if (!windows.contains(this) || finishClose()) return;
             failed.accept(task.getException());
         });
         Thread.ofVirtual().name("archiver-io").start(task);

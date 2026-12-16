@@ -57,12 +57,17 @@ class ArchiveWindowsTest {
         var settings = new UserSettings(directory.resolve("settings.json"));
         var stages = new Stage[2];
         var browsers = new ArchiveBrowser[1];
+        var priority = new ScanPriority();
+        priority.beginRead();
         fx(() -> {
             browsers[0] = new ArchiveBrowser();
             try {
                 var field = ArchiveBrowser.class.getDeclaredField("settings");
                 field.setAccessible(true);
                 field.set(browsers[0], settings);
+                var scan = ArchiveBrowser.class.getDeclaredField("scanPriority");
+                scan.setAccessible(true);
+                scan.set(browsers[0], priority);
             } catch (ReflectiveOperationException failure) {
                 throw new AssertionError(failure);
             }
@@ -75,7 +80,8 @@ class ArchiveWindowsTest {
             settings.rememberArchive(first, false);
             settings.rememberArchive(second, true);
             fx(() -> openRecent(stages[0], first));
-            await(() -> isReady(stages[0], "Erstes Archiv"));
+            await(() -> isReady(stages[0], "Erstes Archiv")
+                    && ((TreeView<?>) stages[0].getScene().lookup(".tree-view")).getRoot() != null);
             fx(() -> openRecent(stages[0], second));
             await(() -> {
                 stages[1] = Window.getWindows().stream().filter(Stage.class::isInstance)
@@ -86,6 +92,8 @@ class ArchiveWindowsTest {
             fx(() -> {
                 assertTrue(isReady(stages[0], "Erstes Archiv"));
                 assertTrue(stages[1].getTitle().contains("Schreibgeschützt"));
+                assertTrue(item(stages[0], "Neu einlesen").isDisable());
+                assertFalse(item(stages[0], "Zuletzt geöffnet").isDisable());
                 item(stages[0], "Archiv schließen").fire();
             });
             await(() -> !stages[0].isShowing() && isReady(stages[1], "Zweites Archiv"));
@@ -96,6 +104,7 @@ class ArchiveWindowsTest {
             });
             fx(() -> {
                 var grid = (DataGrid<?, ?>) stages[1].getScene().lookup(".data-grid");
+                assertNull(grid.lookup(".entry-tags"), "Read-only rows must not edit tags");
                 var row = (FolderContents.Row) grid.stateProperty().get().result().rows().getFirst().model();
                 FolderContentsSelectionTest.ownerOf(grid).contextMenu(row).getItems().getFirst().fire();
             });
@@ -110,6 +119,7 @@ class ArchiveWindowsTest {
             });
             await(() -> isReady(stages[1], "Erstes Archiv"));
         } finally {
+            priority.endRead();
             fx(() -> {
                 browsers[0].stop();
                 Arrays.stream(stages).filter(java.util.Objects::nonNull).forEach(Stage::hide);

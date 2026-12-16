@@ -53,6 +53,43 @@ public final class LocalArchive implements AutoCloseable {
     private Map<String, ArchiveCatalog.Row> lastReadOnlyEntries;
     /** SQLite connection for this catalog operation. */
     private Connection readOnlyIndex;
+    /** Committed hits still eligible while populating a fresh read-only index. */
+    private Set<String> readOnlyPending = Set.of();
+    /** Cancellation signal checked immediately before committing scan writes. */
+    private volatile boolean canceled;
+
+    /** Stops future scan commits without blocking a window close. */
+    public void cancelScan() { canceled = true; }
+
+    /** Fails fast at transactional boundaries without waiting for priority readers. */
+    void checkScan() {
+        if (canceled) throw new java.util.concurrent.CancellationException();
+    }
+
+    /** Serializes inventories without preventing reads or short metadata changes. */
+    private final Object scans = new Object();
+    /** Foreground folder used only as a scheduling hint. */
+    private volatile String visibleFolder = "";
+    /** Last verified file attributes, used only for ordering. */
+    private final Map<String, Fingerprint> hints = new HashMap<>();
+    /** File metadata used to prioritize likely changes.
+     * @param size byte length
+     * @param time last modification
+     * @param key file system identity
+     */
+    private record Fingerprint(long size, java.nio.file.attribute.FileTime time, Object key) {}
+
+    /** Prefers this folder during the next scan phase.
+     * @param path archive relative directory
+     */
+    public void preferFolder(String path) { visibleFolder = path; }
+
+    /** Recovers incomplete operations before exposing the previous catalog.
+     * @throws IOException on disk failure
+     * @throws SQLException on journal failure
+     */
+    public synchronized void recover() throws IOException, SQLException { TrashStore.recover(this); }
+
 
     /**
      * Observed archive folder with its parent and effective local rules.
@@ -300,8 +337,9 @@ public final class LocalArchive implements AutoCloseable {
      * @param name name used to register, select or present the item
      * @param extension filename extension used for format and policy checks
      * @param allowed whether the effective folder policy admits this file
+     * @param hint scheduling evidence from directory traversal
      */
-    private record Observed(String path, String folder, String name, String extension, boolean allowed) {}
+    private record Observed(String path, String folder, String name, String extension, boolean allowed, Fingerprint hint) {}
 
     /**
      * Directories and file observations collected during an archive traversal.
@@ -402,7 +440,7 @@ public final class LocalArchive implements AutoCloseable {
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
-    public synchronized Snapshot refresh() throws IOException, SQLException {
+    public Snapshot refresh() throws IOException, SQLException {
         return refresh(false, unused -> {});
     }
 
@@ -413,7 +451,7 @@ public final class LocalArchive implements AutoCloseable {
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
-    public synchronized Snapshot rebuildSearchIndex() throws IOException, SQLException {
+    public Snapshot rebuildSearchIndex() throws IOException, SQLException {
         return refresh(true, unused -> {});
     }
 
@@ -426,7 +464,7 @@ public final class LocalArchive implements AutoCloseable {
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
-    public synchronized Snapshot refresh(boolean rebuild, Consumer<String> progress) throws IOException, SQLException {
+    public Snapshot refresh(boolean rebuild, Consumer<String> progress) throws IOException, SQLException {
         return refresh(rebuild, progress, () -> {});
     }
 
@@ -435,35 +473,70 @@ public final class LocalArchive implements AutoCloseable {
      *
      * @param rebuild whether to reconstruct derived data even for unchanged files
      * @param progress callback receiving synchronization or scan progress
-     * @param checkpoint last synchronized server state
+     * @param checkpoint cancellation and foreground priority check
      * @return refreshed inventory reflecting the completed archive operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     public Snapshot refresh(boolean rebuild, Consumer<String> progress, Runnable checkpoint)
             throws IOException, SQLException {
-        synchronized (this) {
-            TrashStore.recover(this);
-        }
-        var inventory = inventory(progress, checkpoint);
-        var observed = observations(inventory, progress, checkpoint);
-        checkpoint.run();
-        return reconcileScan(rebuild, progress, inventory, observed);
+        return refresh(rebuild, progress, checkpoint, ignored -> {});
     }
 
-    /**
-     * Matches a completed filesystem scan with the catalog and refreshes the snapshot.
-     *
-     * @param rebuild whether to reconstruct derived data even for unchanged files
-     * @param progress callback receiving synchronization or scan progress
-     * @param inventory observed archive or remote object collection
-     * @param observed file or folder observations from the current inventory
-     * @return current catalog and folder observations
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
-     * @throws SQLException if the archive catalog cannot execute the database operation
+    /** Publishes verified identities before starting text extraction.
+     * @param rebuild force a full index replacement
+     * @param progress phase notifications
+     * @param checkpoint cancellation and priority boundary
+     * @param verified receives the committed catalog
+     * @return indexed inventory
+     * @throws IOException on disk failure
+     * @throws SQLException on catalog failure
+     */
+    public Snapshot refresh(boolean rebuild, Consumer<String> progress, Runnable checkpoint, Consumer<Snapshot> verified)
+            throws IOException, SQLException {
+        synchronized (scans) {
+            checkpoint.run();
+            checkScan();
+            recover();
+            var inventory = inventory(progress, checkpoint);
+            var observed = observations(inventory, progress, checkpoint);
+            checkpoint.run();
+            var statuses = new HashMap<String, DocumentIndex.Info>();
+            var snapshot = reconcileScan(rebuild, progress, inventory, observed, statuses);
+            if (readOnly && Files.exists(database)) {
+                var ids = new HashSet<String>();
+                snapshot.entries().forEach(entry -> ids.add(entry.id()));
+                snapshot.deletedEntries().forEach(entry -> ids.add(entry.id()));
+                ids.removeAll(statuses.keySet());
+                synchronized (this) { readOnlyPending = ids; }
+            }
+            checkpoint.run();
+            verified.accept(snapshot);
+            var indexed = new ArrayList<>(snapshot.entries());
+            indexed.addAll(snapshot.deletedEntries());
+            String preferred = visibleFolder;
+            indexed.sort(java.util.Comparator.comparing(entry -> !entry.folder().equals(preferred)));
+            try (var writer = readOnly ? null : ArchiveCatalog.open(database, false)) {
+                DocumentIndex.refresh(readOnly ? readOnlyIndex : writer, root, indexed, statuses, progress, checkpoint, this);
+            }
+            checkpoint.run();
+            if (readOnly) synchronized (this) { readOnlyPending = Set.of(); }
+            return withIndex(snapshot, statuses);
+        }
+    }
+
+    /** Reconciles identity and invalidates obsolete hits in one transaction.
+     * @param rebuild replace all indexed passages
+     * @param progress phase notifications
+     * @param inventory current paths
+     * @param observed verified files
+     * @param statuses reusable fields
+     * @return verified catalog
+     * @throws IOException on disk failure
+     * @throws SQLException on catalog failure
      */
     private synchronized Snapshot reconcileScan(boolean rebuild, Consumer<String> progress, Inventory inventory,
-                                                List<DocumentIdentity.Observation> observed)
+            List<DocumentIdentity.Observation> observed, Map<String, DocumentIndex.Info> statuses)
             throws IOException, SQLException {
         if (readOnly) {
             progress.accept("Lokalen Katalog öffnen …");
@@ -485,10 +558,8 @@ public final class LocalArchive implements AutoCloseable {
             readOnlyIndex.setAutoCommit(false);
             Snapshot snapshot;
             try {
-                if (rebuild) {
-                    DocumentIndex.clear(readOnlyIndex);
-                }
-                snapshot = index(readOnlyIndex, inventory, observed, result, progress);
+                snapshot = plan(readOnlyIndex, inventory, observed, result, statuses, rebuild);
+                checkScan();
                 readOnlyIndex.commit();
             } catch (SQLException | RuntimeException failure) {
                 readOnlyIndex.rollback();
@@ -508,13 +579,10 @@ public final class LocalArchive implements AutoCloseable {
             mergeLocalReadingPositions(inventory, observed, result);
             ArchiveCatalog.mailFirstSeen(connection, result.rows());
             ArchiveCatalog.reconcile(connection, before, result.rows());
-            if (rebuild) {
-                progress.accept("Volltextindex zurücksetzen …");
-                DocumentIndex.clear(connection);
-            }
-            var snapshot = index(connection, inventory, observed, result, progress);
+            var snapshot = plan(connection, inventory, observed, result, statuses, rebuild);
             progress.accept("Katalog und Ordneransicht speichern …");
             ArchiveCatalog.cacheFolders(connection, snapshot.folders());
+            checkScan();
             connection.commit();
             return snapshot;
         }
@@ -528,6 +596,17 @@ public final class LocalArchive implements AutoCloseable {
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     public FolderListing readFolder(String relative) throws IOException {
+        return readFolder(relative, unused -> {}, () -> {});
+    }
+
+    /** Publishes a bounded first page while continuing a large directory listing.
+     * @param relative folder path
+     * @param firstPage receives up to 100 initial items when the listing is large
+     * @param checkpoint checks cancellation without waiting on foreground readers
+     * @return all children
+     * @throws IOException on invalid paths or inaccessible folders
+     */
+    public FolderListing readFolder(String relative, Consumer<FolderListing> firstPage, Runnable checkpoint) throws IOException {
         var destination = Placement.destination(root, relative, false);
         var directory = destination.directory();
         boolean atRoot = directory.equals(root);
@@ -537,8 +616,14 @@ public final class LocalArchive implements AutoCloseable {
         var children = new ArrayList<Folder>();
         var files = new ArrayList<Entry>();
         var unknown = new FolderRules(false, "", FolderRules.Base.INHERIT, Set.of(), Set.of());
+        boolean published = false;
         try (var listing = Files.newDirectoryStream(directory)) {
             for (var path : listing) {
+                checkpoint.run();
+                if (!published && children.size() + files.size() >= 100) {
+                    published = true;
+                    firstPage.accept(new FolderListing(local, List.copyOf(children), List.copyOf(files)));
+                }
                 String name = path.getFileName().toString();
                 if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
                         && !TrashStore.internal(root, path) && !name.startsWith(".archiver-delete-")) {
@@ -655,7 +740,7 @@ public final class LocalArchive implements AutoCloseable {
      * @return the resulting entries keyed for lookup
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
-    public synchronized Map<String, SearchResult> search(String query) throws SQLException {
+    public Map<String, SearchResult> search(String query) throws SQLException {
         return search(query, false);
     }
 
@@ -667,16 +752,41 @@ public final class LocalArchive implements AutoCloseable {
      * @return the resulting entries keyed for lookup
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
-    public synchronized Map<String, SearchResult> search(String query, boolean includeDeleted) throws SQLException {
-        if (readOnly) {
-            if (readOnlyIndex == null) return Map.of();
+    public Map<String, SearchResult> search(String query, boolean includeDeleted) throws SQLException {
+        if (readOnly) synchronized (this) {
+            if (readOnlyIndex == null) return searchCatalog(query, includeDeleted);
             var found = new HashMap<>(DocumentIndex.search(readOnlyIndex, query));
+            if (!readOnlyPending.isEmpty()) {
+                searchCatalog(query, includeDeleted).forEach((id, result) -> {
+                    if (readOnlyPending.contains(id)) found.putIfAbsent(id, result);
+                });
+            }
             if (Files.exists(database)) try (var db = ArchiveCatalog.open(database, true)) {
                 TrashStore.filterSearch(db, found, includeDeleted);
             }
             return Map.copyOf(found);
         }
+        return searchCatalog(query, includeDeleted);
+    }
+
+    /** Removes replaced passages from the read-only fallback.
+     * @param ids newly indexed document identifiers
+     */
+    void published(Set<String> ids) {
+        if (!readOnlyPending.isEmpty()) readOnlyPending.removeAll(ids);
+    }
+
+    /** Reads one consistent committed version over a separate connection.
+     * @param query requested text
+     * @param includeDeleted include trash
+     * @return matching entries
+     * @throws SQLException on database failure
+     */
+    private Map<String, SearchResult> searchCatalog(String query, boolean includeDeleted) throws SQLException {
+        if (Files.notExists(database)) return Map.of();
         try (var connection = ArchiveCatalog.open(database, true)) {
+            connection.setAutoCommit(false);
+            if (!ArchiveCatalog.hasTable(connection, "document_text")) return Map.of();
             var found = new HashMap<>(DocumentIndex.search(connection, query));
             TrashStore.filterSearch(connection, found, includeDeleted);
             return Map.copyOf(found);
@@ -684,11 +794,45 @@ public final class LocalArchive implements AutoCloseable {
     }
 
     /** {@inheritDoc} */
-    @Override public synchronized void close() throws SQLException {
-        if (readOnlyIndex != null) {
-            readOnlyIndex.close();
-            readOnlyIndex = null;
+    @Override public void close() throws SQLException {
+        cancelScan();
+        synchronized (scans) {
+            synchronized (this) {
+                if (readOnlyIndex != null) {
+                    readOnlyIndex.close();
+                    readOnlyIndex = null;
+                }
+            }
         }
+    }
+
+    /** Reads a viewer preference during background preparation.
+     * @param entry document whose bytes were verified
+     * @param kind viewer identifier
+     * @return scale for a single tab
+     */
+    public ViewScale scale(Entry entry, String kind) {
+        String storedId = entry.firstSeen() == null ? null : entry.id();
+        if (entry.provisional() && entry.digest() != null) storedId = previewScaleId(entry);
+        return new ViewScale(readingProfile, root, entry, kind, storedId);
+    }
+
+    /** Resolves a preference before the full catalog arrives without enabling preview writes.
+     * @param entry live file whose digest has been checked
+     * @return current catalog identity for these bytes or null if unavailable
+     */
+    private String previewScaleId(Entry entry) {
+        if (!Files.isRegularFile(database, LinkOption.NOFOLLOW_LINKS)) return null;
+        try (var connection = ArchiveCatalog.open(database, true)) {
+            for (var row : ArchiveCatalog.entriesAt(connection, List.of(entry.path())).values()) {
+                if (!row.retired() && row.path().equals(entry.path()) && entry.digest().equals(row.digest()))
+                    return row.id();
+            }
+        } catch (SQLException unavailable) {
+            System.getLogger(LocalArchive.class.getName()).log(System.Logger.Level.DEBUG,
+                    "Zoom für Vorschau nicht verfügbar", unavailable);
+        }
+        return null;
     }
 
     /**
@@ -728,6 +872,18 @@ public final class LocalArchive implements AutoCloseable {
                 // Opening the archive is independent of an unavailable local profile.
             }
         }
+    }
+
+    /** Captures preview identity before reading content.
+     * @param entry a listing or cached row
+     * @return row with a verified digest
+     * @throws IOException for missing or changed files
+     */
+    public Entry preview(Entry entry) throws IOException {
+        var path = documentPath(entry);
+        if (entry.digest() != null) return entry;
+        return new Entry(entry.path(), entry.folder(), entry.name(), entry.extension(), entry.firstSeen(), entry.allowed(),
+                "preview:" + entry.path(), List.of(), null, null, DocumentIdentity.digest(path), "", "");
     }
 
     /**
@@ -1021,6 +1177,9 @@ public final class LocalArchive implements AutoCloseable {
                 requireAllowed(Placement.destination(root, folder, false), FolderRules.extension(name));
                 publish(staged, target);
                 try {
+                    DocumentIndex.indexNew(connection, root, List.of(new Entry(entry.path(), folder, name,
+                            FolderRules.extension(name), entry.firstSeen(), true, entry.id(), entry.tags(), null, null,
+                            digest, "", "")));
                     connection.commit();
                 } catch (SQLException e) {
                     revertNewFile(target, digest, e);
@@ -1506,7 +1665,7 @@ public final class LocalArchive implements AutoCloseable {
      * Walks the local archive and collects folder and file observations.
      *
      * @param progress callback receiving synchronization or scan progress
-     * @param checkpoint last synchronized server state
+     * @param checkpoint cancellation and foreground priority check
      * @return entries observed in the requested scope
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -1541,7 +1700,7 @@ public final class LocalArchive implements AutoCloseable {
                 if (attributes.isRegularFile() && visibleFile(name, folder.isEmpty())) {
                     var extension = FolderRules.extension(name);
                     entries.add(new Observed(key(file), folder, name, extension,
-                            rules.get(folder).allows(extension)));
+                            rules.get(folder).allows(extension), new Fingerprint(attributes.size(), attributes.lastModifiedTime(), attributes.fileKey())));
                     if (entries.size() % 200 == 0) reportInventory(progress, folders, entries);
                 }
                 return FileVisitResult.CONTINUE;
@@ -1577,7 +1736,7 @@ public final class LocalArchive implements AutoCloseable {
      *
      * @param inventory observed archive or remote object collection
      * @param progress callback receiving synchronization or scan progress
-     * @param checkpoint last synchronized server state
+     * @param checkpoint cancellation and foreground priority check
      * @return current filesystem paths, digests and policy results
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -1585,10 +1744,16 @@ public final class LocalArchive implements AutoCloseable {
             throws IOException {
         var observations = new ArrayList<DocumentIdentity.Observation>(inventory.entries().size());
         byte[] buffer = new byte[64 * 1024];
-        for (var file : inventory.entries()) {
+        var preferred = visibleFolder;
+        var ordered = new ArrayList<>(inventory.entries());
+        ordered.sort(java.util.Comparator.comparing((Observed file) -> !file.folder().equals(preferred))
+                .thenComparing(file -> file.hint().equals(hints.get(file.path()))));
+        var verified = new HashMap<String, DocumentIdentity.Observation>();
+        long bytes = 0;
+        for (var file : ordered) {
             checkpoint.run();
-            if (observations.size() % 50 == 0) {
-                progress.accept("Dateiinhalte prüfen · " + observations.size() + " / " + inventory.entries().size() + " Dateien");
+            if (verified.size() % 50 == 0) {
+                progress.accept("Dateiinhalte prüfen · " + verified.size() + " / " + inventory.entries().size() + " Dateien");
             }
             var path = root.resolve(file.path());
             var first = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
@@ -1610,7 +1775,14 @@ public final class LocalArchive implements AutoCloseable {
                     || !Objects.equals(first.fileKey(), last.fileKey())) {
                 throw new IOException("Datei wurde während des Einlesens geändert: " + file.path());
             }
-            observations.add(new DocumentIdentity.Observation(file.path(), digest, file.allowed()));
+            verified.put(file.path(), new DocumentIdentity.Observation(file.path(), digest, file.allowed()));
+            if (digest != null) bytes += last.size();
+            hints.put(file.path(), file.hint());
+        }
+        progress.accept("Dateiinhalte geprüft · " + verified.size() + " Dateien · " + bytes + " Bytes");
+        hints.keySet().retainAll(verified.keySet());
+        for (var file : inventory.entries()) {
+            observations.add(verified.get(file.path()));
         }
         return observations;
     }
@@ -1626,9 +1798,9 @@ public final class LocalArchive implements AutoCloseable {
      * @return refreshed inventory reflecting the completed archive operation
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
-    private Snapshot index(Connection connection, Inventory inventory,
+    private Snapshot plan(Connection connection, Inventory inventory,
                            List<DocumentIdentity.Observation> observed, DocumentIdentity.Result result,
-                           Consumer<String> progress)
+                           Map<String, DocumentIndex.Info> statuses, boolean rebuild)
             throws SQLException {
         var snapshot = snapshot(inventory, observed, result);
         List<Entry> deleted;
@@ -1645,11 +1817,22 @@ public final class LocalArchive implements AutoCloseable {
         }
         var indexed = new ArrayList<>(snapshot.entries());
         indexed.addAll(deleted);
-        var statuses = DocumentIndex.refresh(connection, root, indexed, progress);
-        var entries = snapshot.entries().stream().map(entry -> entry.indexed(statuses.get(entry.id()))).toList();
-        return new Snapshot(snapshot.folders(), entries, snapshot.newViolations(), snapshot.pending(),
-                ArchiveFiles.serverBoundPaths(connection), deleted.stream().map(entry -> entry.indexed(statuses.get(entry.id()))).toList(),
-                trash, mailAccountRoots);
+        statuses.putAll(DocumentIndex.plan(connection, indexed, rebuild));
+        return withIndex(new Snapshot(snapshot.folders(), snapshot.entries(), snapshot.newViolations(), snapshot.pending(),
+                ArchiveFiles.serverBoundPaths(connection), deleted, trash, mailAccountRoots), statuses);
+    }
+
+    /** Combines metadata with the committed catalog.
+     * @param snapshot verified entries
+     * @param statuses reusable or newly extracted fields
+     * @return enriched view
+     */
+    private static Snapshot withIndex(Snapshot snapshot, Map<String, DocumentIndex.Info> statuses) {
+        java.util.function.Function<Entry, Entry> enrich = entry -> entry.indexed(statuses.getOrDefault(entry.id(),
+                new DocumentIndex.Info("Indizierung ausstehend", "", DocumentMetadata.EMPTY)));
+        return new Snapshot(snapshot.folders(), snapshot.entries().stream().map(enrich).toList(), snapshot.newViolations(),
+                snapshot.pending(), snapshot.serverBoundPaths(), snapshot.deletedEntries().stream().map(enrich).toList(),
+                snapshot.trashItems(), snapshot.mailAccountRoots());
     }
 
     /**

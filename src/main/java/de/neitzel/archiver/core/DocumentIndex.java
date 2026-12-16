@@ -85,49 +85,23 @@ final class DocumentIndex {
         }
     }
 
-    /**
-     * Refreshes extracted passages and metadata against the current file inventory.
-     *
-     * @param connection open connection used by the operation
-     * @param root directory that bounds the archive or fixture filesystem operation
-     * @param entries document or message entries in the current scope
-     * @param progress progress updates retained for the current mail operation
-     * @return the resulting entries keyed for lookup
-     * @throws SQLException if the archive catalog cannot execute the database operation
+    /** Content ready for publication.
+     * @param entry verified catalog entry
+     * @param stamp digest or retry marker
+     * @param content extracted text and fields
      */
-    static Map<String, Info> refresh(Connection connection, Path root, List<LocalArchive.Entry> entries,
-                                     Consumer<String> progress)
-            throws SQLException {
-        return refresh(connection, root, entries, progress, true);
-    }
+    private record Prepared(LocalArchive.Entry entry, String stamp, DocumentContent.Indexed content) {}
 
-    /**
-     * Extracts and stores searchable content for a newly observed document.
-     *
-     * @param connection open connection used by the operation
-     * @param root directory that bounds the archive or fixture filesystem operation
-     * @param entries document or message entries in the current scope
-     * @throws SQLException if the archive catalog cannot execute the database operation
+    /** Computes outstanding work within the catalog commit. Absence and pending stamps survive interruptions.
+     * @param db catalog transaction
+     * @param entries complete inventory
+     * @param rebuild whether to replace even current passages
+     * @return reusable fields by identity
+     * @throws SQLException on database failure
      */
-    static void indexNew(Connection connection, Path root, List<LocalArchive.Entry> entries) throws SQLException {
-        if (!entries.isEmpty()) refresh(connection, root, entries, unused -> {}, false);
-    }
-
-    /**
-     * Refreshes extracted passages and metadata against the current file inventory.
-     *
-     * @param connection open connection used by the operation
-     * @param root directory that bounds the archive or fixture filesystem operation
-     * @param entries document or message entries in the current scope
-     * @param progress progress updates retained for the current mail operation
-     * @param complete whether observations cover the complete requested scope
-     * @return statuses
-     * @throws SQLException if the archive catalog cannot execute the database operation
-     */
-    private static Map<String, Info> refresh(Connection connection, Path root, List<LocalArchive.Entry> entries,
-                                            Consumer<String> progress, boolean complete) throws SQLException {
+    static Map<String, Info> plan(Connection db, List<LocalArchive.Entry> entries, boolean rebuild) throws SQLException {
         var indexed = new HashMap<String, Indexed>();
-        if (complete) try (var sql = connection.createStatement(); var rows = sql.executeQuery(
+        try (var sql = db.createStatement(); var rows = sql.executeQuery(
                 "SELECT id, stamp, name, status, subject, metadata FROM indexed_documents")) {
             while (rows.next()) {
                 indexed.put(rows.getString(1), new Indexed(rows.getString(2), rows.getString(3),
@@ -137,16 +111,129 @@ final class DocumentIndex {
         var statuses = new HashMap<String, Info>();
         var stale = new HashSet<>(indexed.keySet());
         for (var entry : entries) {
-            if (unchanged(indexed.get(entry.id()), entry)) stale.remove(entry.id());
+            var old = indexed.get(entry.id());
+            if (old == null) continue;
+            if (unchanged(old, entry) || old.stamp().equals("pending:" + entry.digest()) && old.name().equals(entry.name())) {
+                stale.remove(entry.id());
+                if (!rebuild && unchanged(old, entry)) {
+                    statuses.put(entry.id(), old.info());
+                }
+            }
         }
-        progress.accept("Volltextindex abgleichen …");
-        removeStale(connection, stale);
+        removeStale(db, stale);
+        if (rebuild) try (var sql = db.createStatement()) {
+            sql.executeUpdate("UPDATE indexed_documents SET stamp='pending:'||stamp WHERE stamp NOT LIKE 'pending:%'");
+        }
+        return statuses;
+    }
+
+    /** Extracts outside transactions and publishes coherent small batches.
+     * @param db dedicated writer
+     * @param root archive root
+     * @param entries inventory
+     * @param statuses current index fields
+     * @param progress phase notifications
+     * @param checkpoint yield and cancellation boundary
+     * @param owner serializes catalog changes
+     * @throws SQLException on database failure
+     */
+    static void refresh(Connection db, Path root, List<LocalArchive.Entry> entries, Map<String, Info> statuses,
+                        Consumer<String> progress, Runnable checkpoint, LocalArchive owner) throws SQLException {
+        var batch = new ArrayList<Prepared>();
+        int checked = 0;
+        for (var entry : entries) {
+            checkpoint.run();
+            if (checked++ % 50 == 0) progress.accept("Volltextindex prüfen · " + (checked - 1) + " / " + entries.size() + " Dateien");
+            var info = statuses.get(entry.id());
+            if (info == null) batch.add(prepare(root, entry));
+            else if (hasMetadata(entry.extension()) && (info.metadata() == null
+                    || entry.extension().equals("eml") && info.subject() == null)) {
+                var path = root.resolve(entry.path());
+                var fields = entry.digest() == null ? DocumentContent.Fields.EMPTY : DocumentContent.fields(path, entry.extension());
+                if (entry.digest() != null && sameContent(path, entry.digest())) synchronized (owner) {
+                    try (var update = db.prepareStatement("UPDATE indexed_documents SET subject=?, metadata=? WHERE id=? AND stamp=?")) {
+                        update.setString(1, fields.subject());
+                        update.setString(2, JSON.toJson(fields.metadata()));
+                        update.setString(3, entry.id());
+                        update.setString(4, entry.digest());
+                        update.executeUpdate();
+                        statuses.put(entry.id(), new Info(info.status(), fields.subject(), fields.metadata()));
+                    }
+                }
+            }
+            if (batch.size() >= 32 || checked == entries.size() && !batch.isEmpty()) {
+                checkpoint.run();
+                synchronized (owner) {
+                    db.setAutoCommit(false);
+                    try {
+                        if (!owner.isReadOnly()) {
+                            for (var item : batch) {
+                                var target = item.entry();
+                                if (LocalArchive.isDeleted(target)) continue;
+                                var row = ArchiveCatalog.find(db, target.id());
+                                if (row == null || row.retired() || !row.path().equals(target.path())
+                                        || !java.util.Objects.equals(row.digest(), target.digest())) {
+                                    throw new SQLException("Katalog während der Indizierung geändert. Bitte neu einlesen.");
+                                }
+                            }
+                        }
+                        var ids = batch.stream().map(item -> item.entry().id()).collect(Collectors.toSet());
+                        removeStale(db, ids);
+                        publish(db, batch, statuses);
+                        owner.checkScan();
+                        db.commit();
+                        owner.published(ids);
+                    } catch (SQLException | RuntimeException failure) {
+                        db.rollback();
+                        throw failure;
+                    } finally {
+                        db.setAutoCommit(true);
+                    }
+                }
+                batch.clear();
+            }
+        }
+    }
+
+    /** Reads one file and checks that its bytes still match.
+     * @param root archive root
+     * @param entry target
+     * @return extracted content or a diagnostic
+     */
+    private static Prepared prepare(Path root, LocalArchive.Entry entry) {
+        var path = root.resolve(entry.path());
+        String stamp = entry.digest() == null ? "" : entry.digest();
+        var extracted = stamp.isEmpty() ? DocumentContent.Indexed.unavailable("Datei nicht lesbar")
+                : DocumentContent.read(path, entry.extension());
+        if (!stamp.isEmpty() && !entry.extension().equals("txt") && DocumentContent.supported(entry.extension()) && !sameContent(path, stamp)) {
+            extracted = DocumentContent.Indexed.unavailable("Datei wurde während der Indizierung geändert");
+            stamp = "retry:" + stamp;
+        }
+        return new Prepared(entry, stamp, extracted);
+    }
+
+    /** Indexes new entries in an existing targeted mutation.
+     * @param connection caller transaction
+     * @param root archive root
+     * @param entries additions
+     * @throws SQLException on database failure
+     */
+    static void indexNew(Connection connection, Path root, List<LocalArchive.Entry> entries) throws SQLException {
+        if (!entries.isEmpty()) publish(connection, entries.stream().map(e -> prepare(root, e)).toList(), new HashMap<>());
+    }
+
+    /** Publishes one batch in a caller-owned transaction.
+     * @param connection catalog
+     * @param batch extracted items
+     * @param statuses resulting fields
+     * @throws SQLException on database failure
+     */
+    private static void publish(Connection connection, List<Prepared> batch, Map<String, Info> statuses) throws SQLException {
         long rowid;
         try (var sql = connection.createStatement(); var rows = sql.executeQuery("SELECT coalesce(max(text_rowid),0) FROM document_rows")) {
             rowid = rows.getLong(1);
         }
-        try (var backfill = connection.prepareStatement("UPDATE indexed_documents SET subject=?, metadata=? WHERE id=?");
-                var insert = connection.prepareStatement(
+        try (var insert = connection.prepareStatement(
                         "INSERT INTO document_text(rowid,id,unit,block,label,body) VALUES (?,?,?,?,?,?)");
                 var lookup = connection.prepareStatement("INSERT INTO document_rows(text_rowid,id) VALUES (?,?)");
                 var remember = connection.prepareStatement("""
@@ -154,38 +241,10 @@ final class DocumentIndex {
                         ON CONFLICT(id) DO UPDATE SET stamp=excluded.stamp,name=excluded.name,
                             status=excluded.status,subject=excluded.subject,metadata=excluded.metadata
                         """)) {
-            int checked = 0;
-            for (var entry : entries) {
-                if (checked % 50 == 0) {
-                    progress.accept("Volltextindex prüfen · " + checked + " / " + entries.size() + " Dateien");
-                }
-                checked++;
-                String stamp = entry.digest() == null ? "" : entry.digest();
-                var old = indexed.get(entry.id());
-                if (unchanged(old, entry)) {
-                    var info = old.info();
-                    if (hasMetadata(entry.extension()) && (info.metadata() == null
-                            || (entry.extension().equals("eml") && info.subject() == null))) {
-                        var path = root.resolve(entry.path());
-                        var fields = stamp.isEmpty() ? DocumentContent.Fields.EMPTY : DocumentContent.fields(path, entry.extension());
-                        if (stamp.isEmpty() || sameContent(path, stamp)) {
-                            backfill.setString(1, fields.subject());
-                            backfill.setString(2, JSON.toJson(fields.metadata()));
-                            backfill.setString(3, entry.id());
-                            backfill.executeUpdate();
-                            info = new Info(info.status(), fields.subject(), fields.metadata());
-                        }
-                    }
-                    statuses.put(entry.id(), info);
-                    continue;
-                }
-                var path = root.resolve(entry.path());
-                var extracted = stamp.isEmpty() ? DocumentContent.Indexed.unavailable("Datei nicht lesbar")
-                        : DocumentContent.read(path, entry.extension());
-                if (!stamp.isEmpty() && DocumentContent.supported(entry.extension()) && !sameContent(path, stamp)) {
-                    extracted = DocumentContent.Indexed.unavailable("Datei wurde während der Indizierung geändert");
-                    stamp = "retry:" + stamp;
-                }
+            for (var item : batch) {
+                var entry = item.entry();
+                var extracted = item.content();
+                var stamp = item.stamp();
                 add(insert, lookup, ++rowid, entry.id(), -1, -1, "", entry.name() + "\n" + extracted.text());
                 for (var fragment : extracted.fragments()) {
                     add(insert, lookup, ++rowid, entry.id(), fragment.unit(), fragment.block(), fragment.label(), fragment.text());
@@ -203,7 +262,7 @@ final class DocumentIndex {
                 statuses.put(entry.id(), new Info(extracted.status(), fields.subject(), fields.metadata()));
             }
         }
-        return statuses;
+
     }
 
     /**
@@ -215,7 +274,8 @@ final class DocumentIndex {
      */
     private static boolean unchanged(Indexed old, LocalArchive.Entry entry) {
         String stamp = entry.digest() == null ? "" : entry.digest();
-        return old != null && old.stamp().equals(stamp) && old.name().equals(entry.name());
+        return old != null && old.stamp().equals(stamp) && old.name().equals(entry.name())
+                && !(entry.extension().equals("rtf") && "Kein Volltext für dieses Format".equals(old.info().status()));
     }
 
     /**

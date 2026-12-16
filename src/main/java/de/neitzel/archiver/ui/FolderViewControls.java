@@ -71,6 +71,10 @@ final class FolderViewControls implements AutoCloseable {
     private boolean closed;
     /** Generation used to ignore obsolete deferred layout restorations. */
     private long restoreSequence;
+    /** Prevents a slow response from replacing a newer choice. */
+    private long request;
+    /** Coalesced local layout persistence. */
+    private final Map<FolderViewSettings.FolderKey, Edit> pending = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * Initializes the folder view controls with the supplied grid.
@@ -103,9 +107,17 @@ final class FolderViewControls implements AutoCloseable {
                 () -> !layoutReady.get() || key.archive().isReadOnly(), layoutReady, view));
         var canSave = Bindings.createBooleanBinding(this::canSave, layoutReady, profiles.getEditor().textProperty(),
                 profiles.valueProperty(), view, displayed);
-        saveProfile = new Command(canSave, () -> edit(() -> settings.save(key, editedProfile(), displayed.get())));
+        saveProfile = new Command(canSave, () -> {
+            var target = key;
+            var id = editedProfile();
+            var layout = displayed.get();
+            var profilesCopy = new java.util.LinkedHashMap<>(view.get().profiles());
+            profilesCopy.put(id, layout);
+            apply(new FolderViewSettings.View(profilesCopy, id, null));
+            edit(() -> settings.save(target, id, layout));
+        });
         var canClear = Bindings.createBooleanBinding(() -> layoutReady.get() && view.get().localLayout() != null, layoutReady, view);
-        clearLayout = new Command(canClear, () -> edit(() -> settings.remember(key, null)));
+        clearLayout = new Command(canClear, () -> rememberLayout(null));
 
         manageProfiles = new Command(view.isNotNull(), this::manageProfiles);
 
@@ -132,6 +144,8 @@ final class FolderViewControls implements AutoCloseable {
         var next = new FolderViewSettings.FolderKey(archive, folder, mailRoot);
         if (next.equals(key)) return;
         key = next;
+        restoreSequence++;
+        restoring.set(null);
         view.set(null);
         sync();
     }
@@ -141,7 +155,8 @@ final class FolderViewControls implements AutoCloseable {
         if (updatingCombo || !layoutReady.get() || key.archive().isReadOnly()) return;
         String choice = profiles.getValue();
         if (choice != null && (choice.isEmpty() || profileLayout(view.get(), choice) != null)) {
-            edit(() -> settings.select(key, choice));
+            var target = key;
+            edit(() -> settings.select(target, choice));
         }
     }
 
@@ -273,7 +288,11 @@ final class FolderViewControls implements AutoCloseable {
                     change.getText() + " · " + title(id) + "?", ButtonType.OK, ButtonType.CANCEL);
             confirm.initOwner(dialog.getDialogPane().getScene().getWindow());
             if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
-            edit(() -> settings.delete(key, id));
+            var target = key;
+            var copy = new java.util.LinkedHashMap<>(view.get().profiles());
+            copy.remove(id);
+            view.set(new FolderViewSettings.View(copy, view.get().profile(), view.get().localLayout()));
+            edit(() -> settings.delete(target, id));
             var updated = choices();
             profilesList.getItems().setAll(updated.subList(1, updated.size()));
             profilesList.getSelectionModel().select(view.get().profile());
@@ -296,33 +315,46 @@ final class FolderViewControls implements AutoCloseable {
 
     /** Refreshes controls from the current stored folder settings. */
     private void sync() {
-        try {
-            var previous = view.get();
-            var current = settings.view(key);
-            view.set(current);
-            var names = choices();
-            updatingCombo = true;
+        var target = key;
+        long sequence = ++request;
+        settings.worker.execute(() -> {
             try {
-                if (!profiles.getItems().equals(names)) profiles.getItems().setAll(names);
-                boolean categoryChanged = previous != null
-                        && !previous.profiles().keySet().equals(current.profiles().keySet());
-                if (categoryChanged) profiles.setCellFactory(list -> profileCell());
-                if (previous == null || !Objects.equals(profiles.getValue(), current.profile())) {
-                    profiles.setValue(current.profile());
-                    profiles.getEditor().setText(title(current.profile()));
-                }
-            } finally {
-                updatingCombo = false;
+                var current = settings.cachedView(target);
+                Platform.runLater(() -> {
+                    if (!closed && sequence == request && target.equals(key)) apply(current);
+                });
+            } catch (IOException invalid) {
+                Platform.runLater(() -> { if (!closed && sequence == request) failure.accept(invalid); });
             }
-            var layout = current.localLayout() != null ? current.localLayout().withMissingColumns(defaults)
-                    : profileLayout(current, current.profile());
-            var requested = grid.stateProperty().get().requested();
-            if (!layout.equals(restoring.get() == null ? displayed.get() : restoring.get())
-                    || previous == null && !layout.matchesQueryLayout(requested)) {
-                restore(layout);
+        });
+    }
+
+    /** Updates only controls for the currently selected folder.
+     * @param current resolved or optimistically edited layout
+     */
+    private void apply(FolderViewSettings.View current) {
+        var previous = view.get();
+        view.set(current);
+        var names = choices();
+        updatingCombo = true;
+        try {
+            if (!profiles.getItems().equals(names)) profiles.getItems().setAll(names);
+            boolean categoryChanged = previous != null
+                    && !previous.profiles().keySet().equals(current.profiles().keySet());
+            if (categoryChanged) profiles.setCellFactory(list -> profileCell());
+            if (previous == null || !Objects.equals(profiles.getValue(), current.profile())) {
+                profiles.setValue(current.profile());
+                profiles.getEditor().setText(title(current.profile()));
             }
-        } catch (IOException invalid) {
-            failure.accept(invalid);
+        } finally {
+            updatingCombo = false;
+        }
+        var layout = current.localLayout() != null ? current.localLayout().withMissingColumns(defaults)
+                : profileLayout(current, current.profile());
+        var requested = grid.stateProperty().get().requested();
+        if (!layout.equals(restoring.get() == null ? displayed.get() : restoring.get())
+                || previous == null && !layout.matchesQueryLayout(requested)) {
+            restore(layout);
         }
     }
 
@@ -375,7 +407,20 @@ final class FolderViewControls implements AutoCloseable {
         if (layout.equals(displayed.get())) return;
         var baseline = profileLayout(view.get(), view.get().profile());
         displayed.set(layout);
-        edit(() -> settings.remember(key, layout.equals(baseline) ? null : layout));
+        rememberLayout(layout.equals(baseline) ? null : layout);
+    }
+
+    /** Persists the most recent local override, keeping updates ordered with named profile changes.
+     * @param layout override or null for inherited layout
+     */
+    private void rememberLayout(FolderLayout layout) {
+        var target = key;
+        apply(new FolderViewSettings.View(view.get().profiles(), view.get().profile(), layout));
+        Edit update = () -> settings.remember(target, layout);
+        pending.put(target, update);
+        edit(() -> {
+            if (pending.remove(target, update)) update.apply();
+        });
     }
 
     /** Persistent change to the selected folder profile. */
@@ -395,12 +440,19 @@ final class FolderViewControls implements AutoCloseable {
      * @param operation operation to run or journal entry to recover
      */
     private void edit(Edit operation) {
-        try {
-            operation.apply();
-            sync();
-        } catch (IOException error) {
-            failure.accept(error);
-        }
+        ++request;
+        settings.worker.execute(() -> {
+            try {
+                operation.apply();
+            } catch (IOException error) {
+                Platform.runLater(() -> {
+                    if (!closed) {
+                        failure.accept(error);
+                        sync();
+                    }
+                });
+            }
+        });
     }
 
     /** {@inheritDoc} */

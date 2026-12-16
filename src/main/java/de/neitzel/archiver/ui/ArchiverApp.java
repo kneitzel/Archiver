@@ -191,6 +191,7 @@ public final class ArchiverApp extends Application {
     /** {@inheritDoc} */
     @Override
     public void start(Stage window) {
+        MailLanguage.restore();
         stage = window;
         stage.getIcons().add(new Image(ArchiverApp.class.getResource("/icon.png").toExternalForm()));
         advanced.textProperty().bind(TEXTS.observable("search.syntax"));

@@ -33,7 +33,7 @@ import javafx.stage.Window;
 /** Coordinates account configuration, synchronization and the permissions required for retention. */
 public final class MailDialog extends MailAccountModel {
     /** Controllers used by mail dialog. */
-    private static final ApplicationContext CONTROLLERS = new ApplicationContext(MailControls.class);
+    private static final ApplicationContext CONTROLLERS = ArchiveViews.controllers();
 
     /** Control used to display or edit window in mail dialog. */
     private final Stage window = new Stage();

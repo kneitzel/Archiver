@@ -17,7 +17,7 @@ public final class ReadingProgress {
     /** Archive session or root being accessed. */
     private final LocalArchive archive;
     /** Archive entry to inspect or modify. */
-    private final LocalArchive.Entry entry;
+    private volatile LocalArchive.Entry entry;
     /** Connection or presentation profile selected by the caller. */
     private final Path profile;
 
@@ -89,6 +89,14 @@ public final class ReadingProgress {
         this.archive = archive;
         this.entry = entry;
         this.profile = profile.resolve(DocumentContent.fingerprint(archive.getRoot().toString()));
+    }
+
+    /** Accepts a newly verified identity without applying an old anchor to a live tab.
+     * @param verified committed row
+     */
+    public void promote(LocalArchive.Entry verified) {
+        if (entry.provisional() && !verified.provisional() && entry.path().equals(verified.path())
+                && entry.digest() != null && entry.digest().equals(verified.digest())) entry = verified;
     }
 
     /**

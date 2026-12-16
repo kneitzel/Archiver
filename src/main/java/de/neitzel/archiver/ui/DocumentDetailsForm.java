@@ -83,6 +83,8 @@ public final class DocumentDetailsForm implements HasViewModel {
         /** Observable chips bound by the document details form view. */
         @Getter private final ListProperty<DocumentTag.Model> chipsProperty =
                 new SimpleListProperty<>(FXCollections.observableArrayList());
+        /** Whether the compact editor needs space for assigned tags. */
+        @Getter private final BooleanBinding hasTagsProperty = chipsProperty.emptyProperty().not();
         /** Command that assigns the entered label to the current document when editing is available. */
         @Getter
         @Accessors(fluent = false)
@@ -168,6 +170,7 @@ public final class DocumentDetailsForm implements HasViewModel {
         public ObservableValue<String> fileStateProperty() {
             return entryProperty.map(entry -> {
                 var format = entry.allowed() ? "Dateiformat im Ordner erlaubt" : LocalArchive.DISALLOWED_FORMAT;
+                if (entry.provisional()) return "Vorschau · Identität noch nicht bestätigt";
                 return format + (entry.searchStatus().isBlank() ? "" : " · " + entry.searchStatus());
             });
         }

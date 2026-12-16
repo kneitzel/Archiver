@@ -1,4 +1,5 @@
 package de.neitzel.archiver.ui;
+import javafx.application.Platform;
 
 import de.neitzel.archiver.core.LocalArchive;
 import de.neitzel.archiver.document.DocumentMetadata;
@@ -46,6 +47,8 @@ import javafx.beans.value.ChangeListener;
 import javafx.collections.FXCollections;
 import javafx.concurrent.Task;
 import javafx.fxml.FXML;
+import javafx.scene.Cursor;
+import javafx.scene.Node;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuItem;
@@ -78,6 +81,18 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
          * @param row row selected for display or persistence
          */
         void external(Row row);
+        /**
+         * Shows the tag editor for the clicked file in a writable catalog.
+         *
+         * @param entry file identified by the clicked row
+         * @param cell visible cell used to position the editor
+         */
+        default void editTags(Entry entry, Node cell) {}
+
+        /** Checks for identity-changing work conflicting with the current scan.
+         * @return true while relocation must wait
+         */
+        default boolean relocationBlocked() { return false; }
         /**
          * Moves the selected folder rows to a destination chosen by the user.
          *
@@ -220,7 +235,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
     }
 
     /** Controllers used by folder contents. */
-    private static final ApplicationContext CONTROLLERS = new ApplicationContext(FolderTab.class);
+    private static final ApplicationContext CONTROLLERS = ArchiveViews.controllers();
 
     /** Context that resolves and owns the view models for this component. */
     private final ViewModelContext models = new ViewModelContext();
@@ -287,6 +302,12 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
     private boolean closed;
     /** Observable partial used by folder contents. */
     private final SimpleBooleanProperty partial = new SimpleBooleanProperty();
+    /** True when committed passages are still incomplete. */
+    private boolean indexing;
+    /** Shared lookups for the current inventory. */
+    private CatalogView catalog;
+    /** Generation of the most recent grid projection. */
+    private long renderVersion;
 
     /**
      * Initializes the folder contents with the supplied open.
@@ -515,6 +536,28 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         partial.set(value);
     }
 
+    /** Maintains filename matching until all pending passages are published.
+     * @param value whether index coverage is incomplete
+     */
+    void setIndexing(boolean value) { indexing = value; }
+
+    /** Updates a tab from the window projection, skipping unchanged directory contents.
+     * @param source owning session
+     * @param next immutable lookup data
+     */
+    void update(LocalArchive source, CatalogView next) {
+        boolean same = catalog != null && archive == source && !state.searching().get()
+                && state.viewProperty().get() == View.FOLDERS && hidden.equals(next.hidden())
+                && catalog.data().folders().equals(next.data().folders())
+                && catalog.folders().getOrDefault(folder, List.of()).equals(next.folders().getOrDefault(folder, List.of()));
+        catalog = next;
+        if (same) {
+            snapshot.set(next.data());
+            return;
+        }
+        update(source, next.data(), next.hidden());
+    }
+
     /**
      * Replaces the folder snapshot and resets selection when switching archives.
      *
@@ -690,7 +733,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         var current = selectedRows.getSelection();
         var selected = current.selectedElements();
         var currentSnapshot = snapshot.get();
-        return actions != null && !actions.busy() && !actions.editsBlocked() && writable.get()
+        return actions != null && !actions.busy() && !actions.editsBlocked() && !actions.relocationBlocked() && writable.get()
                 && currentSnapshot != null && !selected.isEmpty() && selected.size() == current.selectedKeys().size()
                 && selected.stream().noneMatch(row -> LocalArchive.isDeleted(row.entry())
                         || !currentSnapshot.canMove(row.archivePath()));
@@ -816,9 +859,20 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
             if (pending != task) return;
             pending = null;
             searchError = "Volltextsuche fehlgeschlagen · " + task.getException().getMessage();
+            if (partial.get()) {
+                searched = query;
+                searchedIncludesDeleted = deleted;
+                results = Map.of();
+                render();
+            }
             statusChanged.run();
         });
         Thread.ofVirtual().name("archiver-search").start(task);
+    }
+
+    /** Refreshes an active query when another committed index batch becomes available. */
+    void indexAdvanced() {
+        if (!closed && pending == null && !state.searchTextProperty().get().isBlank()) searchNow();
     }
 
     /** Cancels outstanding searches when their view or query changes. */
@@ -833,6 +887,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
     /** Populates the grid rows for the active folder and search mode. */
     private void render() {
         var snapshot = this.snapshot.get();
+        long version = ++renderVersion;
         if (snapshot == null) return;
         if (!state.searchTextProperty().get().strip().equals(searched)
                 || !searched.isEmpty() && searchedIncludesDeleted != state.includeDeletedProperty().get()) {
@@ -842,7 +897,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
             statusChanged.run();
             return;
         }
-        boolean recursive = !partial.get() && state.viewProperty().get() == View.RECURSIVE;
+        boolean recursive = state.viewProperty().get() == View.RECURSIVE;
         String prefix = state.entireArchiveProperty().get() ? "" : folder;
         var requested = ImportDialog.splitTags(state.tagsProperty().get());
         var visible = new ArrayList<Row>();
@@ -851,19 +906,38 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
                     .sorted(Comparator.comparing(Folder::name, String.CASE_INSENSITIVE_ORDER))
                     .map(this::describeFolder).forEach(visible::add);
         }
-        visibleFolders = visible.size();
-        java.util.stream.Stream.concat(snapshot.entries().stream(), state.includeDeletedProperty().get()
-                        ? snapshot.deletedEntries().stream() : java.util.stream.Stream.empty())
-                .filter(entry -> entry.folder().equals(prefix)
-                        || recursive && (prefix.isEmpty() || entry.folder().startsWith(prefix + "/")))
-                .filter(entry -> !hidden.contains(entry.id()))
-                .filter(entry -> !state.onlyDisallowedProperty().get() || !entry.allowed())
-                .filter(entry -> entry.tags().containsAll(requested))
-                .filter(entry -> searched.isEmpty() || results.containsKey(entry.id()))
-                .sorted(Comparator.comparing(Entry::path, String.CASE_INSENSITIVE_ORDER))
-                .map(entry -> describe(entry, recursive)).forEach(visible::add);
-        rows.setAll(visible);
-        statusChanged.run();
+        int foldersShown = visible.size();
+        var files = !recursive && catalog != null && catalog.data() == snapshot
+                ? catalog.folders().getOrDefault(prefix, List.of()) : snapshot.entries();
+        boolean includeDeleted = state.includeDeletedProperty().get();
+        var excluded = hidden;
+        var matches = results;
+        var query = searched;
+        boolean incomplete = partial.get() || indexing;
+        boolean violations = state.onlyDisallowedProperty().get();
+        Runnable project = () -> {
+            java.util.stream.Stream.concat(files.stream(), includeDeleted
+                            ? snapshot.deletedEntries().stream() : java.util.stream.Stream.empty())
+                    .filter(entry -> entry.folder().equals(prefix)
+                            || recursive && (prefix.isEmpty() || entry.folder().startsWith(prefix + "/")))
+                    .filter(entry -> !excluded.contains(entry.id()))
+                    .filter(entry -> !violations || !entry.allowed())
+                    .filter(entry -> entry.tags().containsAll(requested))
+                    .filter(entry -> query.isEmpty() || matches.containsKey(entry.id())
+                            || incomplete && entry.name().toLowerCase(java.util.Locale.ROOT).contains(query.toLowerCase(java.util.Locale.ROOT)))
+                    .sorted(Comparator.comparing(Entry::path, String.CASE_INSENSITIVE_ORDER))
+                    .map(entry -> describe(entry, recursive, matches.get(entry.id()))).forEach(visible::add);
+            Runnable publish = () -> {
+                if (closed || version != renderVersion) return;
+                visibleFolders = foldersShown;
+                if (!rows.equals(visible)) rows.setAll(visible);
+                statusChanged.run();
+            };
+            if (Platform.isFxApplicationThread()) publish.run();
+            else Platform.runLater(publish);
+        };
+        if (files.size() < 500) project.run();
+        else Thread.ofVirtual().name("archiver-rows").start(project);
     }
 
     /**
@@ -881,11 +955,11 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
      * Converts an archive entry and its search match to a display row.
      *
      * @param entry archive entry to inspect or modify
+     * @param result matching passages or null
      * @param recursive whether nested folders participate
      * @return row containing the resolved archive metadata
      */
-    private Row describe(Entry entry, boolean recursive) {
-        var result = results.get(entry.id());
+    private Row describe(Entry entry, boolean recursive, SearchResult result) {
         String snippet = result == null || result.snippet().isBlank() ? entry.subject() : result.snippet();
         return new Row(entry, null, recursive ? LocalArchive.originalPath(entry) : entry.name(), entry.folder().isEmpty() ? "/" : entry.folder(),
                 entry.extension().isEmpty() ? "Ohne Endung" : entry.extension(), String.join(", ", entry.tags()),
@@ -927,14 +1001,19 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         var fields = new LinkedHashMap<String, Region>();
         for (var column : grid.getColumns()) {
             Object value = column.getValue(row);
-            String text = value == null ? "" : FolderLayout.attribute(column).equals("mailSent")
+            var attribute = FolderLayout.attribute(column);
+            String text = value == null ? "" : attribute.equals("mailSent")
                     ? DATE.format(java.time.Instant.ofEpochSecond((Long) value)) : value.toString();
             var label = new Label(text);
-            if (row.directory() != null && FolderLayout.attribute(column).equals("path")) {
+            if (row.directory() != null && attribute.equals("path")) {
                 label.setStyle("-fx-font-weight: bold;");
             }
             label.setMaxWidth(Double.MAX_VALUE);
             if (!label.getText().isEmpty()) label.setTooltip(new Tooltip(label.getText()));
+            if (attribute.equals("tags") && actions != null && writable.get()
+                    && row.entry() != null && !row.entry().provisional() && !LocalArchive.isDeleted(row.entry())) {
+                configureTagCell(label, row.entry());
+            }
             fields.put(column.getId(), label);
         }
         var content = new HBox();
@@ -963,10 +1042,38 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         });
         return new ResultRow(content, fields, () -> {
             releaseMenu(context[0]);
+            fields.values().forEach(field -> {
+                if (field.getOnMouseClicked() != null) field.setOnMouseClicked(null);
+            });
             content.setOnContextMenuRequested(null);
             content.setOnMousePressed(null);
             content.setOnMouseClicked(null);
             content.setOnKeyPressed(null);
+        });
+    }
+
+    /**
+     * Makes the entire tags cell clickable, including the space for a first tag.
+     * Ordinary clicks still reach the grid's selection handler.
+     *
+     * @param cell label occupying the tags column
+     * @param entry file represented by the row
+     */
+    private void configureTagCell(Label cell, Entry entry) {
+        cell.getStyleClass().add("entry-tags");
+        cell.setMaxHeight(Double.MAX_VALUE);
+        cell.setPickOnBounds(true);
+        cell.setCursor(Cursor.HAND);
+        cell.setAccessibleHelp("Tags bearbeiten");
+        if (cell.getText().isEmpty()) cell.setTooltip(new Tooltip("Tags bearbeiten"));
+        cell.setOnMouseClicked(event -> {
+            if (event.getButton() != MouseButton.PRIMARY || event.isShiftDown()
+                    || event.isAltDown() || event.isControlDown() || event.isMetaDown()) return;
+            if (event.getClickCount() > 1) {
+                event.consume();
+            } else if (!closed && writable.get() && !partial.get() && !actions.editsBlocked()) {
+                actions.editTags(entry, cell);
+            }
         });
     }
 

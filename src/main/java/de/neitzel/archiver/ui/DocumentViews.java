@@ -2,6 +2,7 @@ package de.neitzel.archiver.ui;
 
 import de.neitzel.archiver.archive.MessageReader;
 import de.neitzel.archiver.core.LocalArchive;
+import de.neitzel.archiver.core.ViewScale;
 import de.neitzel.archiver.core.ReadingProgress;
 import de.neitzel.archiver.core.ReadingProgress.Anchor;
 import de.neitzel.archiver.core.ReadingProgress.Restored;
@@ -10,6 +11,8 @@ import de.neitzel.archiver.document.DocumentContent;
 import de.neitzel.fx.control.HtmlViewer;
 import de.neitzel.archiver.document.EpubBook;
 import de.neitzel.archiver.document.PdfFile;
+import de.neitzel.archiver.document.PlainText;
+import de.neitzel.archiver.document.TextPreview;
 import java.awt.Desktop;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -29,7 +32,14 @@ import javafx.stage.Window;
 /** Selects the appropriate reader for an archive entry and owns the resulting view's cleanup. */
 final class DocumentViews {
     /** Format-specific payload retained by a prepared document reader. */
-    sealed interface Content permits Pdf, Epub, Markup, HtmlDocumentForm.Model {}
+    sealed interface Content permits Pdf, Epub, Markup, Text, HtmlDocumentForm.Model {}
+
+    /** TXT input retained for manual decoding and the initially detected preview.
+     * @param source original bytes
+     * @param initial automatic result
+     */
+    record Text(PlainText source, PlainText.Decoded initial) implements Content {}
+
     /**
      * Opened PDF paired with the resolved starting reader position.
      *
@@ -48,8 +58,9 @@ final class DocumentViews {
      * Prepared HTML body for the document viewer.
      *
      * @param body content used to build the message, request or document
+     * @param notice optional diagnostic
      */
-    record Markup(String body) implements Content {}
+    record Markup(String body, String notice) implements Content {}
     /**
      * Constructed JavaFX content with the cleanup required when its tab closes.
      *
@@ -59,6 +70,16 @@ final class DocumentViews {
     record View(Node content, Runnable close) {}
     /** Document with a resolved tab title and a factory for its reader view. */
     sealed interface Prepared permits Document, Mail {
+        /** Releases a prepared document whose tab was canceled. */
+        default void discard() {
+            if (this instanceof Document doc && doc.content() instanceof Pdf pdf) {
+                try { pdf.file().close(); }
+                catch (IOException failure) {
+                    System.getLogger(DocumentViews.class.getName()).log(System.Logger.Level.WARNING, "PDF schließen", failure);
+                }
+            }
+        }
+
         /**
          * Supplies the title used when the prepared document is added to a tab.
          *
@@ -79,8 +100,9 @@ final class DocumentViews {
      * @param path location of the file or archive entry
      * @param content prepared reader input for the document at this path
      * @param progress storage used to restore and save the document's reader position
+     * @param scale user preference for the current file
      */
-    record Document(Path path, Content content, ReadingProgress progress) implements Prepared {
+    record Document(Path path, Content content, ReadingProgress progress, ViewScale scale) implements Prepared {
         /**
          * Uses the document filename as the tab title.
          *
@@ -101,8 +123,9 @@ final class DocumentViews {
      * @param path location of the file or archive entry
      * @param reader component that parses or displays the document
      * @param preview prepared content for display before committing or opening
+     * @param scale user preference for the current message
      */
-    record Mail(Path path, MessageReader reader, MessageReader.Preview preview) implements Prepared {
+    record Mail(Path path, MessageReader reader, MessageReader.Preview preview, ViewScale scale) implements Prepared {
         /**
          * Uses the mail subject for the tab title with a filename fallback.
          *
@@ -140,10 +163,23 @@ final class DocumentViews {
      */
     static Prepared prepare(LocalArchive archive, LocalArchive.Entry entry,
                             SearchResult.Place place) throws IOException, SQLException {
-        var path = archive.documentPath(entry);
+        return prepareVerified(archive, archive.preview(entry), place);
+    }
+
+    /** Opens the already validated path without a second pre-read digest pass.
+     * @param archive owning session
+     * @param entry row returned by LocalArchive.preview
+     * @param place optional search match
+     * @return prepared content
+     * @throws IOException on invalid input
+     * @throws SQLException on unavailable reading progress
+     */
+    static Prepared prepareVerified(LocalArchive archive, LocalArchive.Entry entry,
+                                    SearchResult.Place place) throws IOException, SQLException {
+        var path = archive.getRoot().resolve(entry.path());
         if (entry.extension().equals("eml")) {
             var reader = new MessageReader();
-            try { return new Mail(path, reader, reader.preview(path)); }
+            try { return new Mail(path, reader, reader.preview(path), archive.scale(entry, "mail")); }
             catch (jakarta.mail.MessagingException failure) { throw new IOException("E-Mail konnte nicht gelesen werden.", failure); }
         }
         var progress = archive.readingProgress(entry);
@@ -151,9 +187,23 @@ final class DocumentViews {
             case "pdf" -> pdf(path, progress, place);
             case "epub" -> epub(path, progress, place);
             case "html", "htm" -> HtmlDocumentForm.Model.read(path);
-            default -> new Markup(DocumentContent.markup(path, entry.extension()).body().outerHtml());
+            case "txt", "rtf" -> {
+                try {
+                    if (entry.extension().equals("rtf")) yield new Markup(TextPreview.readRtf(path).body(), "");
+                    var source = new PlainText(path);
+                    yield new Text(source, source.decode(null));
+                } catch (IOException invalid) {
+                    yield new Markup("<body></body>", invalid.getMessage());
+                }
+            }
+            default -> new Markup(DocumentContent.markup(path, entry.extension()).body().outerHtml(), "");
         };
-        return new Document(path, content, progress);
+        String kind = switch (entry.extension()) {
+            case "htm", "html" -> "html";
+            case "md", "markdown" -> "markdown";
+            default -> entry.extension();
+        };
+        return new Document(path, content, progress, archive.scale(entry, kind));
     }
 
     /**
@@ -175,7 +225,10 @@ final class DocumentViews {
             pane.getStylesheets().add(styles.toExternalForm());
         }
         pane.display(mail.preview());
-        view.setTop(controls(details, owner));
+        var toolbar = controls(details, owner);
+        details.onVerified(mail.scale()::promote);
+        toolbar.getChildren().add(new ZoomControls(view, mail.scale(), pane::zoom));
+        view.setTop(toolbar);
         view.setCenter(pane);
         view.setBottom(details);
         return new View(view, () -> {
@@ -246,11 +299,17 @@ final class DocumentViews {
         status.visibleProperty().bind(status.textProperty().isNotEmpty());
         status.managedProperty().bind(status.visibleProperty());
         Supplier<Window> owner = () -> view.getScene().getWindow();
+        var toolbar = controls(details, owner);
+        var scale = prepared.scale();
+        details.onVerified(entry -> {
+            scale.promote(entry);
+            prepared.progress().promote(entry);
+        });
         View document = switch (prepared.content()) {
             case Pdf loaded -> {
                 var tracker = new ReadingTracker(prepared.progress(), status);
                 status.setText(loaded.start().notice());
-                var pane = new PdfPane(loaded.file(), loaded.start().anchor(), tracker, status);
+                var pane = new PdfPane(loaded.file(), loaded.start().anchor(), tracker, status, scale);
                 yield new View(pane, () -> {
                     tracker.close();
                     pane.close();
@@ -259,7 +318,7 @@ final class DocumentViews {
             case Epub loaded -> {
                 var tracker = new ReadingTracker(prepared.progress(), status);
                 status.setText(loaded.start().notice().isEmpty() ? loaded.book().status() : loaded.start().notice());
-                var pane = new EpubPane(loaded.book(), loaded.start().anchor(), tracker, status);
+                var pane = new EpubPane(loaded.book(), loaded.start().anchor(), tracker, status, scale);
                 yield new View(pane, () -> {
                     tracker.close();
                     pane.close();
@@ -268,25 +327,49 @@ final class DocumentViews {
             case HtmlDocumentForm.Model loaded -> {
                 var form = DocumentFxml.load("HtmlDocument.fxml", loaded);
                 var root = form.view().getRoot();
-                loaded.displayFileIfNeeded((HtmlViewer) root.lookup("#html-document"));
-                ((HBox) root.lookup("#mediaToolbar")).getChildren().addFirst(externalButton(details, owner));
+                var viewer = (HtmlViewer) root.lookup("#html-document");
+                var media = (HBox) root.lookup("#mediaToolbar");
+                media.getChildren().addFirst(toolbar);
+                toolbar.getChildren().add(new ZoomControls(view, scale, viewer::setZoom));
+                loaded.displayFileIfNeeded(viewer);
                 yield new View(root, form::close);
             }
+            case Text loaded -> {
+                var pane = textViewer(view, toolbar, scale);
+                var encoding = new TextEncodingControl(loaded.source(), loaded.initial(), pane, status);
+                toolbar.getChildren().add(encoding);
+                yield new View(pane, encoding::close);
+            }
             case Markup loaded -> {
-                var pane = new WebView();
-                pane.setContextMenuEnabled(false);
-                pane.getEngine().setJavaScriptEnabled(false);
+                if (details.entry().extension().equals("rtf")) {
+                    status.textProperty().bind(javafx.beans.binding.Bindings.concat(MailLanguage.LANGUAGES.forClass(DocumentViews.class).observable("viewer.rtf"), " " + loaded.notice()));
+                } else status.setText(loaded.notice());
+                var pane = textViewer(view, toolbar, scale);
                 pane.getEngine().loadContent(html(loaded.body()));
                 yield new View(pane, () -> pane.getEngine().load(null));
             }
         };
         view.setCenter(document.content());
-        if (!(prepared.content() instanceof HtmlDocumentForm.Model)) view.setTop(controls(details, owner));
+        if (!(prepared.content() instanceof HtmlDocumentForm.Model)) view.setTop(toolbar);
         view.setBottom(new javafx.scene.layout.VBox(status, details));
         return new View(view, () -> {
             document.close().run();
             details.close();
         });
+    }
+
+    /** Sets up the common inert viewer for TXT, RTF and Markdown.
+     * @param view document tab
+     * @param toolbar reader controls
+     * @param scale current text size
+     * @return viewer with scripts disabled
+     */
+    private static WebView textViewer(Node view, HBox toolbar, ViewScale scale) {
+        var pane = new WebView();
+        pane.setContextMenuEnabled(false);
+        pane.getEngine().setJavaScriptEnabled(false);
+        toolbar.getChildren().add(new ZoomControls(view, scale, pane::setFontScale));
+        return pane;
     }
 
     /**
@@ -348,6 +431,8 @@ final class DocumentViews {
                 body { max-width: 52rem; margin: 0 auto; padding: 1.25rem 1.4rem 70vh; overflow-wrap: anywhere;
                        background: white; color: #20242d; font: 17px/1.55 system-ui, sans-serif; }
                 pre { overflow: auto; background: #f3f4f6; padding: .65rem; }
+                .text-document { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+                .text-document p { min-height: 1.55em; margin: 0; }
                 img { max-width: 100%; height: auto; }
                 table { border-collapse: collapse; } td, th { padding: .25rem .5rem; border: 1px solid #bbc3ca; }
                 blockquote { border-left: 3px solid #b2bec7; margin-left: .25rem; padding-left: .9rem; }

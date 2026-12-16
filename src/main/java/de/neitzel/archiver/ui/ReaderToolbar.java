@@ -108,6 +108,20 @@ public final class ReaderToolbar implements HasViewModel, AutoCloseable {
      */
     static Navigation pdf(ReadOnlyIntegerProperty page, int pages, BooleanExpression available,
                           IntConsumer go, DoubleConsumer zoomChanged) {
+        return pdf(page, pages, available, go, zoomChanged, 100);
+    }
+
+    /** Creates page controls with a restored percentage before subscribing to user changes.
+     * @param page current page
+     * @param pages number of pages
+     * @param available navigation permission
+     * @param go navigate to page
+     * @param zoomChanged receives user selections
+     * @param initial percentage
+     * @return configured navigation
+     */
+    static Navigation pdf(ReadOnlyIntegerProperty page, int pages, BooleanExpression available,
+                          IntConsumer go, DoubleConsumer zoomChanged, int initial) {
         return navigation(page, pages, available, go, null, bar -> {
             bar.pageCount.setText("von " + pages);
             if (pages == 0) bar.pageNumber.setDisable(true);
@@ -122,7 +136,7 @@ public final class ReaderToolbar implements HasViewModel, AutoCloseable {
                 } catch (NumberFormatException ignored) { /* Keep the current page. */ }
             });
             bar.zoom.getItems().setAll("75 %", "100 %", "125 %", "150 %", "200 %", "250 %");
-            bar.zoom.setValue("100 %");
+            bar.zoom.setValue(initial + " %");
             var changeZoom = bar.zoom.valueProperty().subscribe((before, after) -> {
                 if (after != null) zoomChanged.accept(Double.parseDouble(after.substring(0, after.indexOf(' '))) / 100);
             });

@@ -25,7 +25,7 @@
         <jsoup.version>1.23.2</jsoup.version>
         <junit.version>6.1.3</junit.version>
         <lombok.version>1.18.48</lombok.version>
-        <neitzellib.version>1.0.8</neitzellib.version>
+        <neitzellib.version>1.0.13-SNAPSHOT</neitzellib.version>
         <pdfbox.version>3.0.8</pdfbox.version>
         <slf4j.version>2.0.20</slf4j.version>
         <sqlite-jdbc.version>3.54.1.0</sqlite-jdbc.version>
@@ -33,6 +33,7 @@
         <!-- Plugin versions -->
         <build.helper.maven.plugin>3.8.0</build.helper.maven.plugin>
         <javafx.maven.plugin>0.0.8</javafx.maven.plugin>
+        <exec.maven.plugin>3.8.0</exec.maven.plugin>
         <maven.antrun.plugin>3.2.0</maven.antrun.plugin>
         <maven.compiler.plugin>3.16.0</maven.compiler.plugin>
         <maven.failsafe.plugin>3.5.6</maven.failsafe.plugin>
@@ -149,6 +150,27 @@
     <build>
         <plugins>
             <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>${exec.maven.plugin}</version>
+                <executions>
+                    <execution>
+                        <id>generate-component-index</id>
+                        <phase>process-classes</phase>
+                        <goals><goal>java</goal></goals>
+                        <configuration>
+                            <mainClass>de.neitzel.injection.ComponentIndexGenerator</mainClass>
+                            <arguments>
+                                <argument>${project.build.outputDirectory}</argument>
+                                <argument>de.neitzel.archiver.ui</argument>
+                                <argument>${project.groupId}</argument>
+                                <argument>${project.artifactId}</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>${maven.compiler.plugin}</version>
@@ -259,6 +281,8 @@
                                     <arg value="${project.build.finalName}.jar"/>
                                     <arg value="--main-class"/>
                                     <arg value="${main.class}"/>
+                                    <arg value="--add-modules"/>
+                                    <arg value="jdk.charsets,ALL-DEFAULT"/>
                                     <arg value="--java-options"/>
                                     <arg value="--enable-native-access=ALL-UNNAMED"/>
                                     <arg value="--dest"/>

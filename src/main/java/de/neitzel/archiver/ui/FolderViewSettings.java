@@ -108,6 +108,33 @@ final class FolderViewSettings {
 
     /** Configuration values used for the operation. */
     private final UserSettings settings;
+    /** Ordered off-thread profile reads and writes. */
+    final java.util.concurrent.Executor worker = java.util.concurrent.Executors.newSingleThreadExecutor(
+            Thread.ofVirtual().name("archiver-profiles-", 0).factory());
+    /** Revision-scoped views accessed only by the profile worker. */
+    private final Map<FolderKey, View> cache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Drops retained folder keys after all already queued edits for this archive.
+     * @param archive closed session
+     */
+    void release(LocalArchive archive) {
+        worker.execute(() -> cache.keySet().removeIf(key -> key.archive() == archive));
+    }
+
+    /** Reads each folder once per revision on the worker.
+     * @param key selected folder
+     * @return effective profile
+     * @throws IOException on invalid settings
+     */
+    View cachedView(FolderKey key) throws IOException {
+        var result = cache.get(key);
+        if (result == null) {
+            result = view(key);
+            cache.put(key, result);
+        }
+        return result;
+    }
+
     /** Change counter observed by open grids to reload their saved profiles. */
     private final ReadOnlyLongWrapper layoutRevision = new ReadOnlyLongWrapper();
 
@@ -304,7 +331,13 @@ final class FolderViewSettings {
 
     /** Advances the revision observed by folder-view controls. */
     private void changed() {
-        layoutRevision.set(layoutRevision.get() + 1);
+        cache.clear();
+        Runnable notify = () -> layoutRevision.set(layoutRevision.get() + 1);
+        if (javafx.application.Platform.isFxApplicationThread()) notify.run();
+        else {
+            try { javafx.application.Platform.runLater(notify); }
+            catch (IllegalStateException beforeToolkit) { notify.run(); }
+        }
     }
 
     /**

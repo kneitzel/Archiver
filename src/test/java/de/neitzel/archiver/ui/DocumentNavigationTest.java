@@ -21,6 +21,8 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListView;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
+import javafx.scene.image.ImageView;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.stage.Stage;
@@ -49,6 +51,143 @@ class DocumentNavigationTest {
     @BeforeAll
     static void toolkit() throws Exception {
         FolderContentsSelectionTest.toolkit();
+        Platform.setImplicitExit(false);
+    }
+
+    /** Regional rendering must agree with the full image after rotating a nonzero crop box.
+     * @throws Exception on PDF fixture or render failure
+     */
+    @Test void pdfRegionsRespectCropAndRotation() throws Exception {
+        var file = root.resolve("Cropped.pdf");
+        try (var pdf = new PDDocument()) {
+            for (int angle : new int[]{0, 90, 180, 270}) {
+                var sheet = new PDPage();
+                sheet.setCropBox(new org.apache.pdfbox.pdmodel.common.PDRectangle(25, 30, 240, 320));
+                sheet.setRotation(angle);
+                pdf.addPage(sheet);
+                try (var content = new org.apache.pdfbox.pdmodel.PDPageContentStream(pdf, sheet)) {
+                    content.setNonStrokingColor(java.awt.Color.BLUE);
+                    content.addRect(80, 95, 98, 137);
+                    content.fill();
+                }
+            }
+            pdf.save(file.toFile());
+        }
+        try (var pdf = new PdfFile(file)) {
+            var area = new java.awt.Rectangle(75, 96, 330, 350);
+            for (int page = 0; page < 4; page++) {
+                int width = (int) pdf.size(page).width() * 2;
+                var full = pdf.renderAtWidth(page, width);
+                var part = pdf.renderRegion(page, width, area);
+                int blue = 0;
+                for (int y = 5; y < area.height; y += 11) {
+                    for (int x = 5; x < area.width; x += 11) {
+                        var pixel = part.getRGB(x, y);
+                        if (pixel == java.awt.Color.BLUE.getRGB()) blue++;
+                        assertEquals(full.getRGB(area.x + x, area.y + y), pixel, "Page " + page);
+                    }
+                }
+                assertTrue(blue > 0);
+            }
+            assertThrows(java.io.IOException.class, () -> pdf.renderRegion(0, 9000, new java.awt.Rectangle(4200, 4200)));
+        }
+    }
+
+    /** A sharp PDF must have one raster pixel per physical display pixel, including after resizing.
+     * @throws Exception on reader failure
+     */
+    @Test void pdfMatchesDisplayPixelsAndRefinesLargeZoom() throws Exception {
+        var file = root.resolve("SmallPrint.pdf");
+        try (var pdf = new PDDocument()) {
+            var sheet = new PDPage(org.apache.pdfbox.pdmodel.common.PDRectangle.A4);
+            pdf.addPage(sheet);
+            try (var content = new org.apache.pdfbox.pdmodel.PDPageContentStream(pdf, sheet)) {
+                content.beginText();
+                content.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(
+                        org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA), 7);
+                content.newLineAtOffset(25, 815);
+                content.showText("Rechnung 15309 / 18.12. Betrag 12,84 EUR");
+                content.endText();
+                content.setNonStrokingColor(java.awt.Color.BLUE);
+                content.addRect(510, 0, 86, 90);
+                content.fill();
+            }
+            var rotated = new PDPage(org.apache.pdfbox.pdmodel.common.PDRectangle.A4);
+            rotated.setRotation(90);
+            pdf.addPage(rotated);
+            pdf.save(file.toFile());
+        }
+        try (var archive = new LocalArchive(root, false)) {
+            var entry = archive.refresh().entries().getFirst();
+            var progress = new ReadingProgress(archive, entry, root.resolve("profile"));
+            var reader = fx(() -> reader(file, 0, progress));
+            var pane = reader.pane();
+            var stage = fx(() -> {
+                var window = new Stage();
+                window.setScene(new Scene(pane, 1150, 640));
+                window.show();
+                window.setRenderScaleX(2);
+                window.setRenderScaleY(2);
+                return window;
+            });
+            try {
+                var pageImage = fx(() -> (ImageView) pane.lookup("ImageView"));
+                await(() -> pageImage.getImage() != null && pageImage.getFitWidth() > 0);
+                await(() -> Math.abs(pageImage.getImage().getWidth() - pageImage.getFitWidth() * 2) <= 1);
+                fx(() -> { stage.setWidth(920); return null; });
+                await(() -> pageImage.getFitWidth() < 920
+                        && Math.abs(pageImage.getImage().getWidth() - pageImage.getFitWidth() * 2) <= 1);
+                fx(() -> {
+                    stage.setRenderScaleX(1);
+                    stage.setRenderScaleY(1);
+                    return null;
+                });
+                await(() -> Math.abs(pageImage.getImage().getWidth() - pageImage.getFitWidth()) <= 1);
+                fx(() -> {
+                    stage.setRenderScaleX(2);
+                    stage.setRenderScaleY(2);
+                    @SuppressWarnings("unchecked") var zoom = (ChoiceBox<String>) pane.lookup("#page-zoom");
+                    zoom.setValue("150 %");
+                    zoom.setValue("250 %");
+                    return null;
+                });
+                await(() -> pane.lookup("#pdf-detail") instanceof ImageView detail && detail.getImage() != null
+                        && detail.getImage().getWidth() >= 2 * detail.getFitWidth() - 1);
+                fx(() -> {
+                    var scroll = (ScrollPane) pane.lookup(".scroll-pane");
+                    scroll.setHvalue(1);
+                    scroll.setVvalue(1);
+                    // A pulse after panning changes the viewport origin, not its extent.
+                    scroll.requestLayout();
+                    pane.layout();
+                    return null;
+                });
+                fx(() -> {
+                    var scroll = (ScrollPane) pane.lookup(".scroll-pane");
+                    assertEquals(1, scroll.getHvalue(), 0.001, "Horizontal pan was reset");
+                    assertEquals(1, scroll.getVvalue(), 0.001, "Vertical pan was reset");
+                    return null;
+                });
+                await(() -> {
+                    var detail = (ImageView) pane.lookup("#pdf-detail");
+                    var pixels = detail.getImage();
+                    return pixels != null && pixels.getPixelReader().getArgb(
+                            (int) pixels.getWidth() - 25, (int) pixels.getHeight() - 25) == 0xff0000ff;
+                });
+                assertNull(archive.cachedSnapshot().orElseThrow().entries().getFirst().position());
+                fx(() -> {
+                    @SuppressWarnings("unchecked") var zoom = (ChoiceBox<String>) pane.lookup("#page-zoom");
+                    zoom.setValue("100 %");
+                    button(pane, "#next-page").fire();
+                    return null;
+                });
+                await(() -> page(pane).getText().equals("2") && pageImage.getImage().getWidth() > pageImage.getImage().getHeight()
+                        && Math.abs(pageImage.getImage().getWidth() - pageImage.getFitWidth() * 2) <= 1
+                        && ((ImageView) pane.lookup("#pdf-detail")).getImage() == null);
+            } finally {
+                fx(() -> { reader.close(); stage.hide(); return null; });
+            }
+        }
     }
 
     /**
@@ -67,6 +206,32 @@ class DocumentNavigationTest {
         try (var archive = new LocalArchive(root, false)) {
             var entry = archive.refresh().entries().getFirst();
             var progress = new ReadingProgress(archive, entry, root.resolve("test-profile"));
+            var zoom = archive.scale(entry, "pdf");
+            zoom.select(150);
+            var raster = new PdfFile(file);
+            try {
+                assertEquals(1200, raster.renderAtWidth(0, 1200).getWidth());
+                var bounded = raster.renderAtWidth(0, 8000);
+                assertTrue(bounded.getHeight() <= PdfFile.MAX_EDGE);
+                assertTrue((long) bounded.getHeight() * bounded.getWidth() <= PdfFile.MAX_PIXELS);
+            } finally { raster.close(); }
+            fx(() -> {
+                var status = new Label();
+                var tracker = new ReadingTracker(progress, status);
+                var pane = new PdfPane(new PdfFile(file), new Anchor(0, -1, 0, 0, ""), tracker, status, zoom);
+                try {
+                    @SuppressWarnings("unchecked")
+                    var selector = (ChoiceBox<String>) pane.lookup("#page-zoom");
+                    assertEquals("150 %", selector.getValue());
+                    selector.setValue("100 %");
+                    assertEquals(100, zoom.value());
+                } finally {
+                    pane.close();
+                    tracker.close();
+                }
+                return null;
+            });
+            assertNull(archive.cachedSnapshot().orElseThrow().entries().getFirst().position());
             var readers = fx(() -> new Reader[] {reader(file, 0, progress), reader(file, 1, progress)});
             var left = readers[0].pane();
             var right = readers[1].pane();
@@ -129,11 +294,19 @@ class DocumentNavigationTest {
         try (var archive = new LocalArchive(root, false)) {
             var entry = archive.refresh().entries().getFirst();
             var progress = new ReadingProgress(archive, entry, root.resolve("test-profile"));
+            var scale = archive.scale(entry, "epub");
+            scale.select(24);
             fx(() -> {
                 var status = new Label();
                 var tracker = new ReadingTracker(progress, status);
-                var pane = new EpubPane(book, new Anchor(1, 0, 0, 0, ""), tracker, status);
+                var pane = new EpubPane(book, new Anchor(1, 0, 0, 0, ""), tracker, status, scale);
                 try {
+                    var reset = (Button) pane.lookup("#epub-reset");
+                    assertEquals("24 px", reset.getText());
+                    ((Button) pane.lookup("#larger")).fire();
+                    assertEquals(26, scale.value());
+                    reset.fire();
+                    assertEquals(18, scale.value());
                     var chapter = (ChoiceBox<?>) pane.lookup("#chapters");
                     assertEquals(1, chapter.getValue());
                     var previous = (Button) pane.lookup("#previous-chapter");

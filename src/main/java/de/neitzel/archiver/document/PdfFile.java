@@ -17,8 +17,31 @@ import org.apache.pdfbox.text.TextPosition;
 public final class PdfFile implements AutoCloseable {
     /** Document being opened, indexed or edited. */
     private final PDDocument document;
-    /** PDF renderer associated with the open document. */
-    private final PDFRenderer renderer;
+    /** Maximum edge of a single page or detail raster in physical pixels. */
+    public static final int MAX_EDGE = 4200;
+    /** Maximum area of one raster. */
+    public static final int MAX_PIXELS = 14_000_000;
+
+    /** Display dimensions of the crop box after applying page rotation.
+     * @param width horizontal extent in PDF points
+     * @param height vertical extent in PDF points
+     */
+    public record PageSize(double width, double height) {
+        /** Computes the physical height at a requested width.
+         * @param pixels target width
+         * @return height in pixels
+         */
+        public double heightAt(double pixels) { return pixels * height / width; }
+
+        /** Checks the full-page allocation limits before rendering.
+         * @param pixels target width
+         * @return whether the full page fits in a single image
+         */
+        public boolean fits(int pixels) {
+            double rows = heightAt(pixels);
+            return pixels <= MAX_EDGE && rows <= MAX_EDGE && pixels * rows <= MAX_PIXELS;
+        }
+    }
 
     /**
      * Initializes the PDF file with the supplied path.
@@ -28,8 +51,6 @@ public final class PdfFile implements AutoCloseable {
      */
     public PdfFile(Path path) throws IOException {
         document = Loader.loadPDF(path.toFile());
-        renderer = new PDFRenderer(document);
-        renderer.setSubsamplingAllowed(true);
     }
 
     /**
@@ -41,19 +62,78 @@ public final class PdfFile implements AutoCloseable {
         return document.getNumberOfPages();
     }
 
-    /**
-     * Renders the requested PDF page for display at the chosen scale.
-     *
-     * @param page page being requested or displayed
-     * @return rendered image of the selected page
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+    /** Reads the rotated page size on the rendering worker.
+     * @param page zero-based page index
+     * @return displayed size in PDF points
+     * @throws IOException for invalid crop dimensions
      */
-    public synchronized BufferedImage render(int page) throws IOException {
-        var size = document.getPage(page).getCropBox();
-        double area = (double) size.getWidth() * size.getHeight();
-        float scale = (float) Math.min(2.4, Math.min(4200.0 / Math.max(size.getWidth(), size.getHeight()),
-                Math.sqrt(14_000_000 / area)));
-        return renderer.renderImage(page, scale);
+    public synchronized PageSize size(int page) throws IOException {
+        var sheet = document.getPage(page);
+        var box = sheet.getCropBox();
+        double width = box.getWidth(), height = box.getHeight();
+        if (!(width > 0 && height > 0) || !Double.isFinite(width + height))
+            throw new IOException("Ungültige PDF-Seitengröße.");
+        return sheet.getRotation() % 180 == 0 ? new PageSize(width, height) : new PageSize(height, width);
+    }
+
+    /** Creates a renderer without retaining a previous full-page bitmap between requests.
+     * @return renderer for a single operation
+     */
+    private PDFRenderer renderer() {
+        var renderer = new PDFRenderer(document);
+        renderer.setSubsamplingAllowed(true);
+        return renderer;
+    }
+
+    /** Renders a preview when no window dimensions are available.
+     * @param page zero-based page index
+     * @return bounded full-page preview
+     * @throws IOException on invalid page data
+     */
+    public BufferedImage render(int page) throws IOException {
+        return renderAtWidth(page, 1200);
+    }
+
+    /** Renders a bounded full page at the requested display resolution.
+     * @param page zero-based page index
+     * @param pixels target width in physical pixels
+     * @return full page, reduced if necessary to stay within the raster budget
+     * @throws IOException on invalid page data
+     */
+    public synchronized BufferedImage renderAtWidth(int page, int pixels) throws IOException {
+        if (pixels <= 0) throw new IllegalArgumentException("Invalid PDF raster width");
+        var size = size(page);
+        double limit = Math.min(MAX_EDGE / Math.max(size.width(), size.height()),
+                Math.sqrt(MAX_PIXELS / (size.width() * size.height())));
+        // PDFBox floors the product of the float scale and the crop width.
+        float scale = Math.min((float) limit, Math.nextUp((float) (pixels / size.width())));
+        return renderer().renderImage(page, scale);
+    }
+
+    /** Renders a portion of a zoomed page directly into a bounded image.
+     * The translation is in display pixels, before PDFBox applies crop origin and rotation.
+     * @param page zero-based page index
+     * @param pixels displayed width of the entire page in physical pixels
+     * @param area visible rectangle in that coordinate system
+     * @return image of only the requested region
+     * @throws IOException for invalid page data or an excessive raster allocation
+     */
+    public synchronized BufferedImage renderRegion(int page, int pixels, java.awt.Rectangle area) throws IOException {
+        if (pixels <= 0 || area.isEmpty() || area.width > MAX_EDGE || area.height > MAX_EDGE
+                || (long) area.width * area.height > MAX_PIXELS) throw new IOException("Ungültiger PDF-Ausschnitt.");
+        float scale = (float) (pixels / size(page).width());
+        var result = new BufferedImage(area.width, area.height, BufferedImage.TYPE_INT_RGB);
+        var graphics = result.createGraphics();
+        try {
+            graphics.setBackground(java.awt.Color.WHITE);
+            graphics.clearRect(0, 0, area.width, area.height);
+            graphics.translate(-area.x, -area.y);
+            renderer().renderPageToGraphics(page, graphics, scale, scale,
+                    org.apache.pdfbox.rendering.RenderDestination.EXPORT);
+        } finally {
+            graphics.dispose();
+        }
+        return result;
     }
 
     /**

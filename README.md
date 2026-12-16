@@ -5,7 +5,9 @@ Archiver ist eine eigenständige JavaFX-Anwendung für verzeichnisbasierte Archi
 ## Archiv öffnen
 
 1. Über **Archiv → Archiv öffnen …** einen vorhandenen Ordner auswählen. Ein leerer Ordner kann als neues Archiv dienen. Beim ersten beschreibbaren Öffnen legt Archiver `archiver.sqlite` an. Der Katalog speichert den Dateibestand und die Ersterfassung mit Pfaden relativ zur Archivwurzel.
-   Archiver zeigt zuerst die direkten Unterordner und Dateien der Archivwurzel. Beim Aufklappen oder Öffnen hat der jeweilige Ordner Vorrang vor dem laufenden Dateiscan. Sichtbare Dateien lassen sich bereits öffnen. Bis zum ersten vollständigen Scan stehen die direkte Ordneransicht und eine Vorschau ohne gespeicherte Leseposition zur Verfügung. Danach sind auch die rekursive Ansicht und Volltextsuche verfügbar. Die Statusleiste zeigt die laufende Phase und die Zähler für Ordner und Dateien. Der Serverabruf wird über die Mailkonten separat gestartet.
+   Während Archiver den Bestand prüft, kannst du weitere Archive öffnen, Einstellungen ändern, Ordner aufklappen, suchen und Dateien lesen. Die Statusleiste zeigt die laufende Phase, Zähler und den Umfang der Teilansicht. Die Suche berücksichtigt zunächst bekannte Dateinamen und den zuletzt gespeicherten Volltextindex. Die rekursive Ansicht wächst mit den verfügbaren Ordnern. Archiver prüft sichtbare Dokumente vor dem Öffnen und verknüpft Vorschauen erst nach inhaltlicher Bestätigung mit gespeicherten Einträgen.
+
+   Tags lassen sich nach der Identitätsprüfung bereits während der Indizierung bearbeiten. Du kannst Importe und SingleFile-Ablagen vorher vorbereiten. Bestätige die Ablage nach Abschluss der Prüfung. **Neu einlesen** startet nach einem Fehler einen neuen Versuch. Der Entwurf bleibt offen. Beim Schließen bricht die laufende Suche nach Dateien ab. Bereits begonnene Schreibvorgänge können noch abgeschlossen werden. Den Serverabruf startest du separat über die Mailkonten.
 2. Links einen Ordner doppelklicken oder im Kontextmenü **Öffnen** wählen. **In neuem Tab öffnen** behält die bisherige Liste mit ihren Filtern. Die lokale Symbolleiste schaltet zwischen **Ordner anzeigen** (direkte Unterordner und Dateien) und **Dateien rekursiv anzeigen** um. Die NeitzelLib DataGrid gruppiert die aktuelle Seite, zum Beispiel nach Ordner oder Dateityp. **Neu einlesen** erfasst Änderungen von außerhalb der App. **Volltextindex neu aufbauen** erstellt die abgeleiteten Suchdaten aus den Dateien erneut.
 3. Über **Bestand → Ordnerregeln …** die lokale Beschreibung, die Dateiliste und den Mail-Typ bearbeiten. Vor dem Speichern zeigt Archiver, wie viele Dateien und Ordner neu betroffen sind. Betroffene Dateien bleiben am vorhandenen Pfad und in der Liste.
 4. **Archiv → Archiv schreibgeschützt öffnen …** liest den Bestand und den vorhandenen Katalog ohne Schreibzugriff. Ein Ordner ohne Katalog lässt sich auf diesem Weg ebenfalls ansehen.
@@ -15,6 +17,8 @@ Unter **Archiv → Zuletzt geöffnet** stehen die letzten zehn erfolgreich geöf
 Ist im aktuellen Fenster bereits ein Archiv geöffnet, öffnet Archiver das nächste Archiv in einem eigenen Fenster. **Archiv → Archiv schließen** beendet die Sitzung des aktuellen Fensters. Sind weitere Archivfenster offen, schließt sich das aktuelle Fenster. Das letzte Archivfenster bleibt leer geöffnet.
 
 In der Dateiliste wählt ein Klick eine Zeile aus. Strg-Klick (macOS: Cmd-Klick) ergänzt oder entfernt einzelne Zeilen; Umschalt-Klick wählt einen zusammenhängenden Bereich. Strg/Cmd-A markiert die sichtbaren Zeilen der aktuellen Seite, Escape hebt die Auswahl auf. Die Statusleiste zeigt die Anzahl ausgewählter Einträge. Aktionen für eine einzelne Datei sind nur bei genau einem ausgewählten, sichtbaren Eintrag aktiv.
+
+Ein Klick in die Spalte **Tags** öffnet die Tag-Eingabe direkt an der Datei, auch wenn sie noch keine Tags hat. Beim Tippen erscheinen passende Tags aus dem Archiv. Wähle einen Vorschlag oder füge einen neuen Tag mit **Enter** oder **+** hinzu. Über **×** entfernst du einen Tag. Jede Änderung wird sofort gespeichert. Ein Klick außerhalb oder **Esc** schließt die Eingabe.
 
 Ein Rechtsklick auf eine Zeile bietet **Öffnen**, **Öffnen in neuem Tab**, **Öffnen in externer Anwendung** sowie **Verschieben …** und **Löschen …**. Das Öffnen betrifft die angeklickte Zeile; Verschieben und Löschen betreffen alle ausgewählten sichtbaren Einträge, einschließlich ganzer Ordner samt Inhalt. Bei unterstützten Dokumentformaten öffnet **Öffnen in neuem Tab** eine zusätzliche interne Ansicht. Für andere Dateiformate steht das externe Öffnen zur Verfügung.
 
@@ -61,12 +65,22 @@ Unter **Profile …** lassen sich eigene Profile löschen. Betroffene Ordner erb
 
 Benannte Anzeigeprofile und ihre Ordnerzuordnungen liegen in der Archivdatenbank und ziehen mit dem Archiv um. Ein schreibgeschützt geöffnetes Archiv zeigt die gespeicherten Profile an. Änderungen an Profilen oder Zuordnungen benötigen Schreibzugriff. Beim ersten beschreibbaren Öffnen übernimmt Archiver die bisherigen Profile, die einem Ordner dieses Archivs zugeordnet waren. Globale Profile ohne Zuordnung bleiben in der alten Benutzerkonfiguration.
 
+## Dokumentgröße und Textvorschau
+
+Mit **−**, **+** und der Prozentanzeige verkleinerst, vergrößerst oder normalisierst du den Inhalt des aktuellen Tabs. In Text-, HTML-, E-Mail- und Bildansichten funktionieren auch **Strg/Cmd −**, **Strg/Cmd +** und **Strg/Cmd 0**, wenn der Fokus im Leser liegt. Bei Bildern entspricht 100 % der eingepassten Ansicht. Größere Bilder lassen sich verschieben. PDF verwendet die Zoomliste, EPUB die Schriftgröße in Pixeln. Ein Klick auf die Pixelzahl stellt 18 px wieder her.
+
+Archiver merkt sich die letzte bewusste Änderung je Datei und Benutzer im lokalen Profil. Andere offene Tabs behalten ihre eigene Größe. Änderungen am Dokument erzeugen eine neue Zuordnung. Ohne dauerhafte Dokument-ID zählt im schreibgeschützten Archiv der Pfad zusammen mit dem geprüften Inhalt. Eine noch unbestätigte Vorschau speichert erst nach erfolgreicher Zuordnung.
+
+TXT erscheint als reiner Text mit Zeilenumbrüchen, Leerzeilen und Einrückungen. Unter **Zeichenkodierung** zeigt **Auto** die verwendete Kodierung an. Archiver berücksichtigt vorhandene Byte Order Marks (BOM), erkennt typische UTF-16- und UTF-32-Muster auch ohne BOM und versucht anschließend UTF-8. Falls das fehlschlägt, nimmt Archiver Windows-1252 an. Bei falschen Umlauten oder dem Ersatzzeichen � wähle im selben Tab eine andere Kodierung, etwa ISO-8859-1, IBM850 (DOS) oder x-MacRoman. Die Auswahl gilt für den aktuellen Tab und verändert die Datei nicht. Bei größeren Dateien zeigt Archiver die ersten 2 MiB an. Die Suche findet TXT über Dateinamen und Tags.
+
+RTF bietet eine vereinfachte Vorschau mit Absätzen, Fettdruck, Kursivschrift und Unterstreichung sowie eine eingeschränkte Volltextsuche. Bei Tabellen, Bildern, Feldern oder wichtigen Beträgen bitte über **Extern öffnen** das Original prüfen. Die RTF-Vorschau unterstützt Dateien bis 2 MiB.
+
 ## Suchen, anzeigen und weiterlesen
 
 JPG/JPEG, PNG, GIF und BMP lassen sich in einem Dokument-Tab anzeigen. **Vorheriges Bild** und **Nächstes Bild** sowie die Pfeiltasten links und rechts wechseln im selben Tab zwischen den sichtbaren Bildern des Ordners. **Diashow starten** im Kontextmenü eines Ordners oder Bilds zeigt dieselben Bilder in Dateinamensreihenfolge. Bei einem Bild beginnt die Diashow mit der Auswahl. Im Diashow-Tab stehen **Zurück**, **Pause** und **Weiter** zur Verfügung. Die manuellen Pfeile sind am ersten beziehungsweise letzten Bild gesperrt. Die automatische Wiedergabe beginnt nach dem letzten Bild wieder vorne.
 
 - **Bearbeiten → Suchen …** öffnet die Suchleiste im Inhalts-Tab, auch im abgedockten Fenster. Der Kurzbefehl ist **⌘F** beziehungsweise **Strg+F**. Ein Suchbegriff oder Tag-Filter schaltet auf die rekursive Dateiansicht um. **Gesamtes Archiv** erweitert den Suchbereich. **×** oder **Esc** schließt die Leiste, leert die Filter und stellt die vorige Ansicht wieder her. Die Volltextsuche berücksichtigt Wortanfänge in Dateinamen und lesbaren Inhalten. Alle Suchwörter und alle durch Kommas getrennten Tags müssen passen.
-- Unterstützte Dokumente (PDF, EPUB, HTML, Markdown und EML) öffnen aus Dateiliste, Suche und Papierkorb als Tabs im Hauptfenster. Normales **Öffnen** aktiviert einen bereits geöffneten Tab desselben Dokuments; **Öffnen in neuem Tab** erzeugt eine zusätzliche Ansicht. Ziehe einen Tab aus dem Hauptfenster, um ihn in einem eigenen Fenster zu lesen. Du kannst ihn in die Hauptanwendung zurückziehen. Über **Archiv → Archivübersicht anzeigen** erreichst du die Dateiliste.
+- Unterstützte Dokumente (PDF, EPUB, HTML, Markdown, TXT, RTF und EML) öffnen aus Dateiliste, Suche und Papierkorb als Tabs im Hauptfenster. Normales **Öffnen** aktiviert einen bereits geöffneten Tab desselben Dokuments; **Öffnen in neuem Tab** erzeugt eine zusätzliche Ansicht. Ziehe einen Tab aus dem Hauptfenster, um ihn in einem eigenen Fenster zu lesen. Du kannst ihn in die Hauptanwendung zurückziehen. Über **Archiv → Archivübersicht anzeigen** erreichst du die Dateiliste.
 - Unter dem geöffneten Dokument zeigen **Tags** und **Datei** die Stichwörter und den Dateistatus. Die kompakte Tag-Eingabe bleibt links sichtbar und schlägt bekannte Tags aus dem Archiv vor. Enter oder das grüne **+** fügt einen Tag hinzu; vorhandene Tags erscheinen direkt dahinter. Das × entfernt den betreffenden Tag vom Dokument.
 - Die Spalte **Betreff / Textausschnitt** zeigt bei E-Mails den Betreff, solange kein Suchausschnitt vorliegt. **Formatregel** zeigt, ob die Dateiendung nach den wirksamen Ordnerregeln erlaubt ist.
 - Ein Treffer zeigt einen Textausschnitt. Über **Zur Fundstelle …** lassen sich PDF-Seiten oder EPUB-Kapitel und -Absätze einzeln öffnen. Ein Doppelklick oder die Eingabetaste öffnet den Eintrag regulär. Der **Volltextstatus** erklärt fehlenden oder eingeschränkten Text, etwa bei Scan-PDFs ohne Textschicht, geschützten EPUBs und beschädigten Dateien. Die Einträge bleiben über Dateiname und Tags auffindbar.
@@ -141,7 +155,7 @@ Für die Einzelvorschau `HtmlDocument.fxml` oder `DocumentDetails.fxml` direkt m
 Die Dokumentdetails verwenden für jeden vergebenen Tag die Component `DocumentTag.fxml`. In deren **Form controls** lässt sich **TagChip #chip** gestalten. Nach Speichern und erneutem Build der Dokumentdetails erscheint die Änderung an allen Chips. Der Schreibschutz blendet × aus. Während eines laufenden Vorgangs sind Eingabe und Chips gesperrt.
 
 
-Das Beispiel verwendet die produktiven Ansichten [HtmlDocument.fxml](src/main/resources/de/neitzel/archiver/ui/HtmlDocument.fxml) und [DocumentDetails.fxml](src/main/resources/de/neitzel/archiver/ui/DocumentDetails.fxml). Die Provider liefern für NeitzelLib 1.0.8 verwaltete `ViewDependencies`. Die Beispieldateien liegen in einem temporären Verzeichnis, Tagänderungen gelten für die Vorschau-Sitzung.
+Das Beispiel verwendet die produktiven Ansichten [HtmlDocument.fxml](src/main/resources/de/neitzel/archiver/ui/HtmlDocument.fxml) und [DocumentDetails.fxml](src/main/resources/de/neitzel/archiver/ui/DocumentDetails.fxml). Die Provider liefern für NeitzelLib 1.0.13-SNAPSHOT verwaltete `ViewDependencies`. Die Beispieldateien liegen in einem temporären Verzeichnis, Tagänderungen gelten für die Vorschau-Sitzung.
 
 Das Beispiel **HTML · Viewer-Zuordnung mit lokalen Medien** zeigt die Bildabrufe für Rechnung und Lieferschein getrennt. Einen zweiten HtmlViewer vor dem Medienbutton einfügen, damit seine `fx:id` beim Laden der FXML bereits verfügbar ist. Unter **Form controls** den **HtmlMediaButton** wählen, bei **viewer** das Ziel auswählen und **Set property** klicken. **Reset property** entfernt die Zuordnung. Das Beispiel liefert nur Bilder vom eigenen lokalen Server.
 
@@ -195,10 +209,10 @@ Archiver liest eine UTF-8-JSON-Datei namens `.config` direkt im jeweiligen Ordne
 
 Der Paketbuild verwendet JDK 25 mit aktuellem Wartungsstand und JavaFX 27.0.1.1. Die Version der OpenJFX-Module ist unabhängig vom eingebundenen NeitzelLib-Snapshot im POM festgelegt.
 
-Mit einem vollständigen JDK 25 auf dem Zielbetriebssystem bauen. Maven bezieht NeitzelLib 1.0.8 aus der Gitea-Maven-Registry.
+Mit einem vollständigen JDK 25 auf dem Zielbetriebssystem bauen. Für den HTML-Zoom benötigt Archiver die lokale Entwicklungsversion NeitzelLib 1.0.13-SNAPSHOT mit `HtmlViewer.zoomProperty()`. Führe im NeitzelLib-Checkout auf `feature/archiver-html-zoom` mit den lokalen Änderungen aus.
 
 ```sh
-./mvnw -pl fx-test -am -Dtest=FxFixtureTest -Dsurefire.failIfNoSpecifiedTests=false install
+./mvnw -pl fx,fx-test,fx-injection -am install
 ```
 
 Dieser gezielte Lauf funktioniert auch ohne Desktop. Archiver und der Designer-Build für Archiver müssen dasselbe lokale Maven-Repository verwenden. Unter Windows heißt der Maven-Wrapper `mvnw.cmd`. Führe anschließend im Archiver-Checkout aus:

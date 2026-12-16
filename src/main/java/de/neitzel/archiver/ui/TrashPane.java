@@ -88,7 +88,7 @@ final class TrashPane extends VBox implements AutoCloseable {
      * @param actions callbacks invoked for the available user commands
      */
     TrashPane(ObservableBooleanValue busy, Actions actions) {
-        var context = new ApplicationContext(TrashPane.class);
+        var context = ArchiveViews.controllers();
         var loaded = ViewLoader.loadWithDependencies(TrashPane.class.getResource("TrashPane.fxml"), new Session(busy, actions),
                 ArchiveViews.dependencies(context), models);
         presentation = (Presentation) loaded.getViewModel();
@@ -333,7 +333,7 @@ final class TrashPane extends VBox implements AutoCloseable {
             showFiles();
         };
         /** FXML controllers retained for active context menu bindings. */
-        private final ApplicationContext menuControllers = new ApplicationContext(TrashPane.class);
+        private final ApplicationContext menuControllers = ArchiveViews.controllers();
         /** Transient menu attached to the selected trash row. */
         private RowMenu menu;
         /** Subscriptions attached to the previously active row. */
