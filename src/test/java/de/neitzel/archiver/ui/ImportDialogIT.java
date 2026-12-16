@@ -255,6 +255,9 @@ class ImportDialogIT {
                 var pane = (DialogPane) window.getScene().getRoot();
                 ((Button) pane.lookupButton(ButtonType.CANCEL)).fire();
             });
+            // Cancelling the draft leaves the scan running. Windows locks its SQLite files until it finishes.
+            fx.await("Archivprüfung nach Abbruch abgeschlossen",
+                    () -> app.windowCommands().get("refresh").getCanExecute().get());
             assertFalse(Files.exists(root.resolve(source.getFileName())));
         } finally {
             fx.run(() -> {
