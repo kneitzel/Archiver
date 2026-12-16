@@ -11,7 +11,6 @@
     <fx:define>
         <BindingList>
             <DirectBinding control="status" property="text" path="status" direction="view"/>
-            <DirectBinding control="recent" property="disable" path="busy" direction="view"/>
             <CommandBinding control="open" path="open"/>
             <CommandBinding control="openReadOnly" path="openReadOnly"/>
             <CommandBinding control="closeArchive" path="closeArchive"/>

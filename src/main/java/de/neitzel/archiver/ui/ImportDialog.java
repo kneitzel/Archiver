@@ -32,6 +32,46 @@ final class ImportDialog extends Dialog<Boolean> {
     private final ImportForm.DraftViewModel draft;
     /** Current work or input awaiting completion. */
     private ImportForm.PendingImport pending;
+    /** Guard shared by the submit button and the command. */
+    private final javafx.beans.property.SimpleBooleanProperty verified = new javafx.beans.property.SimpleBooleanProperty(true);
+    /** Final cancellation check on the worker. */
+    private Runnable checkSession = () -> {};
+
+    /** Notifies a closing session even when the import fails and the draft stays open.
+     * @param callback continuation after a write
+     */
+    void onWriteFinished(Runnable callback) {
+        draft.busyProperty().addListener((observable, old, busy) -> { if (!busy) callback.run(); });
+    }
+
+    /** Adds newly discovered destinations without discarding a draft.
+     * @param available verified or newly listed folders
+     */
+    void destinations(List<Folder> available) {
+        if (draft.busyProperty().get()) return;
+        @SuppressWarnings("unchecked")
+        var picker = (ComboBox<Folder>) getDialogPane().lookup("#folders");
+        if (picker == null || picker.getItems().equals(available)) return;
+        var current = picker.getValue();
+        picker.getItems().setAll(available);
+        if (current != null) picker.setValue(available.stream().filter(folder -> folder.path().equals(current.path()))
+                .findFirst().orElse(null));
+    }
+
+    /** Allows editing while the catalog is incomplete and holds submission until verification.
+     * @param ready session permission
+     * @param check cancellation guard
+     * @param busy tracks the critical write
+     */
+    void guard(javafx.beans.binding.BooleanBinding ready, Runnable check, javafx.beans.property.BooleanProperty busy) {
+        initModality(javafx.stage.Modality.NONE);
+        checkSession = check;
+        verified.bind(ready);
+        var title = getHeaderText();
+        headerTextProperty().bind(Bindings.when(verified).then(title).otherwise(title + " · Zielprüfung ausstehend"));
+        draft.busyProperty().addListener((observable, old, active) -> busy.set(active));
+    }
+
 
     /**
      * Initializes the import dialog with the supplied owner.
@@ -78,7 +118,7 @@ final class ImportDialog extends Dialog<Boolean> {
             setResultConverter(button -> button == file);
             var submit = pane.lookupButton(file);
             var cancel = pane.lookupButton(ButtonType.CANCEL);
-            var importFile = new AsyncCommand<Void>(draft.submitDisabledProperty().not(), worker,
+            var importFile = new AsyncCommand<Void>(draft.submitDisabledProperty().not().and(verified), worker,
                     () -> createImportTask(archive, source));
             ChangeListener<AsyncCommand.State<Void>> completion = (sourceState, previous, state) -> {
                 if (state.phase() == AsyncCommand.Phase.SUCCEEDED) {
@@ -112,6 +152,7 @@ final class ImportDialog extends Dialog<Boolean> {
             var dialogWindow = pane.getScene().getWindow();
             dialogWindow.addEventFilter(WindowEvent.WINDOW_CLOSE_REQUEST, protectWorker);
             setOnHidden(event -> {
+                draft.stopValidation();
                 dialogWindow.removeEventFilter(WindowEvent.WINDOW_CLOSE_REQUEST, protectWorker);
                 importFile.stateProperty().removeListener(completion);
                 importFile.close();
@@ -138,7 +179,7 @@ final class ImportDialog extends Dialog<Boolean> {
      * @return application context used to resolve the view and its dependencies
      */
     private static ApplicationContext controllers() {
-        var context = new ApplicationContext(ImportForm.class);
+        var context = ArchiveViews.controllers();
         context.addSingleton(Localizer.class, MailLanguage.LANGUAGES);
         return context;
     }
@@ -158,6 +199,7 @@ final class ImportDialog extends Dialog<Boolean> {
         pending = request;
         return new Task<>() {
             @Override protected Void call() throws Exception {
+                checkSession.run();
                 archive.importFile(source, request.folder(), request.name(), request.tags());
                 return null;
             }

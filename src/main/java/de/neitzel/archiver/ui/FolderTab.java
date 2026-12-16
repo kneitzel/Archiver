@@ -311,7 +311,7 @@ public final class FolderTab implements HasViewModel, AutoCloseable {
             super(input);
             owner = input.owner();
             displayedRows = new ReadOnlyObjectWrapper<>(owner.rows());
-            viewDisabledProperty = searching.or(input.partial());
+            viewDisabledProperty = javafx.beans.binding.Bindings.createBooleanBinding(searching::get, searching);
             var selection = owner.selection();
             var canOpenPlace = Bindings.createBooleanBinding(() -> {
                 var row = selection.get();

@@ -181,4 +181,11 @@ final class MessagePane extends BorderPane implements AutoCloseable {
         field.setVisible(!value.isBlank());
         field.setManaged(!value.isBlank());
     }
+    /** Scales both body alternatives while preserving the original message and headers.
+     * @param factor relative size
+     */
+    void zoom(double factor) {
+        browser.setZoom(factor);
+        plain.setStyle("-fx-font-size: " + (100 * factor) + "%;");
+    }
 }

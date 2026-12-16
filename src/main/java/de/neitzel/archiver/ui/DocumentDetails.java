@@ -28,6 +28,17 @@ final class DocumentDetails extends BorderPane implements AutoCloseable {
     private final DocumentFxml view;
     /** State captured for subsequent processing. */
     private final DocumentDetailsForm.State state;
+    /** Promotes the live reader without recreating its view. */
+    private java.util.function.Consumer<Entry> promotion = unused -> {};
+
+    /** Connects reader state to the current or future verified identity.
+     * @param accept callback receiving the verified row
+     */
+    void onVerified(java.util.function.Consumer<Entry> accept) {
+        promotion = accept;
+        accept.accept(entry());
+    }
+
 
     /**
      * Initializes the document details with the supplied archive.
@@ -39,8 +50,22 @@ final class DocumentDetails extends BorderPane implements AutoCloseable {
      */
     DocumentDetails(LocalArchive archive, Entry entry, ObservableBooleanValue busy,
                     TagChange changeTag) {
+        this(archive, entry, busy, changeTag, "DocumentDetails.fxml");
+    }
+
+    /**
+     * Binds the shared tag commands and suggestions to a document or a compact cell editor.
+     *
+     * @param archive owning archive session
+     * @param entry file being edited
+     * @param busy blocks editing during an archive operation
+     * @param changeTag callback for persistent tag changes
+     * @param resource FXML layout for the details form
+     */
+    DocumentDetails(LocalArchive archive, Entry entry, ObservableBooleanValue busy,
+                    TagChange changeTag, String resource) {
         this.archive = archive;
-        view = DocumentFxml.load("DocumentDetails.fxml", new DocumentDetailsForm.Model(entry, busy,
+        view = DocumentFxml.load(resource, new DocumentDetailsForm.Model(entry, busy,
                 (tag, add) -> changeTag.apply(this, tag, add)));
         state = (DocumentDetailsForm.State) view.view().getViewModel();
         setId("document-details");
@@ -72,6 +97,7 @@ final class DocumentDetails extends BorderPane implements AutoCloseable {
      */
     void showEntry(Entry entry) {
         state.entryProperty().set(entry);
+        promotion.accept(entry);
         state.tagProperty().set("");
     }
 
@@ -90,6 +116,11 @@ final class DocumentDetails extends BorderPane implements AutoCloseable {
     /** Clears the editable tag input after an accepted change. */
     void clearInput() {
         state.tagProperty().set("");
+        focusInput();
+    }
+
+    /** Returns focus to the input after the current edit has refreshed the chips. */
+    void focusInput() {
         Platform.runLater(() -> {
             var input = lookup("#tag-input");
             if (input == null || input.isDisabled()) return;

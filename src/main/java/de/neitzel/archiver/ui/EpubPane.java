@@ -40,6 +40,8 @@ final class EpubPane extends BorderPane {
     private int block;
     /** Current reader font size used to lay out chapter text. */
     private int fontSize = 18;
+    /** Current size and reset action. */
+    private final javafx.scene.control.Button reset = new javafx.scene.control.Button();
     /** Whether the page change was initiated by the user. */
     private boolean userNavigated;
     /** Active load or subscription controlling the current view. */
@@ -54,7 +56,20 @@ final class EpubPane extends BorderPane {
      * @param status label receiving reader status and persistence errors
      */
     EpubPane(EpubBook book, Anchor start, ReadingTracker tracker, Label status) {
+        this(book, start, tracker, status, null);
+    }
+
+    /** Constructs a reader with its size restored before the initial anchor.
+     * @param book source document
+     * @param start starting position
+     * @param tracker position changes
+     * @param status reader notices
+     * @param preference per-document choice, if available
+     */
+    EpubPane(EpubBook book, Anchor start, ReadingTracker tracker, Label status,
+             de.neitzel.archiver.core.ViewScale preference) {
         this.book = book;
+        if (preference != null) fontSize = preference.value();
         this.tracker = tracker;
         view.setContextMenuEnabled(false);
         view.getEngine().setCreatePopupHandler(options -> null);
@@ -75,10 +90,20 @@ final class EpubPane extends BorderPane {
         view.widthProperty().addListener((value, before, after) -> Platform.runLater(this::applyLayout));
 
         var navigation = ReaderToolbar.epub(unit, book.chapters().stream().map(chapter -> chapter.label()).toList(),
-                closed.not(), target -> show(target, 0, true), this::resize);
+                closed.not(), target -> show(target, 0, true), delta -> {
+                    resize(delta);
+                    if (preference != null) preference.select(fontSize);
+                });
         toolbar = DocumentFxml.load("EpubToolbar.fxml", navigation);
         ReaderToolbar.installReaderShortcuts(this, navigation.previous(), navigation.next());
-        setTop(toolbar.view().getRoot());
+        reset.setAccessibleText("Schriftgröße auf 18 px zurücksetzen");
+        reset.setText(fontSize + " px");
+        reset.setId("epub-reset");
+        reset.setOnAction(event -> {
+            resize(18 - fontSize);
+            if (preference != null) preference.select(fontSize);
+        });
+        setTop(new javafx.scene.layout.HBox(5, toolbar.view().getRoot(), reset));
         setCenter(view);
         show(Math.clamp(start.unit(), 0, book.chapters().size() - 1), start.block(), false);
     }
@@ -107,6 +132,7 @@ final class EpubPane extends BorderPane {
      */
     private void resize(int delta) {
         fontSize = Math.clamp(fontSize + delta, 10, 46);
+        reset.setText(fontSize + " px");
         applyLayout();
     }
 

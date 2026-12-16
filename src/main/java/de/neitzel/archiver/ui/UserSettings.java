@@ -12,10 +12,27 @@ import java.util.List;
 
 /**
  * Persists user-specific archive history, open modes, visibility settings and language.
- *
- * @param file file accessed by the operation
  */
-record UserSettings(Path file) {
+final class UserSettings {
+    /** Shared settings path, without eager language or file reads. */
+    static final UserSettings DEFAULT = new UserSettings(
+            de.neitzel.core.config.ApplicationDirectories.configurationDirectory("Archiver").resolve("config.json"));
+    /** Configuration file. */
+    @lombok.Getter @lombok.experimental.Accessors(fluent = true)
+    private final Path file;
+    /** Recent locations for synchronous menu population. */
+    private volatile List<ArchiveLocation> recentLocations = List.of();
+
+    /** Creates the shared settings store.
+     * @param file configuration file
+     */
+    UserSettings(Path file) { this.file = file; }
+
+    /** Returns the last successfully read history without touching the file system.
+     * @return recent archives
+     */
+    List<ArchiveLocation> recent() { return recentLocations; }
+
     /** Default hidden files used by user settings. */
     static final String DEFAULT_HIDDEN_FILES = "\\.DS_Store";
     /**
@@ -99,8 +116,8 @@ record UserSettings(Path file) {
      * @return recent archive locations together with their saved access modes
      * @throws IOException if the recent archive locations or access modes cannot be read
      */
-    List<ArchiveLocation> archives() throws IOException {
-        return archives(read());
+    synchronized List<ArchiveLocation> archives() throws IOException {
+        return recentLocations = List.copyOf(archives(read()));
     }
 
     /**
@@ -136,7 +153,7 @@ record UserSettings(Path file) {
      * @param readOnly whether archive writes are disallowed
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
-    void rememberArchive(Path directory, boolean readOnly) throws IOException {
+    synchronized void rememberArchive(Path directory, boolean readOnly) throws IOException {
         var recent = new ArchiveLocation(directory.toRealPath(), readOnly);
         update(settings -> {
             var history = archives(settings);
@@ -155,6 +172,7 @@ record UserSettings(Path file) {
             settings.add("recentArchives", entries);
             return true;
         });
+        archives();
     }
 
     /**

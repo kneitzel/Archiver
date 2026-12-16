@@ -56,6 +56,7 @@ class ImportDialogIT {
                 return view;
             });
             try {
+                fx.await("Vorschlag geladen", () -> !submit(dialog).isDisabled());
                 fx.run(() -> {
                     var name = (TextField) dialog.getDialogPane().lookup("#name");
                     var free = (Button) dialog.getDialogPane().lookup("#useFreeName");
@@ -66,11 +67,23 @@ class ImportDialogIT {
                     assertFalse(free.isVisible());
                     assertFalse(free.isManaged());
                     suggestion.setSelected(false);
-                    assertEquals("Archivwurzel", target.getText());
-                    assertEquals("Beleg.md", name.getText());
-                    suggestion.setSelected(true);
+                });
+                fx.await("Archivwurzel geprüft", () -> !submit(dialog).isDisabled());
+                fx.run(() -> {
+                    assertEquals("Archivwurzel", ((Label) dialog.getDialogPane().lookup("#target")).getText());
+                    assertEquals("Beleg.md", ((TextField) dialog.getDialogPane().lookup("#name")).getText());
+                    ((CheckBox) dialog.getDialogPane().lookup("#suggestion")).setSelected(true);
+                });
+                fx.await("Regel geprüft", () -> !submit(dialog).isDisabled());
+                fx.run(() -> {
+                    var name = (TextField) dialog.getDialogPane().lookup("#name");
                     assertEquals("Beleg (2).md", name.getText());
                     name.setText("Beleg.md");
+                });
+                fx.await("Kollision geprüft", () -> dialog.getDialogPane().lookup("#useFreeName").isVisible());
+                fx.run(() -> {
+                    var free = (Button) dialog.getDialogPane().lookup("#useFreeName");
+                    var name = (TextField) dialog.getDialogPane().lookup("#name");
                     assertTrue(submit(dialog).isDisabled());
                     assertTrue(free.isVisible());
                     assertTrue(free.isManaged());
@@ -78,7 +91,9 @@ class ImportDialogIT {
                     assertEquals("Beleg (2).md", name.getText());
                     assertFalse(free.isVisible());
                     assertFalse(free.isManaged());
-                    assertFalse(submit(dialog).isDisabled());
+                });
+                fx.await("Manueller Name geprüft", () -> !submit(dialog).isDisabled());
+                fx.run(() -> {
                     ((TextField) dialog.getDialogPane().lookup("#tags")).setText("eins, zwei");
                     var button = submit(dialog);
                     button.fire();
@@ -128,6 +143,7 @@ class ImportDialogIT {
                 return view;
             });
             try {
+                fx.await("Ziel geprüft", () -> !submit(dialog).isDisabled());
                 Files.delete(source);
                 fx.run(() -> submit(dialog).fire());
                 fx.await("Erneuter Import nach Schreibfehler möglich", () -> dialog.isShowing() && !submit(dialog).isDisabled());
@@ -171,10 +187,11 @@ class ImportDialogIT {
                 var view = new ImportDialog(null, archive, source, false, folders, folders.getFirst());
                 view.show();
                 ((TextField) view.getDialogPane().lookup("#name")).setText("Manuell.md");
-                assertFalse(submit(view).isDisabled());
+                assertTrue(submit(view).isDisabled());
                 return view;
             });
             try {
+                fx.await("Ziel geprüft", () -> !submit(dialog).isDisabled());
                 Files.writeString(root.resolve("Manuell.md"), "zwischenzeitlich geschrieben");
                 fx.run(() -> submit(dialog).fire());
                 fx.await("Freier Dateiname nach Kollision angeboten", () -> dialog.getDialogPane().lookup("#useFreeName").isVisible());
@@ -238,6 +255,9 @@ class ImportDialogIT {
                 var pane = (DialogPane) window.getScene().getRoot();
                 ((Button) pane.lookupButton(ButtonType.CANCEL)).fire();
             });
+            // Cancelling the draft leaves the scan running. Windows locks its SQLite files until it finishes.
+            fx.await("Archivprüfung nach Abbruch abgeschlossen",
+                    () -> app.windowCommands().get("refresh").getCanExecute().get());
             assertFalse(Files.exists(root.resolve(source.getFileName())));
         } finally {
             fx.run(() -> {

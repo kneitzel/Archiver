@@ -139,6 +139,7 @@ class FolderViewControlsTest {
                     overview.profiles.getSelectionModel().select("Alltag");
                     return null;
                 });
+                await(() -> ready(child) && child.profiles.getItems().contains("Andere Ansicht"));
                 fx(() -> {
                     child.profiles.getSelectionModel().select("Andere Ansicht");
                     assertTrue(child.grid.isColumnVisible("snippet"));
@@ -157,6 +158,10 @@ class FolderViewControlsTest {
 
                 fx(() -> {
                     child.contents.open(other);
+                    return null;
+                });
+                await(() -> ready(child));
+                fx(() -> {
                     child.grid.setColumnWidth("path", new ColumnWidth.Explicit(400));
                     child.contents.open(inherited);
                     return null;
@@ -304,11 +309,15 @@ class FolderViewControlsTest {
                     assertEquals("to@example.org", december.mailTo());
                     controls.grid.setColumnVisible("mailCc", false);
                     controls.save.fire();
-                    assertTrue(settings.view(sentKey).profiles().containsKey(StandardProfile.SENT.id));
+
                     var manage = (Button) controls.contents.lookup("#manage-folder-view-profiles");
                     assertFalse(manage.isDisabled());
                     return null;
                 });
+                var saved = new java.util.concurrent.CompletableFuture<Void>();
+                settings.worker.execute(() -> saved.complete(null));
+                saved.get(5, java.util.concurrent.TimeUnit.SECONDS);
+                assertTrue(settings.view(sentKey).profiles().containsKey(StandardProfile.SENT.id));
                 fx(() -> {
                     resetSelectedProfile((Button) controls.contents.lookup("#manage-folder-view-profiles"));
                     return null;

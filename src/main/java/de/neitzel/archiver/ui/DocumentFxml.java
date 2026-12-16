@@ -44,7 +44,7 @@ record DocumentFxml(LoadedView view, ViewModelContext models) implements AutoClo
      * @return application context used to resolve the view and its dependencies
      */
     private static ApplicationContext controllers() {
-        var context = new ApplicationContext(DocumentFxml.class);
+        var context = ArchiveViews.controllers();
         context.addSingleton(Localizer.class, MailLanguage.LANGUAGES);
         return context;
     }

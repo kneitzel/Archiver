@@ -2,15 +2,12 @@ package de.neitzel.archiver.ui;
 
 import de.neitzel.archiver.core.ReadingProgress.Anchor;
 import de.neitzel.archiver.document.PdfFile;
-import java.awt.image.BufferedImage;
 import javafx.application.Platform;
 import javafx.concurrent.Task;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleIntegerProperty;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
-import javafx.scene.image.ImageView;
-import javafx.scene.image.PixelFormat;
 import javafx.scene.image.WritableImage;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
@@ -27,9 +24,9 @@ final class PdfPane extends BorderPane {
     /** Current operation or selection message shown in the view. */
     private final Label status;
     /** Image to render in the reader. */
-    private final ImageView image = new ImageView();
+    private final PdfPageView pageView;
     /** Viewport used to track the reader position. */
-    private final ScrollPane scroll = new ScrollPane(image);
+    private final ScrollPane scroll = new ScrollPane();
     /** Bound reader navigation controls. */
     private final DocumentFxml toolbar;
     /** Observable page used by PDF pane. */
@@ -53,9 +50,10 @@ final class PdfPane extends BorderPane {
      * Rendered page image paired with its text anchor.
      *
      * @param image image to render in the reader
+     * @param size rotated page geometry
      * @param anchor text fingerprint used to recognize the passage or page
      */
-    private record Rendered(BufferedImage image, String anchor) {}
+    private record Rendered(WritableImage image, PdfFile.PageSize size, String anchor) {}
 
     /**
      * Initializes the PDF pane with the supplied PDF.
@@ -66,19 +64,36 @@ final class PdfPane extends BorderPane {
      * @param status label receiving reader status and persistence errors
      */
     PdfPane(PdfFile pdf, Anchor start, ReadingTracker tracker, Label status) {
+        this(pdf, start, tracker, status, null);
+    }
+
+    /** Constructs a reader with its size restored before the initial anchor.
+     * @param pdf source document
+     * @param start starting position
+     * @param tracker position changes
+     * @param status reader notices
+     * @param preference per-document choice, if available
+     */
+    PdfPane(PdfFile pdf, Anchor start, ReadingTracker tracker, Label status,
+             de.neitzel.archiver.core.ViewScale preference) {
         this.pdf = pdf;
         this.tracker = tracker;
         this.status = status;
-        image.setPreserveRatio(true);
-        image.setSmooth(true);
+        pageView = new PdfPageView(pdf, scroll);
+        scroll.setContent(pageView);
         scroll.setPannable(true);
-        scroll.viewportBoundsProperty().addListener((value, before, after) -> layoutPage());
+        scroll.viewportBoundsProperty().addListener((value, before, after) -> {
+            // The viewport origin also changes when panning. Restore anchors only on resize.
+            if (before.getWidth() != after.getWidth() || before.getHeight() != after.getHeight()) layoutPage();
+        });
 
         var available = closed.not().and(rendering.not());
+        if (preference != null) zoom = preference.value() / 100.0;
         var navigation = ReaderToolbar.pdf(page, pdf.pages(), available, this::go, scale -> {
             zoom = scale;
+            if (preference != null) preference.select((int) Math.round(scale * 100));
             layoutPage();
-        });
+        }, preference == null ? 100 : preference.value());
         toolbar = DocumentFxml.load("PdfToolbar.fxml", navigation);
         var actions = toolbar.view().getRoot();
         ReaderToolbar.installReaderShortcuts(this, navigation.previous(), navigation.next());
@@ -124,16 +139,21 @@ final class PdfPane extends BorderPane {
      */
     private void load(int target, double requestedX, double requestedY, boolean userNavigated) {
         rendering.set(true);
+        int requestedWidth = scroll.getViewportBounds().getWidth() > 16 ? pageView.pixels(logicalWidth()) : 0;
         var task = new Task<Rendered>() {
             @Override protected Rendered call() throws Exception {
-                var pixels = pdf.render(target);
+                var size = pdf.size(target);
+                if (isCancelled()) return null;
+                var pixels = requestedWidth > 0 && size.fits(requestedWidth)
+                        ? pdf.renderAtWidth(target, requestedWidth) : pdf.render(target);
+                if (isCancelled()) return null;
                 String fingerprint;
                 try {
                     fingerprint = pdf.anchor(target);
                 } catch (java.io.IOException e) {
                     fingerprint = "";
                 }
-                return new Rendered(pixels, fingerprint);
+                return new Rendered(PdfPageView.toImage(pixels), size, fingerprint);
             }
         };
         loading = task;
@@ -145,11 +165,9 @@ final class PdfPane extends BorderPane {
             x = requestedX;
             y = requestedY;
             anchor = task.getValue().anchor();
-            image.setImage(toImage(task.getValue().image()));
+            pageView.show(target, task.getValue().size(), task.getValue().image());
             layoutPage();
-            if (userNavigated) {
-                record();
-            }
+            if (userNavigated) record();
         });
         task.setOnFailed(event -> {
             if (loading != task || closed.get()) return;
@@ -160,19 +178,26 @@ final class PdfPane extends BorderPane {
         Thread.ofVirtual().name("archiver-pdf-render").start(task);
     }
 
+    /** Computes the page width independently of the display pixel density.
+     * @return logical width with the reader margin and zoom applied
+     */
+    private double logicalWidth() {
+        return Math.max(1, (scroll.getViewportBounds().getWidth() - 16) * zoom);
+    }
+
     /** Recomputes the displayed page geometry for the current PDF zoom level. */
     private void layoutPage() {
-        if (image.getImage() == null || scroll.getViewportBounds().getWidth() < 1) {
+        if (closed.get() || page.get() < 0 || scroll.getViewportBounds().getWidth() <= 16) {
             return;
         }
-        image.setFitWidth(Math.max(1, (scroll.getViewportBounds().getWidth() - 16) * zoom));
+        pageView.fit(logicalWidth());
         Platform.runLater(() -> {
             if (closed.get()) {
                 return;
             }
             scroll.layout();
-            scroll.setHvalue(toScroll(x, image.getBoundsInLocal().getWidth(), scroll.getViewportBounds().getWidth()));
-            scroll.setVvalue(toScroll(y, image.getBoundsInLocal().getHeight(), scroll.getViewportBounds().getHeight()));
+            scroll.setHvalue(toScroll(x, pageView.getBoundsInLocal().getWidth(), scroll.getViewportBounds().getWidth()));
+            scroll.setVvalue(toScroll(y, pageView.getBoundsInLocal().getHeight(), scroll.getViewportBounds().getHeight()));
         });
     }
 
@@ -181,8 +206,8 @@ final class PdfPane extends BorderPane {
         if (closed.get() || loading != null || page.get() < 0) {
             return;
         }
-        double width = image.getBoundsInLocal().getWidth();
-        double height = image.getBoundsInLocal().getHeight();
+        double width = pageView.getBoundsInLocal().getWidth();
+        double height = pageView.getBoundsInLocal().getHeight();
         double visibleWidth = scroll.getViewportBounds().getWidth();
         double visibleHeight = scroll.getViewportBounds().getHeight();
         double newX = width > visibleWidth ? scroll.getHvalue() * (width - visibleWidth) / width : x;
@@ -211,29 +236,12 @@ final class PdfPane extends BorderPane {
         return size > visible ? Math.clamp(fraction * size / (size - visible), 0.0, 1.0) : 0;
     }
 
-    /**
-     * Converts the viewport position into an image-relative coordinate.
-     *
-     * @param image image to render in the reader
-     * @return the viewport position into an image-relative coordinate
-     */
-    private static WritableImage toImage(BufferedImage image) {
-        int width = image.getWidth();
-        int height = image.getHeight();
-        var result = new WritableImage(width, height);
-        int[] row = new int[width];
-        for (int y = 0; y < height; y++) {
-            image.getRGB(0, y, width, 1, row, 0, width);
-            result.getPixelWriter().setPixels(0, y, width, 1, PixelFormat.getIntArgbInstance(), row, 0, width);
-        }
-        return result;
-    }
-
     /** Releases the resources held by PDF pane. */
     void close() {
         if (closed.get()) return;
         closed.set(true);
         toolbar.close();
+        pageView.close();
         if (loading != null) {
             loading.cancel();
         }

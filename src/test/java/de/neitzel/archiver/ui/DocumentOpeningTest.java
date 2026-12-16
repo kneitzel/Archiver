@@ -70,7 +70,7 @@ class DocumentOpeningTest {
      * @param trash trash inventory or control used by the view
      * @throws Exception if fixture setup, the exercised operation or cleanup fails
      */
-    @ParameterizedTest @CsvSource({"pdf,false", "html,false", "pdf,true", "html,true", "JPG,false"})
+    @ParameterizedTest @CsvSource({"pdf,false", "html,false", "pdf,true", "html,true", "JPG,false", "TXT,false", "rtf,false", "rtf,true", "txt,true", "eml,false", "md,false"})
     void openingFromFolderOrTrashUsesTabsAndReusesThemWithoutOpeningAnotherWindow(String extension, boolean trash) throws Exception {
         var root = Files.createDirectory(temporary.resolve("Archiv"));
         Path file = root.resolve("Dokument." + extension);
@@ -89,7 +89,11 @@ class DocumentOpeningTest {
             assertTrue(javax.imageio.ImageIO.write(image, "jpg", root.resolve("Zweites.jpeg").toFile()));
             assertTrue(javax.imageio.ImageIO.write(image, "jpg", root.resolve("Versteckt.jpg").toFile()));
             Files.writeString(root.resolve(".config"), "{\"hiddenFiles\":\"Versteckt.*\"}");
-        } else Files.writeString(file, "<html><body><h1>HTML im Dokument-Tab</h1></body></html>");
+        } else if (extension.equals("rtf")) Files.writeString(file, "{\\rtf1 Test \\b Brief\\b0\\par}");
+        else if (extension.equalsIgnoreCase("txt"))
+            Files.writeString(file, "Grüße <b>Preis</b> 5 €", java.nio.charset.Charset.forName("windows-1252"));
+        else if (extension.equals("eml")) Files.writeString(file, "Subject: Test\r\n\r\nBrief");
+        else Files.writeString(file, "<html><body><h1>HTML im Dokument-Tab</h1></body></html>");
         try (var archive = new LocalArchive(root, false)) {
             archive.refresh(); if (trash) archive.deletePaths(List.of(file.getFileName().toString()));
         }
@@ -145,6 +149,8 @@ class DocumentOpeningTest {
                 opener.get().run();
             });
             await(() -> stageRef.get().getScene().lookup("#document-details") != null, "document tab");
+            if (extension.equalsIgnoreCase("txt")) checkEncodingChoices(stageRef.get());
+            else fx(() -> assertNull(stageRef.get().getScene().lookup("#text-encoding")));
             var first = new AtomicReference<Node>();
             fx(() -> {
                 first.set(stageRef.get().getScene().lookup("#document-details"));
@@ -152,10 +158,39 @@ class DocumentOpeningTest {
                         "PDF and HTML must not open another document window");
                 if (extension.equals("pdf") || extension.equals("JPG"))
                     assertNotNull(stageRef.get().getScene().lookup("ImageView"));
-                else {
+                else if (extension.equals("eml")) {
+                    var scene = stageRef.get().getScene();
+                    ((Button) scene.lookup("#zoom-in")).fire();
+                    assertTrue(scene.lookup("#text-preview").getStyle().contains("125"));
+                    ((Button) scene.lookup("#zoom-reset")).fire();
+                } else if (!extension.equals("html")) {
+                    var scene = stageRef.get().getScene();
+                    var pane = assertInstanceOf(javafx.scene.web.WebView.class, scene.lookup("WebView"));
+                    assertFalse(pane.getEngine().isJavaScriptEnabled());
+                    ((Button) scene.lookup("#zoom-in")).fire();
+                    assertEquals(1.25, pane.getFontScale());
+                    assertEquals(1.0, pane.getZoom());
+                    ((Button) scene.lookup("#zoom-reset")).fire();
+                    assertEquals(1.0, pane.getFontScale());
+                    boolean mac = System.getProperty("os.name").startsWith("Mac");
+                    pane.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED, "+", "+",
+                            javafx.scene.input.KeyCode.EQUALS, true, !mac, false, mac));
+                    assertEquals(1.25, pane.getFontScale());
+                    var input = scene.lookup("#tag-input");
+                    if (input != null) {
+                        input.fireEvent(new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED, "-", "-",
+                                javafx.scene.input.KeyCode.MINUS, false, !mac, false, mac));
+                        assertEquals(1.25, pane.getFontScale());
+                    }
+                    ((Button) scene.lookup("#zoom-reset")).fire();
+                } else {
                     assertNotNull(stageRef.get().getScene().lookup("WebView"));
                     var viewer = assertInstanceOf(de.neitzel.fx.control.HtmlViewer.class,
                             stageRef.get().getScene().lookup("#html-document"));
+                    ((Button) stageRef.get().getScene().lookup("#zoom-in")).fire();
+                    assertEquals(1.25, viewer.getZoom());
+                    assertFalse(viewer.isExternalImagesAllowed());
+                    ((Button) stageRef.get().getScene().lookup("#zoom-reset")).fire();
                     assertFalse(viewer.isMediaButtonVisible(), "Archiver places its localized action in the document toolbar");
                     var media = (Button) stageRef.get().getScene().lookup("#external-media-load");
                     assertEquals("Externe Medien laden", media.getAccessibleText());
@@ -175,16 +210,20 @@ class DocumentOpeningTest {
                     details.set((DocumentDetails) stageRef.get().getScene().lookup("#document-details"));
                     var pane = details.get().getParent();
                     assertEquals("Dokument.JPG", details.get().entry().name());
+                    ((Button) pane.lookup("#zoom-in")).fire();
+                    assertEquals("125 %", ((Button) pane.lookup("#zoom-reset")).getText());
                     assertEquals("1 / 2 · Dokument.JPG", ((Label) pane.lookup("#image-position")).getText());
                     var next = (Button) pane.lookup("#next-image");
                     assertFalse(next.isDisabled());
                     next.fire();
                 });
                 await(() -> pictureShows(stageRef.get(), details.get(), "2 / 2 · Zweites.jpeg"), "next picture in the same tab");
+                fx(() -> assertEquals("100 %", ((Button) details.get().getParent().lookup("#zoom-reset")).getText()));
                 fx(() -> details.get().getParent().fireEvent(
                         new javafx.scene.input.KeyEvent(javafx.scene.input.KeyEvent.KEY_PRESSED, "", "",
                                 javafx.scene.input.KeyCode.LEFT, false, false, false, false)));
                 await(() -> pictureShows(stageRef.get(), details.get(), "1 / 2 · Dokument.JPG"), "previous picture by keyboard");
+                fx(() -> assertEquals("125 %", ((Button) details.get().getParent().lookup("#zoom-reset")).getText()));
                 fx(() -> assertTrue(stageRef.get().getScene().lookup(".tree-view").lookupAll(".tree-cell").stream()
                         .filter(TreeCell.class::isInstance).map(TreeCell.class::cast)
                         .anyMatch(cell -> cell.getContextMenu() != null && cell.getContextMenu().getItems().stream()
@@ -249,5 +288,48 @@ class DocumentOpeningTest {
         return stage.getScene().lookup("#archive-slideshow").lookupAll(".button").stream()
                 .filter(Button.class::isInstance).map(Button.class::cast)
                 .filter(button -> label.equals(button.getAccessibleText())).findFirst().orElseThrow();
+    }
+
+    /** Exercises manual overrides and automatic decoding without replacing the document tab.
+     * @param stage active viewer window
+     * @throws Exception if the WebView does not update
+     */
+    private static void checkEncodingChoices(Stage stage) throws Exception {
+        var web = new AtomicReference<javafx.scene.web.WebView>();
+        var selector = new AtomicReference<ComboBox<String>>();
+        fx(() -> {
+            var scene = stage.getScene();
+            web.set((javafx.scene.web.WebView) scene.lookup("WebView"));
+            @SuppressWarnings("unchecked") var choices = (ComboBox<String>) scene.lookup("#text-encoding");
+            selector.set(choices);
+            assertEquals("Auto (windows-1252)", choices.getValue());
+            ((Button) scene.lookup("#zoom-in")).fire();
+        });
+        String expected = "Grüße <b>Preis</b> 5 €";
+        await(() -> showsText(web.get(), expected), "automatic Windows-1252 preview");
+        fx(() -> {
+            selector.get().setValue("UTF-16LE");
+            selector.get().setValue("UTF-8");
+        });
+        await(() -> showsText(web.get(), "Gr��e <b>Preis</b> 5 �"), "last manual choice");
+        fx(() -> selector.get().setValue("ISO-8859-1"));
+        await(() -> showsText(web.get(), "Grüße <b>Preis</b> 5 �"), "manual Latin-1");
+        fx(() -> selector.get().getSelectionModel().selectFirst());
+        await(() -> showsText(web.get(), expected), "automatic encoding restored");
+        fx(() -> {
+            assertSame(web.get(), stage.getScene().lookup("WebView"));
+            assertEquals(1.25, web.get().getFontScale());
+            ((Button) stage.getScene().lookup("#zoom-reset")).fire();
+        });
+    }
+
+    /** Checks literal visible text after an asynchronous WebView reload.
+     * @param web reader under test
+     * @param expected literal characters
+     * @return whether the document is ready and contains the expected text
+     */
+    private static boolean showsText(javafx.scene.web.WebView web, String expected) {
+        var document = web.getEngine().getDocument();
+        return document != null && document.getDocumentElement().getTextContent().contains(expected);
     }
 }

@@ -89,6 +89,11 @@ public final class ImportForm implements HasViewModel {
         private final StringProperty feedback = new SimpleStringProperty("");
         /** Whether updating name applies to the current import form. */
         private boolean updatingName;
+        /** Latest rule check for the current text and destination. */
+        private long revision;
+        /** Replaces queued checks while the user is typing. */
+        private final javafx.animation.PauseTransition validation =
+                new javafx.animation.PauseTransition(javafx.util.Duration.millis(80));
 
         /** Observable target bound by the import form view. */
         @Getter private final StringBinding targetProperty = Bindings.createStringBinding(() -> {
@@ -115,6 +120,9 @@ public final class ImportForm implements HasViewModel {
         DraftViewModel(Draft model) {
             super(model);
             this.model = model;
+            updatingName = true;
+            nameProperty.set(model.source().getFileName().toString());
+            updatingName = false;
             folderProperty.set(model.initial());
             nameProperty.addListener((property, before, after) -> {
                 if (!updatingName) {
@@ -181,16 +189,40 @@ public final class ImportForm implements HasViewModel {
          * @param message message being processed or text displayed to the user
          */
         private void updatePreview(String message) {
+            long request = ++revision;
             var folder = folderProperty.get();
-            ImportPreview next = null;
-            if (folder != null) {
+            boolean suggest = suggestionProperty.get();
+            String manual = manualName.get();
+            preview.set(null);
+            feedback.set(message);
+            validation.stop();
+            if (folder == null) return;
+            validation.setOnFinished(event -> Thread.ofVirtual().name("archiver-import-preview").start(() -> {
                 try {
-                    next = model.archive().previewImport(model.source(), folder.path(),
-                            suggestionProperty.get(), manualName.get());
+                    var next = model.archive().previewImport(model.source(), folder.path(), suggest, manual);
+                    javafx.application.Platform.runLater(() -> {
+                        if (request == revision) applyPreview(next, message);
+                    });
                 } catch (IOException | RuntimeException failure) {
-                    message = joinMessages(message, message(failure));
+                    javafx.application.Platform.runLater(() -> {
+                        if (request == revision) applyPreview(null, joinMessages(message, message(failure)));
+                    });
                 }
-            }
+            }));
+            validation.playFromStart();
+        }
+
+        /** Discards queued or obsolete rule checks. */
+        void stopValidation() {
+            revision++;
+            validation.stop();
+        }
+
+        /** Applies the latest validation result without replacing a manual name.
+         * @param next checked suggestion
+         * @param message additional diagnostic
+         */
+        private void applyPreview(ImportPreview next, String message) {
             if (next != null && manualName.get() == null) {
                 updatingName = true;
                 try {

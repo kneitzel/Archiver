@@ -24,7 +24,12 @@ final class ScanPriority {
         notifyAll();
     }
 
-    /** Persists mailbox and email inventories together with their JMAP state tokens. */
+    /** Rejects work belonging to a released session without waiting for readers. */
+    synchronized void checkOpen() {
+        if (closed) throw new CancellationException();
+    }
+
+    /** Pauses scanning at a safe boundary outside writer transactions. */
     synchronized void checkpoint() {
         try {
             while (!closed && readers > 0) wait();

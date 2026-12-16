@@ -108,6 +108,8 @@ public final class DocumentContent {
     public static Indexed read(Path file, String extension) {
         try {
             return switch (extension) {
+                case "rtf" -> new Indexed(TextPreview.readRtf(file).text(), List.of(),
+                        "Vereinfachter RTF-Text · Tabellen und Felder ggf. unvollständig");
                 case "pdf" -> {
                     try (var pdf = new PdfFile(file)) {
                         var pages = pdf.text();
@@ -178,7 +180,7 @@ public final class DocumentContent {
      */
     public static boolean supported(String extension) {
         return switch (extension) {
-            case "pdf", "epub", "html", "htm", "md", "markdown", "eml" -> true;
+            case "pdf", "epub", "html", "htm", "md", "markdown", "eml", "rtf", "txt" -> true;
             default -> false;
         };
     }

@@ -9,6 +9,7 @@ import javafx.concurrent.Task;
 import javafx.scene.Node;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.image.Image;
+import de.neitzel.archiver.core.ViewScale;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
@@ -33,17 +34,28 @@ final class PicturePane extends BorderPane implements AutoCloseable {
     /** Observable requested used by picture pane. */
     private final SimpleIntegerProperty requested = new SimpleIntegerProperty();
     /** Active load or subscription controlling the current view. */
-    private Task<Image> loading;
+    private Task<Loaded> loading;
+    /** Scrollable image viewport, independent of slideshow canvases. */
+    private final javafx.scene.control.ScrollPane viewport = new javafx.scene.control.ScrollPane(image);
+    /** Active gallery size controls. */
+    private final ZoomControls zoom;
+    /** Prepared image and corresponding profile.
+     * @param entry verified source
+     * @param image decoded image
+     * @param scale restored size
+     */
+    private record Loaded(Entry entry, Image image, ViewScale scale) {}
 
     /**
      * Initializes the picture pane with the supplied details.
      *
      * @param details view presenting document metadata and tags
      * @param gallery ordered image collection used for navigation
+     * @param scale restored size
      * @param initial initial value used to populate the view
      * @param selected value or rows currently selected
      */
-    PicturePane(DocumentDetails details, ArchiveImages.Gallery gallery, Image initial, Consumer<Entry> selected) {
+    PicturePane(DocumentDetails details, ArchiveImages.Gallery gallery, Image initial, ViewScale scale, Consumer<Entry> selected) {
         this.details = details;
         this.gallery = gallery;
         this.selected = selected;
@@ -59,9 +71,19 @@ final class PicturePane extends BorderPane implements AutoCloseable {
         var controls = DocumentViews.controls(details, () -> getScene().getWindow());
         controls.getChildren().add(navigation.view().getRoot());
         setTop(controls);
-        setCenter(ArchiveImages.canvas(image));
-        setBottom(details);
+        viewport.setPannable(true);
+        image.setPreserveRatio(true);
         image.setImage(initial);
+        var factor = new javafx.beans.property.SimpleDoubleProperty(1);
+        image.fitWidthProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(
+                () -> Math.max(1, viewport.getViewportBounds().getWidth() * factor.get()), viewport.viewportBoundsProperty(), factor));
+        image.fitHeightProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(
+                () -> Math.max(1, viewport.getViewportBounds().getHeight() * factor.get()), viewport.viewportBoundsProperty(), factor));
+        details.onVerified(scale::promote);
+        zoom = new ZoomControls(this, scale, factor::set);
+        controls.getChildren().add(zoom);
+        setCenter(viewport);
+        setBottom(details);
         position.set(caption(requested.get()));
 
         addEventFilter(KeyEvent.KEY_PRESSED, event -> {
@@ -98,17 +120,26 @@ final class PicturePane extends BorderPane implements AutoCloseable {
         var entry = gallery.pictures().get(target);
         String caption = caption(requested.get());
         position.set(caption + " · Lädt …");
-        var task = new Task<Image>() {
-            @Override protected Image call() throws Exception {
-                return ArchiveImages.load(details.archive().documentPath(entry));
+        var task = new Task<Loaded>() {
+            @Override protected Loaded call() throws Exception {
+                var source = details.archive();
+                var verified = source.preview(entry);
+                var pixels = ArchiveImages.load(source.getRoot().resolve(verified.path()));
+                source.documentPath(verified);
+                return new Loaded(verified, pixels, source.scale(verified, "picture"));
             }
         };
         loading = task;
         task.setOnSucceeded(event -> {
             if (loading != task) return;
             loading = null;
-            image.setImage(task.getValue());
-            selected.accept(entry);
+            var result = task.getValue();
+            image.setImage(result.image());
+            selected.accept(result.entry());
+            details.onVerified(result.scale()::promote);
+            zoom.display(result.scale());
+            viewport.setHvalue(0.5);
+            viewport.setVvalue(0.5);
             position.set(caption);
         });
         task.setOnFailed(event -> {
