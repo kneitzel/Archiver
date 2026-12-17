@@ -2,6 +2,8 @@
 
 Archiver ist eine eigenständige JavaFX-Anwendung für verzeichnisbasierte Archive. Sie öffnet Ordnerarchive, verwaltet Archiveinträge und Tags und bietet einen gemeinsamen Ablagedialog für Dateien und SingleFile-Exporte.
 
+Unter **Hilfe → Über Archiver …** findest du die Version und den Projektlink. Der erste Reiter zeigt die MIT-Lizenz von Archiver. In **Verwendete Projekte** und **Entwicklung und Tests** stehen unter jedem Projektlink die einzelnen Module mit Version und Lizenz.
+
 ## Archiv öffnen
 
 1. Über **Archiv → Archiv öffnen …** einen vorhandenen Ordner auswählen. Ein leerer Ordner kann als neues Archiv dienen. Beim ersten beschreibbaren Öffnen legt Archiver `archiver.sqlite` an. Der Katalog speichert den Dateibestand und die Ersterfassung mit Pfaden relativ zur Archivwurzel.
@@ -53,6 +55,8 @@ Das Konto beginnt als lokaler EML-Bestand. Über **Serververbindung …** kannst
 
 ## Ordneransicht und Anzeigeprofile
 
+Unter **Archiv → Einstellungen … → Zähler vor der Dateiendung numerisch sortieren** kannst du die Reihenfolge für nummerierte Dateien ändern. Dann steht `Bild-2.png` vor `Bild-10.png`. Archiver berücksichtigt die letzte Ziffernfolge direkt vor der Dateiendung. Die Einstellung gilt für die Spalte **Name / Pfad** in Ordneransichten und Suchergebnissen sowie für neu geöffnete Bildansichten und Diashows. Sie wird pro Benutzer gespeichert und ist standardmäßig ausgeschaltet.
+
 Archiver speichert Spaltenauswahl, Reihenfolge, Breiten, Sortierung, Gruppierung und Zeilen pro Seite automatisch für den aktuellen Ordner. Such- und Spaltenfilter bleiben tabbezogen. Individuelle Layoutänderungen liegen in der Benutzerkonfiguration und lassen sich auch in schreibgeschützt geöffneten Archiven speichern.
 
 Das Spaltenmenü bietet zusätzliche Metadaten aus den Dateien. Für EML sind das **Betreff**, **Absender**, **An**, **CC** und **Nachrichtendatum**. EPUB bietet **Buchtitel**, **Autor(en)**, **Verlag** und **Sprache**. Fehlende Angaben bleiben leer. Archiver erfasst die Werte beim Einlesen, auch für bereits katalogisierte Dateien.
@@ -79,7 +83,7 @@ RTF bietet eine vereinfachte Vorschau mit Absätzen, Fettdruck, Kursivschrift un
 
 JPG/JPEG, PNG, GIF und BMP lassen sich in einem Dokument-Tab anzeigen. **Vorheriges Bild** und **Nächstes Bild** sowie die Pfeiltasten links und rechts wechseln im selben Tab zwischen den sichtbaren Bildern des Ordners. **Diashow starten** im Kontextmenü eines Ordners oder Bilds zeigt dieselben Bilder in Dateinamensreihenfolge. Bei einem Bild beginnt die Diashow mit der Auswahl. Im Diashow-Tab stehen **Zurück**, **Pause** und **Weiter** zur Verfügung. Die manuellen Pfeile sind am ersten beziehungsweise letzten Bild gesperrt. Die automatische Wiedergabe beginnt nach dem letzten Bild wieder vorne.
 
-- **Bearbeiten → Suchen …** öffnet die Suchleiste im Inhalts-Tab, auch im abgedockten Fenster. Der Kurzbefehl ist **⌘F** beziehungsweise **Strg+F**. Ein Suchbegriff oder Tag-Filter schaltet auf die rekursive Dateiansicht um. **Gesamtes Archiv** erweitert den Suchbereich. **×** oder **Esc** schließt die Leiste, leert die Filter und stellt die vorige Ansicht wieder her. Die Volltextsuche berücksichtigt Wortanfänge in Dateinamen und lesbaren Inhalten. Alle Suchwörter und alle durch Kommas getrennten Tags müssen passen.
+- **Bearbeiten → Suchen …** öffnet die Suchleiste im Inhalts-Tab, auch im abgedockten Fenster. Der Kurzbefehl ist **⌘F** beziehungsweise **Strg+F**. Ein Suchbegriff oder Tag-Filter schaltet auf die rekursive Dateiansicht um. Die Spalte **Name / Pfad** zeigt Treffer relativ zum aktuellen Ordner. In `a/b` erscheint `a/b/c/someFile` als `c/someFile`. Mit **Gesamtes Archiv** beginnt der Pfad an der Archivwurzel. **×** oder **Esc** schließt die Leiste, leert die Filter und stellt die vorige Ansicht wieder her. Die Volltextsuche berücksichtigt Wortanfänge in Dateinamen und lesbaren Inhalten. Alle Suchwörter und alle durch Kommas getrennten Tags müssen passen.
 - Unterstützte Dokumente (PDF, EPUB, HTML, Markdown, TXT, RTF und EML) öffnen aus Dateiliste, Suche und Papierkorb als Tabs im Hauptfenster. Normales **Öffnen** aktiviert einen bereits geöffneten Tab desselben Dokuments; **Öffnen in neuem Tab** erzeugt eine zusätzliche Ansicht. Ziehe einen Tab aus dem Hauptfenster, um ihn in einem eigenen Fenster zu lesen. Du kannst ihn in die Hauptanwendung zurückziehen. Über **Archiv → Archivübersicht anzeigen** erreichst du die Dateiliste.
 - Unter dem geöffneten Dokument zeigen **Tags** und **Datei** die Stichwörter und den Dateistatus. Die kompakte Tag-Eingabe bleibt links sichtbar und schlägt bekannte Tags aus dem Archiv vor. Enter oder das grüne **+** fügt einen Tag hinzu; vorhandene Tags erscheinen direkt dahinter. Das × entfernt den betreffenden Tag vom Dokument.
 - Die Spalte **Betreff / Textausschnitt** zeigt bei E-Mails den Betreff, solange kein Suchausschnitt vorliegt. **Formatregel** zeigt, ob die Dateiendung nach den wirksamen Ordnerregeln erlaubt ist.

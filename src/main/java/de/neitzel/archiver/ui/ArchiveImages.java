@@ -21,17 +21,15 @@ final class ArchiveImages {
     private static final Set<String> EXTENSIONS = Set.of("jpg", "jpeg", "png", "gif", "bmp");
     /** Preview size used by archive images. */
     private static final int PREVIEW_SIZE = 3840;
-    /** By name used by archive images. */
-    private static final Comparator<Entry> BY_NAME = Comparator.comparing(Entry::name, String.CASE_INSENSITIVE_ORDER)
-            .thenComparing(Entry::name);
 
     /**
      * Ordered collection of pictures available to a reader or slideshow.
      *
      * @param name name used to register, select or present the item
      * @param pictures ordered image entries in the gallery
+     * @param order filename order used when inserting an opened picture
      */
-    record Gallery(String name, List<Entry> pictures) {
+    record Gallery(String name, List<Entry> pictures, Comparator<Entry> order) {
         /**
          * Finds the selected picture's index in the current gallery.
          *
@@ -54,7 +52,7 @@ final class ArchiveImages {
         Gallery including(Entry selected) {
             return new Gallery(name, Stream.concat(pictures.stream()
                     .filter(entry -> !entry.path().equals(selected.path())), Stream.of(selected))
-                    .sorted(BY_NAME).toList());
+                    .sorted(order).toList(), order);
         }
     }
 
@@ -75,11 +73,12 @@ final class ArchiveImages {
      * @param folder folder within the current archive or mailbox scope
      * @param snapshot current catalog and folder observations
      * @param hiddenExpression expression for hiding matching filenames in folder listings
+     * @param numeric whether to order filename counters by value
      * @return ordered collection of archive pictures available for navigation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     static Gallery gallery(LocalArchive archive, String folder, LocalArchive.Snapshot snapshot,
-                           String hiddenExpression) throws IOException {
+                           String hiddenExpression, boolean numeric) throws IOException {
         var listing = archive.readFolder(folder);
         var folders = snapshot.folders().stream()
                 .map(known -> known.path().equals(folder) ? listing.folder() : known).toList();
@@ -88,9 +87,10 @@ final class ArchiveImages {
         var indexed = new HashMap<String, Entry>();
         snapshot.entries().stream().filter(entry -> entry.folder().equals(folder))
                 .forEach(entry -> indexed.put(entry.path(), entry));
+        var order = Comparator.comparing(Entry::name, FileNameOrder.names(numeric));
         var pictures = listing.files().stream().filter(entry -> supports(entry.extension()) && !hidden.contains(entry.id()))
-                .map(entry -> indexed.getOrDefault(entry.path(), entry)).sorted(BY_NAME).toList();
-        return new Gallery(listing.folder().name(), pictures);
+                .map(entry -> indexed.getOrDefault(entry.path(), entry)).sorted(order).toList();
+        return new Gallery(listing.folder().name(), pictures, order);
     }
 
     /**

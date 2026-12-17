@@ -471,6 +471,15 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         viewControls.show(archive, folder, mailRoot);
     }
 
+    /**
+     * Updates filename ordering without modifying the folder layout or the archive.
+     *
+     * @param enabled whether decimal filename counters sort by value
+     */
+    void setNumericFileNames(boolean enabled) {
+        tab.setNumeric(enabled);
+    }
+
     /** Displays the folder search controls. */
     void showFind() {
         state.findVisibleProperty().set(true);
@@ -899,6 +908,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
         }
         boolean recursive = state.viewProperty().get() == View.RECURSIVE;
         String prefix = state.entireArchiveProperty().get() ? "" : folder;
+        int pathStart = state.searching().get() && !prefix.isEmpty() ? prefix.length() + 1 : 0;
         var requested = ImportDialog.splitTags(state.tagsProperty().get());
         var visible = new ArrayList<Row>();
         if (!recursive) {
@@ -926,7 +936,7 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
                     .filter(entry -> query.isEmpty() || matches.containsKey(entry.id())
                             || incomplete && entry.name().toLowerCase(java.util.Locale.ROOT).contains(query.toLowerCase(java.util.Locale.ROOT)))
                     .sorted(Comparator.comparing(Entry::path, String.CASE_INSENSITIVE_ORDER))
-                    .map(entry -> describe(entry, recursive, matches.get(entry.id()))).forEach(visible::add);
+                    .map(entry -> describe(entry, recursive, pathStart, matches.get(entry.id()))).forEach(visible::add);
             Runnable publish = () -> {
                 if (closed || version != renderVersion) return;
                 visibleFolders = foldersShown;
@@ -957,11 +967,13 @@ public final class FolderContents extends VBox implements FolderTab.Owner, AutoC
      * @param entry archive entry to inspect or modify
      * @param result matching passages or null
      * @param recursive whether nested folders participate
+     * @param pathStart length of the search folder prefix, including its trailing slash
      * @return row containing the resolved archive metadata
      */
-    private Row describe(Entry entry, boolean recursive, SearchResult result) {
+    private Row describe(Entry entry, boolean recursive, int pathStart, SearchResult result) {
         String snippet = result == null || result.snippet().isBlank() ? entry.subject() : result.snippet();
-        return new Row(entry, null, recursive ? LocalArchive.originalPath(entry) : entry.name(), entry.folder().isEmpty() ? "/" : entry.folder(),
+        String path = recursive ? LocalArchive.originalPath(entry).substring(pathStart) : entry.name();
+        return new Row(entry, null, path, entry.folder().isEmpty() ? "/" : entry.folder(),
                 entry.extension().isEmpty() ? "Ohne Endung" : entry.extension(), String.join(", ", entry.tags()),
                 (LocalArchive.isDeleted(entry) ? "Gelöscht · " : "") + entry.searchStatus(), entry.firstSeen() == null ? "" : DATE.format(entry.firstSeen()),
                 entry.allowed() ? "Erlaubt" : "Nicht erlaubt", snippet);

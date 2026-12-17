@@ -38,7 +38,7 @@ public final class ArchiveWindowCommands {
         var readEntry = read.and(entrySelected);
         var edit = archiveReady.and(canWrite).and(initialScan.not());
         var editEntry = edit.and(entrySelected);
-        bind(commands, new javafx.beans.property.SimpleBooleanProperty(true), execute, "open", "openReadOnly", "overview", "preferences");
+        bind(commands, new javafx.beans.property.SimpleBooleanProperty(true), execute, "open", "openReadOnly", "overview", "preferences", "about");
         bind(commands, canCloseArchive, execute, "closeArchive");
         bind(commands, archiveReady, execute, "refresh", "rebuild");
         bind(commands, archiveReady.and(initialScan.not()), execute, "trash");

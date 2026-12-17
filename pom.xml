@@ -4,14 +4,14 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>de.neitzel</groupId>
     <artifactId>archiver</artifactId>
-    <version>0.1.0</version>
+    <version>0.1.1-SNAPSHOT</version>
 
     <properties>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <main.class>de.neitzel.archiver.Main</main.class>
         <jpackage.skip>false</jpackage.skip>
-        <jpackage.app.version>${project.version}</jpackage.app.version>
+        <jpackage.app.version>${parsedVersion.majorVersion}.${parsedVersion.minorVersion}.${parsedVersion.incrementalVersion}</jpackage.app.version>
         <test.jvm.args>--enable-native-access=ALL-UNNAMED -Dglass.platform=Headless -Dprism.order=sw</test.jvm.args>
 
         <!-- Dependency versions -->
@@ -35,6 +35,7 @@
         <exec.maven.plugin>3.8.0</exec.maven.plugin>
         <maven.antrun.plugin>3.2.0</maven.antrun.plugin>
         <maven.compiler.plugin>3.16.0</maven.compiler.plugin>
+        <maven.dependency.plugin>3.11.0</maven.dependency.plugin>
         <maven.failsafe.plugin>3.5.6</maven.failsafe.plugin>
         <maven.jar.plugin>3.5.1</maven.jar.plugin>
         <maven.surefire.plugin>3.5.6</maven.surefire.plugin>
@@ -154,8 +155,41 @@
                 <targetPath>META-INF</targetPath>
                 <includes><include>LICENSE</include></includes>
             </resource>
+            <resource>
+                <directory>${project.basedir}</directory>
+                <targetPath>de/neitzel/archiver/ui</targetPath>
+                <includes><include>LICENSE</include></includes>
+            </resource>
         </resources>
         <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <version>${build.helper.maven.plugin}</version>
+                <executions>
+                    <execution>
+                        <id>numeric-package-version</id>
+                        <phase>initialize</phase>
+                        <goals><goal>parse-version</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>${maven.dependency.plugin}</version>
+                <executions>
+                    <execution>
+                        <id>about-dependencies</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>tree</goal></goals>
+                        <configuration>
+                            <outputType>json</outputType>
+                            <outputFile>${project.build.outputDirectory}/de/neitzel/archiver/ui/dependencies.json</outputFile>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>
@@ -310,7 +344,7 @@
         <profile>
             <id>macos-bundle</id>
             <activation><os><family>mac</family></os></activation>
-            <properties><jpackage.app.version>1.1.0</jpackage.app.version></properties>
+            <properties><jpackage.app.version>1.1.1</jpackage.app.version></properties>
         </profile>
         <profile>
             <id>designer-preview</id>
