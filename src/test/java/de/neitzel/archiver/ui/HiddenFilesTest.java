@@ -28,11 +28,12 @@ class HiddenFilesTest {
     void persistsTheApplicationExpressionAndRejectsInvalidUpdates() throws Exception {
         var settingsPath = temp.resolve("config.json");
         var settings = new UserSettings(settingsPath);
-        assertEquals(UserSettings.DEFAULT_HIDDEN_FILES, settings.hiddenFiles());
-        settings.rememberHiddenFiles("");
-        assertEquals("", new UserSettings(settingsPath).hiddenFiles());
-        assertThrows(java.util.regex.PatternSyntaxException.class, () -> settings.rememberHiddenFiles("["));
-        assertEquals("", settings.hiddenFiles());
+        assertEquals(UserSettings.DEFAULT_HIDDEN_FILES, settings.filePreferences().hiddenFiles());
+        assertFalse(settings.filePreferences().numericFileNames());
+        settings.rememberFilePreferences(new UserSettings.FilePreferences("", true));
+        assertEquals(new UserSettings.FilePreferences("", true), new UserSettings(settingsPath).filePreferences());
+        assertThrows(java.util.regex.PatternSyntaxException.class, () -> settings.rememberFilePreferences(new UserSettings.FilePreferences("[", false)));
+        assertEquals(new UserSettings.FilePreferences("", true), settings.filePreferences());
     }
 
     /**

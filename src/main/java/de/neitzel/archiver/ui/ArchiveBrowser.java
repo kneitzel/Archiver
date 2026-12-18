@@ -8,6 +8,7 @@ import de.neitzel.archiver.core.LocalArchive.Folder;
 import de.neitzel.archiver.core.LocalArchive.Pending;
 import de.neitzel.archiver.core.LocalArchive.Snapshot;
 import de.neitzel.archiver.core.SearchResult;
+import de.neitzel.archiver.ui.UserSettings.FilePreferences;
 import de.neitzel.fx.docking.Dockable;
 import de.neitzel.fx.docking.DockableId;
 import java.io.IOException;
@@ -141,8 +142,8 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     private long folderTabSequence;
     /** Sequence for unique document dockable identifiers within this window. */
     private long documentTabSequence;
-    /** Visibility expression for folder entries. */
-    private String hiddenFiles = UserSettings.DEFAULT_HIDDEN_FILES;
+    /** Visibility and filename ordering shared by the folder and image views. */
+    private FilePreferences filePreferences = new FilePreferences(UserSettings.DEFAULT_HIDDEN_FILES, false);
     /** Inactive folder tabs waiting for their next visible update. */
     private final Set<FolderContents> deferredTabs = new HashSet<>();
     /** Stable tree nodes allow navigation and expansion to survive catalog changes. */
@@ -202,7 +203,16 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
 
     /** Initializes the archive browser. */
     public ArchiveBrowser() {
-        this(new java.util.LinkedHashSet<>(), UserSettings.DEFAULT, new FolderViewSettings(UserSettings.DEFAULT));
+        this(UserSettings.DEFAULT);
+    }
+
+    /**
+     * Starts a window group sharing one settings file for preferences and folder views.
+     *
+     * @param settings user configuration for this group
+     */
+    ArchiveBrowser(UserSettings settings) {
+        this(new java.util.LinkedHashSet<>(), settings, new FolderViewSettings(settings));
     }
 
     /**
@@ -368,14 +378,11 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     private void readPreferences() {
         Thread.ofVirtual().name("archiver-preferences").start(() -> {
             try {
-                var expression = settings.hiddenFiles();
-                java.util.regex.Pattern.compile(expression);
-                Platform.runLater(() -> {
-                    if (!preferenceEdited && windows.contains(this) && !hiddenFiles.equals(expression)) {
-                        hiddenFiles = expression;
-                        refreshContents();
-                    }
-                });
+                var preferences = settings.filePreferences();
+                java.util.regex.Pattern.compile(preferences.hiddenFiles());
+                Platform.runLater(() -> windows.forEach(window -> {
+                    if (!window.preferenceEdited) window.applyFilePreferences(preferences);
+                }));
                 settings.archives();
             } catch (IOException | IllegalArgumentException failure) {
                 Platform.runLater(() -> {
@@ -401,29 +408,51 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         }
     }
 
-    /** Displays the user's archive visibility and language settings. */
+    /**
+     * Updates open folder tabs and rebuilds the visibility projection only if necessary.
+     *
+     * @param preferences saved user preferences
+     */
+    private void applyFilePreferences(FilePreferences preferences) {
+        var previous = filePreferences;
+        filePreferences = preferences;
+        if (previous.numericFileNames() != preferences.numericFileNames()) {
+            folderTabs.values().forEach(tab -> tab.setNumericFileNames(preferences.numericFileNames()));
+        }
+        if (!previous.hiddenFiles().equals(preferences.hiddenFiles())) refreshContents();
+    }
+
+    /** Displays the user's file visibility and sorting preferences. */
     private void editPreferences() {
-        var dialog = new TextInputDialog(hiddenFiles);
+        var dialog = new Dialog<FilePreferences>();
         dialog.initOwner(stage);
         dialog.setTitle("Archiver-Einstellungen");
-        dialog.setHeaderText("Versteckte Dateien");
-        dialog.setContentText("RegEx für den vollständigen Dateinamen");
+        var hidden = new TextField(filePreferences.hiddenFiles());
+        var pattern = new Label("Versteckte Dateien (RegEx für den vollständigen Dateinamen)");
+        pattern.setLabelFor(hidden);
+        var numeric = new CheckBox("Zähler vor der Dateiendung numerisch sortieren");
+        numeric.setSelected(filePreferences.numericFileNames());
+        numeric.setId("numeric-file-names");
+        var example = new Label("Beispiel mit Zähler: Bild-1.png, Bild-2.png, Bild-10.png");
+        dialog.getDialogPane().setContent(new VBox(10, pattern, hidden, numeric, example));
+        dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
         var accept = dialog.getDialogPane().lookupButton(ButtonType.OK);
         accept.addEventFilter(ActionEvent.ACTION, event -> {
             try {
-                java.util.regex.Pattern.compile(dialog.getEditor().getText());
+                java.util.regex.Pattern.compile(hidden.getText());
             } catch (java.util.regex.PatternSyntaxException failure) {
                 event.consume();
                 error("Ungültiger regulärer Ausdruck", failure.getDescription());
             }
         });
-        dialog.showAndWait().ifPresent(expression -> Thread.ofVirtual().name("archiver-save-settings").start(() -> {
+        dialog.setResultConverter(button -> button == ButtonType.OK
+                ? new FilePreferences(hidden.getText(), numeric.isSelected()) : null);
+        dialog.showAndWait().ifPresent(preferences -> Thread.ofVirtual().name("archiver-save-settings").start(() -> {
             try {
-                settings.rememberHiddenFiles(expression);
+                settings.rememberFilePreferences(preferences);
                 Platform.runLater(() -> windows.forEach(window -> {
                     window.preferenceEdited = true;
-                    window.hiddenFiles = expression;
-                    window.refreshContents();
+                    window.applyFilePreferences(preferences);
                 }));
             } catch (IOException failure) {
                 Platform.runLater(() -> { if (windows.contains(this)) reportFailure(failure); });
@@ -468,10 +497,25 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         var settingsItem = new MenuItem("Einstellungen …");
         settingsItem.setOnAction(event -> editPreferences());
         archiveMenu.getItems().add(settingsItem);
+        var about = new MenuItem("Über Archiver …");
+        about.setOnAction(event -> showAbout(window));
         var menu = new MenuBar(archiveMenu,
-                new Menu("Bearbeiten", null, findItem(window)));
+                new Menu("Bearbeiten", null, findItem(window)), new Menu("Hilfe", null, about));
         menu.setUseSystemMenuBar(true);
         return menu;
+    }
+
+    /**
+     * Opens the project and license information for the invoking window.
+     *
+     * @param owner main or detached archive window
+     */
+    private void showAbout(Window owner) {
+        try {
+            new AboutDialog(owner, getHostServices()::showDocument).show();
+        } catch (java.io.IOException failure) {
+            error("Über Archiver", "Die Projektinformationen konnten nicht geladen werden. " + failure.getMessage());
+        }
     }
 
     /**
@@ -558,7 +602,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         restoring = false;
         if (canCloseArchive.get()) {
             var additional = new ArchiveBrowser(windows, settings, folderViewSettings);
-            additional.hiddenFiles = hiddenFiles;
+            additional.filePreferences = filePreferences;
             additional.initializeWindow(new Stage());
             additional.loadArchive(path, readOnly, incoming, true);
         } else {
@@ -1153,7 +1197,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
     private void refreshContents() {
         if (snapshot() == null) return;
         var data = snapshot();
-        var expression = hiddenFiles;
+        var expression = filePreferences.hiddenFiles();
         long expected = ++revision;
         Consumer<CatalogView> publish = result -> {
             if (expected != revision) return;
@@ -1332,6 +1376,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
                 else showSlideshow(row.entry().folder(), row.entry().path());
             }
         });
+        contents.setNumericFileNames(filePreferences.numericFileNames());
         contents.configureViews(folderViewSettings, failure -> {
             System.getLogger(ArchiveBrowser.class.getName()).log(System.Logger.Level.WARNING, "Anzeigeprofil", failure);
             if (phase.isEmpty()) operationStatus.set("Anzeigeprofil konnte nicht übernommen werden · " + failure.getMessage());
@@ -1719,15 +1764,15 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         if (!openingDocuments.add(requestKey)) return;
         var source = archive;
         var catalog = snapshot();
-        String hiddenExpression = hiddenFiles;
+        var preferences = filePreferences;
         record Picture(ArchiveImages.Gallery gallery, javafx.scene.image.Image image, Entry entry,
                        de.neitzel.archiver.core.ViewScale scale) {}
         prioritize(() -> {
             var verified = source.preview(entry);
             var image = ArchiveImages.load(source.getRoot().resolve(verified.path()));
             source.documentPath(verified);
-            var gallery = LocalArchive.isDeleted(entry) ? new ArchiveImages.Gallery(entry.name(), List.of(entry))
-                    : ArchiveImages.gallery(source, entry.folder(), catalog, hiddenExpression).including(entry);
+            var gallery = LocalArchive.isDeleted(entry) ? new ArchiveImages.Gallery(entry.name(), List.of(entry), Comparator.comparing(Entry::name))
+                    : ArchiveImages.gallery(source, entry.folder(), catalog, preferences.hiddenFiles(), preferences.numericFileNames()).including(entry);
             return new Picture(gallery, image, verified, source.scale(verified, "picture"));
         }, result -> {
             openingDocuments.remove(requestKey);
@@ -1764,8 +1809,8 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         if (archive == null || snapshot() == null || operationBusy.get()) return;
         var source = archive;
         var catalog = snapshot();
-        String hiddenExpression = hiddenFiles;
-        prioritize(() -> ArchiveImages.gallery(source, folder, catalog, hiddenExpression), slides -> {
+        var preferences = filePreferences;
+        prioritize(() -> ArchiveImages.gallery(source, folder, catalog, preferences.hiddenFiles(), preferences.numericFileNames()), slides -> {
             if (slides.pictures().isEmpty()) {
                 var notice = new Alert(Alert.AlertType.INFORMATION, "Dieser Ordner enthält keine anzeigbaren Bilder.");
                 notice.initOwner(stage);
@@ -2304,6 +2349,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
             case "importFile" -> chooseImport(false);
             case "singleFile" -> chooseImport(true);
             case "preferences" -> editPreferences();
+            case "about" -> showAbout(stage);
             case "find" -> findIn(stage);
             case "rules" -> editRules();
             case "naming" -> editNaming();
@@ -2350,6 +2396,8 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
         private final Command singleFile;
         /** Command for the preferences action in archive browser. */
         private final Command preferences;
+        /** Shows application details and project licenses independently of the archive state. */
+        private final Command about;
         /** Command for the find action in archive browser. */
         private final Command find;
         /** Command for the rules action in archive browser. */
@@ -2406,6 +2454,7 @@ public final class ArchiveBrowser extends Application implements ArchiveWindowMo
             importFile = java.util.Objects.requireNonNull(commands.get("importFile"), "importFile");
             singleFile = java.util.Objects.requireNonNull(commands.get("singleFile"), "singleFile");
             preferences = java.util.Objects.requireNonNull(commands.get("preferences"), "preferences");
+            about = java.util.Objects.requireNonNull(commands.get("about"), "about");
             find = java.util.Objects.requireNonNull(commands.get("find"), "find");
             rules = java.util.Objects.requireNonNull(commands.get("rules"), "rules");
             naming = java.util.Objects.requireNonNull(commands.get("naming"), "naming");

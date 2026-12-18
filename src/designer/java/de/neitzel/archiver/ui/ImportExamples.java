@@ -96,7 +96,11 @@ public final class ImportExamples implements PreviewProvider<ImportForm.Draft, V
          */
         public CompletionStage<Void> ready() {
             var draft = services.form.getDraft();
-            if (id.equals("import-collision")) draft.nameProperty().set("Rechnung.md");
+            if (id.equals("import-collision")) {
+                // Re-enter the occupied name even when the initial suggestion is still pending.
+                draft.nameProperty().set("");
+                draft.nameProperty().set(model.source().getFileName().toString());
+            }
             if (id.equals("import-busy") && draft.beginImport() == null) {
                 throw new IllegalStateException("Expected an available import destination");
             }

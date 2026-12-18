@@ -22,7 +22,7 @@ import javafx.beans.property.StringProperty;
 import javafx.beans.value.ObservableBooleanValue;
 import javafx.collections.ObservableList;
 import javafx.beans.property.ReadOnlyObjectProperty;
-import javafx.beans.property.ReadOnlyObjectWrapper;
+import javafx.util.Subscription;
 import javafx.event.EventHandler;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
@@ -56,6 +56,10 @@ public final class FolderTab implements HasViewModel, AutoCloseable {
     @FXML TextField search;
     /** FXML data grid for grid in the folder tab view. */
     @FXML DataGrid<String, Row> grid;
+    /** Source that applies filename ordering before the grid selects a page. */
+    private FolderGridSource source;
+    /** Reloads the external source when the folder projection changes. */
+    private Subscription rowChanges = Subscription.EMPTY;
     /** FXML combo box for profiles in the folder tab view. */
     @FXML ComboBox<String> profiles;
     /** FXML button for save profile in the folder tab view. */
@@ -181,7 +185,20 @@ public final class FolderTab implements HasViewModel, AutoCloseable {
     @Override
     public void setViewModel(ViewModel viewModel) {
         state = (State) viewModel;
+        var rows = state.owner.rows();
+        source = new FolderGridSource(grid, rows);
+        grid.setSource(source);
+        rowChanges = rows.subscribe(grid::refresh);
         state.owner.attach(this, state);
+    }
+
+    /**
+     * Reapplies the current filters and sort direction with the requested filename order.
+     *
+     * @param enabled whether to sort decimal counters numerically
+     */
+    void setNumeric(boolean enabled) {
+        if (source.setNumeric(enabled)) grid.refresh();
     }
 
     /** Runs the folder search immediately with its current inputs. */
@@ -211,6 +228,7 @@ public final class FolderTab implements HasViewModel, AutoCloseable {
     /** {@inheritDoc} */
     @Override
     public void close() {
+        rowChanges.unsubscribe();
         if (find != null) {
             find.removeEventFilter(KeyEvent.KEY_PRESSED, searchKeys);
             find.setOnDismiss(null);
@@ -243,15 +261,6 @@ public final class FolderTab implements HasViewModel, AutoCloseable {
         @Getter private final BooleanBinding viewDisabledProperty;
         /** Host providing the tab’s rows, selection, and search actions. */
         private final Owner owner;
-        /** Backing wrapper for the list of rows exposed to the folder tab. */
-        private final ReadOnlyObjectWrapper<ObservableList<Row>> displayedRows;
-
-        /**
-         * Exposes observable rows for bindings in folder tab.
-         *
-         * @return the observable rows used by the view
-         */
-        public ReadOnlyObjectProperty<ObservableList<Row>> rowsProperty() { return displayedRows.getReadOnlyProperty(); }
         /** Command for the places action in folder tab. */
         private final Command places;
         /** Observable profile controls used by folder tab. */
@@ -310,7 +319,6 @@ public final class FolderTab implements HasViewModel, AutoCloseable {
         public State(Input input) {
             super(input);
             owner = input.owner();
-            displayedRows = new ReadOnlyObjectWrapper<>(owner.rows());
             viewDisabledProperty = javafx.beans.binding.Bindings.createBooleanBinding(searching::get, searching);
             var selection = owner.selection();
             var canOpenPlace = Bindings.createBooleanBinding(() -> {

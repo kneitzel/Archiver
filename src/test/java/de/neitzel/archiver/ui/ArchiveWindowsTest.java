@@ -11,10 +11,17 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import javafx.application.Platform;
+import javafx.scene.control.Hyperlink;
+import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.Tab;
+import javafx.scene.control.TabPane;
+import javafx.scene.control.TextArea;
 import javafx.scene.control.TreeView;
+import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import org.junit.jupiter.api.BeforeAll;
@@ -44,6 +51,64 @@ class ArchiveWindowsTest {
     }
 
     /**
+     * Checks the Help menu before an archive is opened and verifies the packaged notices.
+     *
+     * @throws Exception if build metadata, license files or window setup are unavailable
+     */
+    @Test void aboutShowsBuildAndLicenseInformationWithoutAnArchive() throws Exception {
+        var credits = ProjectCredits.load();
+        assertFalse(credits.version().isBlank());
+        assertTrue(credits.entries().stream().allMatch(entry -> !entry.version().isBlank()
+                && !entry.project().license().isBlank() && entry.project().url().startsWith("https://")));
+        assertTrue(credits.entries().stream().anyMatch(entry -> entry.module().equals("fontbox")
+                && entry.project().license().equals("Apache-2.0") && !entry.development()));
+        assertTrue(credits.entries().stream().anyMatch(entry -> entry.module().equals("lombok") && entry.development()));
+        var license = Files.readString(Path.of("LICENSE")).replace("\r\n", "\n");
+        var settings = new UserSettings(directory.resolve("settings.json"));
+        var browser = new ArchiveBrowser(settings);
+        ParametersImpl.registerParameters(browser, new ParametersImpl(List.of()));
+        fx(() -> {
+            var stage = new Stage();
+            try {
+                browser.start(stage);
+                var menu = (MenuBar) stage.getScene().lookup(".menu-bar");
+                var help = menu.getMenus().stream().filter(m -> m.getText().equals("Hilfe")).findFirst().orElseThrow();
+                var about = help.getItems().getFirst();
+                assertEquals("Über Archiver …", about.getText());
+                assertFalse(about.isDisable());
+                about.fire();
+                var dialog = Window.getWindows().stream().filter(Stage.class::isInstance).map(Stage.class::cast)
+                        .filter(w -> w.getOwner() == stage && w.getTitle().equals("Über Archiver")).findFirst().orElseThrow();
+                var scene = dialog.getScene();
+                assertTrue(scene.getRoot().lookupAll(".label").stream().filter(Label.class::isInstance)
+                        .map(Label.class::cast).anyMatch(label -> label.getText().contains(credits.version())));
+                assertTrue(scene.getRoot().lookupAll(".hyperlink").stream().map(Hyperlink.class::cast)
+                        .anyMatch(link -> link.getTooltip().getText().equals("https://github.com/kneitzel/Archiver")));
+                var tabs = (TabPane) scene.lookup(".tab-pane");
+                assertEquals(List.of("MIT-Lizenz von Archiver", "Verwendete Projekte", "Entwicklung und Tests"),
+                        tabs.getTabs().stream().map(Tab::getText).toList());
+                assertEquals(0, tabs.getSelectionModel().getSelectedIndex());
+                assertEquals(license, ((TextArea) tabs.getTabs().getFirst().getContent()).getText());
+                var projects = (ScrollPane) tabs.getTabs().get(1).getContent();
+                var groups = ((VBox) projects.getContent()).getChildren().stream()
+                        .filter(VBox.class::isInstance).map(VBox.class::cast)
+                        .filter(group -> ((Hyperlink) group.getChildren().getFirst()).getText().equals("SLF4J")).toList();
+                assertEquals(1, groups.size());
+                var modules = credits.projects(false).get("SLF4J");
+                assertEquals(List.of("slf4j-api", "slf4j-simple"), modules.stream().map(ProjectCredits.Entry::module).toList());
+                assertEquals(List.of("slf4j-api " + modules.getFirst().version() + " MIT",
+                                "slf4j-simple " + modules.getLast().version() + " MIT"),
+                        groups.getFirst().getChildren().stream().filter(Label.class::isInstance)
+                                .map(Label.class::cast).map(Label::getText).toList());
+                dialog.close();
+            } finally {
+                browser.stop();
+                stage.hide();
+            }
+        });
+    }
+
+    /**
      * Verifies that the archive windows opens from history in the empty window then uses another window until the last archive closes.
      *
      * @throws Exception if fixture setup, the exercised operation or cleanup fails
@@ -60,11 +125,8 @@ class ArchiveWindowsTest {
         var priority = new ScanPriority();
         priority.beginRead();
         fx(() -> {
-            browsers[0] = new ArchiveBrowser();
+            browsers[0] = new ArchiveBrowser(settings);
             try {
-                var field = ArchiveBrowser.class.getDeclaredField("settings");
-                field.setAccessible(true);
-                field.set(browsers[0], settings);
                 var scan = ArchiveBrowser.class.getDeclaredField("scanPriority");
                 scan.setAccessible(true);
                 scan.set(browsers[0], priority);

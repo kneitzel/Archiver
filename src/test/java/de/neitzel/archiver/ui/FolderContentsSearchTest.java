@@ -7,12 +7,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ChoiceBox;
 import javafx.scene.control.TextField;
 import javafx.scene.input.KeyCode;
@@ -41,6 +43,55 @@ class FolderContentsSearchTest {
      */
     @BeforeAll static void toolkit() throws Exception {
         FolderContentsSelectionTest.toolkit();
+    }
+
+    /**
+     * Checks local and archive-wide display paths while keeping the underlying file identities.
+     *
+     * @throws Exception if archive setup or the asynchronous search fails
+     */
+    @Test void pathsFollowTheSearchScope() throws Exception {
+        Files.createDirectories(root.resolve("a/b/c"));
+        Files.createDirectories(root.resolve("a/b2"));
+        Files.writeString(root.resolve("a/b/direct.md"), "Treffer");
+        Files.writeString(root.resolve("a/b/c/someFile.md"), "Treffer");
+        Files.writeString(root.resolve("a/b2/outside.md"), "Treffer");
+        try (var archive = new LocalArchive(root, false)) {
+            var snapshot = archive.refresh();
+            var folder = snapshot.folders().stream().filter(f -> f.path().equals("a/b")).findFirst().orElseThrow();
+            var reference = new AtomicReference<FolderContents>();
+            var found = new CountDownLatch(1);
+            fx(() -> {
+                var tab = new FolderContents(entry -> {}, (owner, selected) -> {}, () -> {}, () -> {});
+                reference.set(tab);
+                new javafx.scene.Scene(tab, 1000, 650);
+                tab.update(archive, snapshot, Set.of());
+                tab.open(folder);
+                tab.showFind();
+                search(tab).setText("Treffer");
+                tab.rows().addListener((javafx.beans.InvalidationListener) rows -> {
+                    if (tab.rows().size() == 2) found.countDown();
+                });
+                tab.searchNow();
+            });
+            var tab = reference.get();
+            try {
+                assertTrue(found.await(5, TimeUnit.SECONDS));
+                fx(() -> {
+                    var local = List.of("c/someFile.md", "direct.md");
+                    assertEquals(local, tab.rows().stream().map(FolderContents.Row::path).toList());
+                    assertEquals("a/b/c/someFile.md", tab.rows().getFirst().archivePath());
+                    var entire = (CheckBox) tab.lookup("#entire");
+                    entire.fire();
+                    assertEquals(List.of("a/b/c/someFile.md", "a/b/direct.md", "a/b2/outside.md"),
+                            tab.rows().stream().map(FolderContents.Row::path).toList());
+                    entire.fire();
+                    assertEquals(local, tab.rows().stream().map(FolderContents.Row::path).toList());
+                });
+            } finally {
+                fx(tab::close);
+            }
+        }
     }
 
     /**

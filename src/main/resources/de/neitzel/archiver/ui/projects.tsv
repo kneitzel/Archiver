@@ -1,0 +1,36 @@
+# Maven group	Artifacts	Project	License	Project URL
+org.apiguardian	apiguardian-api	API Guardian	Apache-2.0	https://github.com/apiguardian-team/apiguardian
+commons-logging	commons-logging	Apache Commons Logging	Apache-2.0	https://commons.apache.org/proper/commons-logging/
+org.apache.pdfbox	pdfbox pdfbox-io fontbox	Apache PDFBox	Apache-2.0	https://pdfbox.apache.org/
+org.commonmark	commonmark	commonmark-java	BSD-2-Clause	https://github.com/commonmark/commonmark-java
+com.github.hypfvieh	dbus-java-core dbus-java-transport-native-unixsocket	D-Bus Java	MIT	https://github.com/hypfvieh/dbus-java
+org.eclipse.angus	angus-activation	Eclipse Angus Activation	EDL-1.0	https://github.com/eclipse-ee4j/angus-activation
+org.eclipse.angus	jakarta.mail	Eclipse Angus Mail / Jakarta Mail	EPL-2.0 · GPL-2.0 mit Classpath Exception · EDL-1.0	https://github.com/eclipse-ee4j/angus-mail
+com.google.errorprone	error_prone_annotations	Error Prone	Apache-2.0	https://github.com/google/error-prone
+com.google.code.findbugs	jsr305	FindBugs JSR-305	Apache-2.0	https://findbugs.sourceforge.net/
+com.google.code.gson	gson	Gson	Apache-2.0	https://github.com/google/gson
+at.favre.lib	hkdf	HKDF	Apache-2.0	https://github.com/patrickfav/hkdf
+jakarta.activation	jakarta.activation-api	Jakarta Activation	EDL-1.0	https://github.com/jakartaee/jaf-api
+jakarta.inject	jakarta.inject-api	Jakarta Dependency Injection	Apache-2.0	https://github.com/jakartaee/inject
+com.github.javakeyring	java-keyring	Java Keyring	BSD-3-Clause	https://github.com/javakeyring/java-keyring
+net.java.dev.jna	jna jna-platform	Java Native Access	Apache-2.0 oder LGPL-2.1-or-later	https://github.com/java-native-access/jna
+org.javassist	javassist	Javassist	Apache-2.0 oder LGPL-2.1 oder MPL-1.1	https://www.javassist.org/
+org.jetbrains	annotations	JetBrains Java Annotations	Apache-2.0	https://github.com/JetBrains/java-annotations
+pt.davidafsilva.apple	jkeychain	jKeychain	BSD-2-Clause	https://github.com/davidafsilva/jkeychain
+org.jsoup	jsoup	jsoup	MIT	https://jsoup.org/
+org.jspecify	jspecify	JSpecify	Apache-2.0	https://jspecify.dev/
+org.junit.jupiter	junit-jupiter junit-jupiter-api junit-jupiter-engine junit-jupiter-params	JUnit	EPL-2.0	https://junit.org/
+org.junit.platform	junit-platform-commons junit-platform-engine	JUnit	EPL-2.0	https://junit.org/
+de.neitzel.fxdesigner	designer-preview-api	NeitzelFXDesigner	MIT	https://github.com/kneitzel/NeitzelFXDesigner
+de.neitzel.lib	core data-grid fx fx-injection injection fx-test	NeitzelLib	MIT	https://github.com/kneitzel/NeitzelLib
+org.openjfx	javafx-base javafx-controls javafx-fxml javafx-graphics javafx-media javafx-web jdk-jsobject	OpenJFX	GPL-2.0 mit Classpath Exception	https://openjfx.io/
+org.opentest4j	opentest4j	OpenTest4J	Apache-2.0	https://github.com/ota4j-team/opentest4j
+com.helger.commons	ph-annotations ph-base ph-cache ph-collection ph-io ph-mime ph-statistics ph-text ph-typeconvert	ph-commons	Apache-2.0	https://github.com/phax/ph-commons
+com.helger	ph-css	ph-css	Apache-2.0	https://github.com/phax/ph-css
+org.projectlombok	lombok	Project Lombok	MIT	https://projectlombok.org/
+org.reflections	reflections	Reflections	Apache-2.0 oder WTFPL	https://github.com/ronmamo/reflections
+de.swiesend	secret-service	Secret Service	MIT	https://github.com/swiesend/secret-service
+org.slf4j	slf4j-api slf4j-simple	SLF4J	MIT	https://www.slf4j.org/
+org.xerial	sqlite-jdbc	SQLite JDBC	Apache-2.0 · BSD-2-Clause (Zentus) · SQLite (Public Domain)	https://github.com/xerial/sqlite-jdbc
+com.twelvemonkeys.common	common-image common-io common-lang	TwelveMonkeys ImageIO	BSD-3-Clause · VP8 von Brooss	https://github.com/haraldk/TwelveMonkeys
+com.twelvemonkeys.imageio	imageio-core imageio-metadata imageio-webp	TwelveMonkeys ImageIO	BSD-3-Clause · VP8 von Brooss	https://github.com/haraldk/TwelveMonkeys

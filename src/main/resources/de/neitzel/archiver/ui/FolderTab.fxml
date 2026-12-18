@@ -21,7 +21,6 @@
     <padding><Insets top="12" right="12" bottom="12" left="12"/></padding>
     <fx:define>
         <BindingList>
-            <DirectBinding control="grid" property="items" path="rows" direction="view"/>
             <DirectBinding control="search" property="text" path="searchText" direction="both"/>
             <DirectBinding control="tags" property="text" path="tags" direction="both"/>
             <DirectBinding control="entire" property="selected" path="entireArchive" direction="both"/>

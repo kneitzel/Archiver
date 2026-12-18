@@ -187,27 +187,40 @@ final class UserSettings {
     }
 
     /**
-     * Reads the user-level hidden-file expression from settings.
+     * User-level preferences shared by open archive windows.
      *
-     * @return the user-level hidden-file expression from settings
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @param hiddenFiles regular expression for hidden file names
+     * @param numericFileNames whether filename counters sort by value
      */
-    String hiddenFiles() throws IOException {
-        var value = read().get("hiddenFiles");
-        return value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()
-                ? DEFAULT_HIDDEN_FILES : value.getAsString();
+    record FilePreferences(String hiddenFiles, boolean numericFileNames) {}
+
+    /**
+     * Reads both file preferences from the same settings snapshot.
+     *
+     * @return saved preferences, defaulting to the original text order
+     * @throws IOException if the configuration cannot be read
+     */
+    FilePreferences filePreferences() throws IOException {
+        var settings = read();
+        var hidden = settings.get("hiddenFiles");
+        var numeric = settings.get("numericFileNames");
+        return new FilePreferences(hidden != null && hidden.isJsonPrimitive() && hidden.getAsJsonPrimitive().isString()
+                ? hidden.getAsString() : DEFAULT_HIDDEN_FILES,
+                numeric != null && numeric.isJsonPrimitive() && numeric.getAsBoolean());
     }
 
     /**
-     * Persists the user-level expression controlling file visibility.
+     * Persists visibility and sort preferences in a single settings update.
      *
-     * @param expression configured filter or matching expression
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @param preferences validated file preferences
+     * @throws IOException if the configuration cannot be updated
+     * @throws java.util.regex.PatternSyntaxException if the expression is invalid
      */
-    void rememberHiddenFiles(String expression) throws IOException {
-        java.util.regex.Pattern.compile(expression);
+    void rememberFilePreferences(FilePreferences preferences) throws IOException {
+        java.util.regex.Pattern.compile(preferences.hiddenFiles());
         update(settings -> {
-            settings.addProperty("hiddenFiles", expression);
+            settings.addProperty("hiddenFiles", preferences.hiddenFiles());
+            settings.addProperty("numericFileNames", preferences.numericFileNames());
             return true;
         });
     }

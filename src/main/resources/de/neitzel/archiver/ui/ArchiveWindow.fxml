@@ -20,6 +20,7 @@
             <CommandBinding control="importFile" path="importFile"/>
             <CommandBinding control="singleFile" path="singleFile"/>
             <CommandBinding control="preferences" path="preferences"/>
+            <CommandBinding control="about" path="about"/>
             <CommandBinding control="find" path="find"/>
             <CommandBinding control="rules" path="rules"/>
             <CommandBinding control="naming" path="naming"/>
@@ -73,6 +74,11 @@
             <Menu text="Mail">
                 <items>
                     <MenuItem fx:id="manageMail" text="Mailkonten verwalten …"/>
+                </items>
+            </Menu>
+            <Menu text="Hilfe">
+                <items>
+                    <MenuItem fx:id="about" text="Über Archiver …"/>
                 </items>
             </Menu>
         </menus></MenuBar>

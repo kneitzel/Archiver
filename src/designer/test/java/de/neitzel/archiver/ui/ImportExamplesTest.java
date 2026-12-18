@@ -2,10 +2,9 @@ package de.neitzel.archiver.ui;
 
 import de.neitzel.fx.test.FxFixture;
 import de.neitzel.fx.test.FxTest;
-import de.neitzel.fx.view.ViewLoader;
-import de.neitzel.fx.view.ViewModelContext;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import javafx.scene.control.Button;
 import javafx.scene.control.TextField;
 import org.junit.jupiter.api.Test;
@@ -23,22 +22,28 @@ class ImportExamplesTest {
      */
     @Test
     void acceptedNameReachesTheManagedDraftAndClosingRemovesOnlyItsExampleFiles(FxFixture fx) throws Exception {
-        var directory = fx.call(() -> {
-            try (var session = new ImportExamples().open("import-collision");
-                 var models = new ViewModelContext()) {
-                var view = ViewLoader.loadWithDependencies(ImportForm.class.getResource("ImportForm.fxml"),
-                        session.model(), session.context(), models);
-                session.ready().toCompletableFuture().join();
-                var draft = (ImportForm.DraftViewModel) view.getViewModel();
+        var session = fx.call(() -> new ImportExamples().open("import-collision"));
+        var directory = session.model().source().getParent();
+        try {
+            var view = fx.loadWithDependencies(ImportForm.class.getResource("ImportForm.fxml"),
+                    session.model(), session.context());
+            var draft = fx.call(() -> (ImportForm.DraftViewModel) view.getViewModel());
+            fx.call(session::ready).toCompletableFuture().get(10, TimeUnit.SECONDS);
+            fx.await("Namenskonflikt erkannt", () -> view.getRoot().lookup("#useFreeName").isVisible());
+            fx.run(() -> {
                 assertNull(draft.beginImport());
                 ((TextField) view.getRoot().lookup("#tags")).setText("Beleg, Eingang");
                 ((Button) view.getRoot().lookup("#useFreeName")).fire();
+            });
+            fx.await("Übernommener Dateiname geprüft", () -> !draft.submitDisabledProperty().get());
+            fx.run(() -> {
                 assertEquals(new ImportForm.PendingImport("Belege", "Rechnung (2).md", List.of("Beleg", "Eingang")),
                         draft.beginImport());
                 assertTrue(view.getRoot().isDisabled());
-                return session.model().source().getParent();
-            }
-        });
+            });
+        } finally {
+            fx.run(session::close);
+        }
         assertFalse(Files.exists(directory));
     }
 }
