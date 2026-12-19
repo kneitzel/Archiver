@@ -2,6 +2,8 @@
 
 Archiver ist eine eigenständige JavaFX-Anwendung für verzeichnisbasierte Archive. Sie öffnet Ordnerarchive, verwaltet Archiveinträge und Tags und bietet einen gemeinsamen Ablagedialog für Dateien und SingleFile-Exporte.
 
+**[Handbuch und Spezifikation](docs/README.md)** · [Erste Schritte](docs/README.md#ein-erster-durchlauf-ohne-produktive-daten) · [Sicherung und Umzug](docs/README.md#was-gehört-wohin) · [Serverlöschungen](docs/guide/retention.md)
+
 Unter **Hilfe → Über Archiver …** findest du die Version und den Projektlink. Der erste Reiter zeigt die MIT-Lizenz von Archiver. In **Verwendete Projekte** und **Entwicklung und Tests** stehen unter jedem Projektlink die einzelnen Module mit Version und Lizenz.
 
 ## Archiv öffnen
@@ -39,8 +41,6 @@ Der Knopf **Löschen …** links entfernt nur die ausgewählten Papierkorbeintr�
 Unter **Bearbeiten → Suchen …** ergänzt **Gelöschte Dateien einbeziehen** die Ergebnisse um Dateien im Papierkorb. Die Option ist standardmäßig aus. Papierkorbtreffer zeigen ihren ursprünglichen Pfad und den Status **Gelöscht**; sie können geöffnet, aber nicht nochmals gelöscht oder verschoben werden. Auch **Neu einlesen** und **Volltextindex neu aufbauen** erhalten ihre Suchbarkeit.
 
 **Papierkorb leeren …** entfernt nach einer gesonderten Bestätigung Dateien, Metadaten und Suchdaten endgültig. Fehlgeschlagene Löschungen bleiben mit einer Fehlermeldung gelistet und werden beim erneuten Leeren oder beim nächsten beschreibbaren Öffnen wieder versucht. Ein in der Archivdatenbank gespeichertes Operationsjournal ermöglicht, unterbrochene Papierkorbverschiebungen und Wiederherstellungen beim nächsten Öffnen abzuschließen. Ein Archiv mit noch offenen Operationen muss dafür zunächst beschreibbar geöffnet werden. Die Pfade bleiben relativ zur Archivwurzel, sodass der Papierkorb mit dem Archiv umziehen kann.
-
-Die lokalen KI-Ablagevorschläge sind als zukünftiges Feature dokumentiert. Die Umsetzung ist zurückgestellt.
 
 ## Mailkonto anlegen und abgleichen
 
@@ -172,6 +172,8 @@ Das Beispiel **HTML · Viewer-Zuordnung mit lokalen Medien** zeigt die Bildabruf
 - **Archiv → Datei importieren …** und **SingleFile-Datei übernehmen …** öffnen denselben Ablagedialog. Dort wählst du den Zielordner, prüfst den endgültigen Pfad und kannst Tags oder den Dateinamen ändern. **Ablegen** kopiert die Datei. Bei Namenskollisionen bietet Archiver einen freien Namen wie `Rechnung (2).pdf` an.
 - **Bestand → Verschieben oder umbenennen …** behält Identität und Metadaten. **Kopie ablegen …** legt eine eigene Datei an. Tags aus der Quelle werden bei Kopie und Neuimport nicht übernommen.
 - **Neu einlesen** erkennt eine externe Verschiebung automatisch, wenn der alte Pfad fehlt und genau eine neue bytegleiche Datei zuordenbar ist. Mehrdeutige Verschiebungen und geänderte Inhalte stehen unter **Bestand → Frühere Archiveinträge zuordnen …**. Tags und Leseposition lassen sich einzeln zuordnen. Bei geändertem Inhalt prüft die Leseansicht beim Öffnen, ob dieselbe Stelle eindeutig zu finden ist.
+
+Die Vorschläge beim Import folgen den Namensregeln. Lokale KI-Ablagevorschläge sind zurückgestellt.
 
 ### Namensregeln bearbeiten
 
