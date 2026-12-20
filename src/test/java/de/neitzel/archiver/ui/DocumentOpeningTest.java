@@ -332,4 +332,99 @@ class DocumentOpeningTest {
         var document = web.getEngine().getDocument();
         return document != null && document.getDocumentElement().getTextContent().contains(expected);
     }
+
+    /**
+     * Checks two actual HTML docking tabs against an uncached loopback image server.
+     * @throws Exception on archive, display or HTTP fixture failure
+     */
+    @Test void externalMediaGrantEndsWithItsTab() throws Exception {
+        var requests = new CopyOnWriteArrayList<String>();
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        var image = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2, 2, 1), "png", image);
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                requests.add(exchange.getRequestURI().getPath());
+                exchange.getResponseHeaders().set("Content-Type", "image/png");
+                exchange.getResponseHeaders().set("Cache-Control", "no-store, no-cache, max-age=0");
+                exchange.sendResponseHeaders(200, image.size());
+                image.writeTo(exchange.getResponseBody());
+            }
+        });
+        server.start();
+        try (var archive = new LocalArchive(temporary, false)) {
+            for (String name : List.of("A", "B")) {
+                Files.writeString(temporary.resolve(name + ".html"), "<html><body>" + name
+                        + "<img src='http://127.0.0.1:" + server.getAddress().getPort() + "/" + name + ".png'></body></html>");
+            }
+            var entries = archive.refresh().entries();
+            var host = new AtomicReference<de.neitzel.fx.docking.DockingManager>();
+            var stage = new AtomicReference<Stage>();
+            var tabs = new ArrayList<de.neitzel.fx.docking.Dockable>();
+            fx(() -> {
+                var pane = new de.neitzel.fx.docking.DockPane();
+                pane.getInitialLayout().setCenter(new de.neitzel.fx.docking.DockGroupDefinition("documents"));
+                var window = new Stage();
+                stage.set(window);
+                window.setScene(new javafx.scene.Scene(pane, 780, 500));
+                window.show();
+                host.set(de.neitzel.fx.docking.DockingManager.attach(window, pane, new de.neitzel.fx.docking.DockingOptions()));
+            });
+            try {
+                for (String name : List.of("A", "B", "A")) {
+                    var entry = entries.stream().filter(e -> e.name().equals(name + ".html")).findFirst().orElseThrow();
+                    var prepared = DocumentViews.prepare(archive, entry, null);
+                    fx(() -> {
+                        var details = new DocumentDetails(archive, entry, new javafx.beans.property.SimpleBooleanProperty(),
+                                (editor, tag, add) -> {});
+                        var view = prepared.view(details);
+                        var tab = new de.neitzel.fx.docking.Dockable(new de.neitzel.fx.docking.DockableId("tab" + tabs.size()),
+                                view.content());
+                        tab.setOnClosed(view.close());
+                        tabs.add(tab);
+                        host.get().open(tab, de.neitzel.fx.docking.DockTarget.area("documents"));
+                    });
+                    var tab = tabs.getLast();
+                    await(() -> readyMedia(tab, false), "blocked tab " + name);
+                    if (tabs.size() == 1) continue;
+                    int prior = tabs.size() - 2;
+                    assertEquals(Collections.nCopies(prior, "/A.png"), requests);
+                    var a = prior == 0 ? tabs.getFirst() : tab;
+                    fx(() -> {
+                        host.get().activate(a.getId());
+                        var button = (HtmlMediaButton) a.getContent().lookup("#external-media-load");
+                        assertEquals("Externe Medien laden", button.getAccessibleText());
+                        button.fire();
+                    });
+                    await(() -> readyMedia(a, true) && requests.size() > prior, "uncached A request");
+                    var b = tabs.get(1);
+                    fx(() -> host.get().activate(b.getId()));
+                    await(() -> readyMedia(b, false), "B remains blocked");
+                    assertEquals(Collections.nCopies(prior + 1, "/A.png"), requests);
+                    fx(() -> host.get().requestTabClose(a.getId()));
+                    await(() -> host.get().findDockable(a.getId()).isEmpty(), "A closed");
+                }
+            } finally {
+                fx(() -> {
+                    if (tabs.size() > 1) host.get().requestTabClose(tabs.get(1).getId());
+                    stage.get().close();
+                });
+            }
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /**
+     * Waits for the actual WebKit load as well as the media policy.
+     * @param tab document under observation
+     * @param allowed expected tab-local policy
+     * @return whether the full rendering cycle has finished
+     */
+    private static boolean readyMedia(de.neitzel.fx.docking.Dockable tab, boolean allowed) {
+        var button = (HtmlMediaButton) tab.getContent().lookup("#external-media-load");
+        var web = (javafx.scene.web.WebView) tab.getContent().lookup("WebView");
+        return button != null && !button.isDisabled() && button.getViewer().isExternalImagesAllowed() == allowed
+                && web != null && web.getEngine().getLoadWorker().getState() == javafx.concurrent.Worker.State.SUCCEEDED;
+    }
 }

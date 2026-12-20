@@ -1,0 +1,116 @@
+# Reading order and approved local destinations. Paths are relative to the project root.
+
+[user]
+title = "Benutzerhandbuch"
+lang = "de"
+sections = [
+    "start.task",
+    "rules.task",
+    "import.task",
+    "identity.task",
+    "trash.task",
+    "search.task",
+    "reading.task",
+    "preview.task",
+    "mail.task",
+    "retention.task",
+    "preview-tools.task",
+]
+references = [
+    "README.md#namensregeln-bearbeiten",
+    "docs/guide/mail.md",
+    "docs/guide/retention.md",
+]
+
+[operator]
+title = "Betrieb und Fehlerbehebung"
+lang = "de"
+sections = [
+    "start.troubleshooting",
+    "rules.troubleshooting",
+    "import.troubleshooting",
+    "identity.troubleshooting",
+    "trash.troubleshooting",
+    "search.troubleshooting",
+    "reading.troubleshooting",
+    "preview.troubleshooting",
+    "mail.troubleshooting",
+    "retention.troubleshooting",
+    "preview-tools.troubleshooting",
+]
+references = [
+    "README.md#neitzel-designer-einrichten",
+    "docs/guide/mail.md",
+]
+
+[developer]
+title = "Entwicklerhandbuch"
+lang = "de"
+sections = [
+    "start.implementation",
+    "rules.implementation",
+    "import.implementation",
+    "identity.implementation",
+    "trash.implementation",
+    "search.implementation",
+    "reading.implementation",
+    "preview.implementation",
+    "mail.implementation",
+    "retention.implementation",
+    "preview-tools.implementation",
+]
+references = [
+    "README.md#ordnerregeln",
+    "neitzel-fx-designer.json",
+    "src/designer/java/de/neitzel/archiver/ui/ImportExamples.java#L145",
+    "src/designer/resources/META-INF/neitzel-fx-designer/examples.properties",
+    "src/main/java/de/neitzel/archiver/archive/ImapImport.java#L597",
+    "src/main/java/de/neitzel/archiver/archive/JmapImport.java#L354",
+    "src/main/java/de/neitzel/archiver/archive/MailAccounts.java#L216",
+    "src/main/java/de/neitzel/archiver/archive/MailAccounts.java#L231",
+    "src/main/java/de/neitzel/archiver/archive/MessageReader.java#L252",
+    "src/main/java/de/neitzel/archiver/core/ArchiveCatalog.java#L304",
+    "src/main/java/de/neitzel/archiver/core/ArchiveFiles.java#L62",
+    "src/main/java/de/neitzel/archiver/core/DocumentIndex.java#L140",
+    "src/main/java/de/neitzel/archiver/core/FolderRules.java#L148",
+    "src/main/java/de/neitzel/archiver/core/LocalArchive.java#L1316",
+    "src/main/java/de/neitzel/archiver/core/LocalArchive.java#L467",
+    "src/main/java/de/neitzel/archiver/core/LocalArchive.java#L755",
+    "src/main/java/de/neitzel/archiver/core/NamingRules.java#L99",
+    "src/main/java/de/neitzel/archiver/core/Placement.java#L36",
+    "src/main/java/de/neitzel/archiver/core/ReadingProgress.java#L111",
+    "src/main/java/de/neitzel/archiver/core/TrashStore.java#L185",
+    "src/main/java/de/neitzel/archiver/core/TrashStore.java#L376",
+    "src/main/java/de/neitzel/archiver/core/ViewScale.java#L104",
+    "src/main/java/de/neitzel/archiver/document/DocumentContent.java#L108",
+    "src/main/java/de/neitzel/archiver/document/DocumentContent.java#L238",
+    "src/main/java/de/neitzel/archiver/document/PlainText.java#L51",
+    "src/main/java/de/neitzel/archiver/ui/AboutDialog.java",
+    "src/main/java/de/neitzel/archiver/ui/ArchiveBrowser.java",
+    "src/main/java/de/neitzel/archiver/ui/DocumentViews.java",
+    "src/main/java/de/neitzel/archiver/ui/DocumentViews.java#L451",
+    "src/main/java/de/neitzel/archiver/ui/FileNameOrder.java#L19",
+    "src/main/java/de/neitzel/archiver/ui/FolderViewSettings.java",
+    "src/main/java/de/neitzel/archiver/ui/HiddenFiles.java",
+    "src/main/java/de/neitzel/archiver/ui/ImportDialog.java#L194",
+    "src/main/java/de/neitzel/archiver/ui/ProjectCredits.java",
+    "src/main/java/de/neitzel/archiver/ui/ReadingTracker.java#L40",
+    "src/main/java/de/neitzel/archiver/ui/SlideshowPane.java#L78",
+]
+
+[specification]
+title = "Fachliche Spezifikation"
+lang = "de"
+chapters = [
+    "docs/guide/start.md",
+    "docs/guide/rules.md",
+    "docs/guide/import.md",
+    "docs/guide/identity.md",
+    "docs/guide/trash.md",
+    "docs/guide/search.md",
+    "docs/guide/reading.md",
+    "docs/guide/preview.md",
+    "docs/guide/mail.md",
+    "docs/guide/retention.md",
+    "docs/guide/preview-tools.md",
+]
