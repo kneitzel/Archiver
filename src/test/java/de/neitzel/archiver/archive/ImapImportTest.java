@@ -865,4 +865,60 @@ class ImapImportTest {
             threads.awaitTermination(5, TimeUnit.SECONDS);
         }
     }
+
+    /**
+     * Exercises the same released account with and without moving its local mail archive.
+     * @throws Exception if setup, import or relocation fails
+     */
+    @Test
+    void deletionGrantIsBoundToTheVerifiedLocation() throws Exception {
+        for (boolean moved : List.of(false, true)) {
+            byte[] original = mail("Gesicherte Mail", "Test", 0);
+            var directory = Files.createDirectory(temporary.resolve(moved ? "Relocation" : "Control"));
+            try (var archive = new LocalArchive(directory, false);
+                 var server = new ImapFixture(original)) {
+                server.uidPlus = true;
+                archive.refresh();
+                var coordinator = new MailAccounts(archive, (index, source, password, progress, mode, permission) ->
+                        MailAccounts.TransportResult.imap(new ImapImport().run(index, source.profile().imap(),
+                                password, cleartextFixtureSession(), ignored -> {}, mode, permission)));
+                var account = coordinator.create("Konto", "Konto");
+                var config = settings(server);
+                coordinator.configure(account, ArchiveDatabase.Profile.imap(new ImapImport.Settings(
+                        config.host(), config.port(), config.security(), config.user(), config.folders(), 30)));
+                assertThrows(IOException.class, () -> coordinator.delete(account, "fixture", ignored -> {}));
+                coordinator.enable(account);
+                assertEquals(0, coordinator.fetch(account, "fixture", ignored -> {}).deleted());
+                assertEquals(1, coordinator.verify(account, "fixture", ignored -> {}).confirmed());
+                coordinator.release(account);
+                assertEquals(MailAccounts.Phase.RELEASED, coordinator.phase(account));
+                if (!moved) {
+                    assertEquals(1, coordinator.delete(account, "fixture", ignored -> {}).deleted());
+                    assertEquals(Set.of(91L), server.removed);
+                    continue;
+                }
+                var source = coordinator.active(account);
+                var target = Files.move(account.root(), directory.resolve("Moved"));
+                var catalog = ArchiveDatabase.forArchive(archive.getRoot().resolve(LocalArchive.DATABASE_NAME));
+                var relocated = catalog.locate(account.id(), account.name(), target);
+                assertEquals(account.id(), relocated.id());
+                assertEquals(source, coordinator.active(relocated));
+                var refusal = assertThrows(IOException.class,
+                        () -> coordinator.delete(relocated, "fixture", ignored -> {}));
+                assertTrue(refusal.getMessage().contains("gesperrt"));
+                assertEquals(MailAccounts.Phase.DISABLED, coordinator.phase(relocated));
+                assertTrue(server.removed.isEmpty());
+                assertTrue(server.commands.stream().noneMatch(command ->
+                        command.matches("(UID )?(STORE|EXPUNGE)( .*|$)")));
+                assertEquals(1, server.inbox.size());
+                try (var files = Files.walk(target)) {
+                    var messages = files.filter(p -> p.toString().endsWith(".eml")).toList();
+                    assertFalse(messages.isEmpty());
+                    for (var message : messages) {
+                        assertArrayEquals(original, Files.readAllBytes(message));
+                    }
+                }
+            }
+        }
+    }
 }
