@@ -2,7 +2,7 @@
 
 Archiver ist eine eigenständige JavaFX-Anwendung für verzeichnisbasierte Archive. Sie öffnet Ordnerarchive, verwaltet Archiveinträge und Tags und bietet einen gemeinsamen Ablagedialog für Dateien und SingleFile-Exporte.
 
-**[Handbuch und Spezifikation](docs/README.md)** · [Erste Schritte](docs/README.md#ein-erster-durchlauf-ohne-produktive-daten) · [Sicherung und Umzug](docs/README.md#was-gehört-wohin) · [Serverlöschungen](docs/guide/retention.md)
+**[Handbuch und Spezifikation](docs/README.md)** · [Erste Schritte](docs/README.md#ein-erster-durchlauf-ohne-produktive-daten) · [Sicherung und Umzug](docs/README.md#was-gehört-wohin) · [Serverlöschungen](docs/USER_GUIDE.md#aufbewahrung-und-serverlöschung)
 
 Unter **Hilfe → Über Archiver …** findest du die Version und den Projektlink. Der erste Reiter zeigt die MIT-Lizenz von Archiver. In **Verwendete Projekte** und **Entwicklung und Tests** stehen unter jedem Projektlink die einzelnen Module mit Version und Lizenz.
 

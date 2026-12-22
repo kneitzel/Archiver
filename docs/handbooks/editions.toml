@@ -1,64 +1,26 @@
-# Reading order and approved local destinations. Paths are relative to the project root.
-
 [user]
 title = "Benutzerhandbuch"
 lang = "de"
-sections = [
-    "start.task",
-    "rules.task",
-    "import.task",
-    "identity.task",
-    "trash.task",
-    "search.task",
-    "reading.task",
-    "preview.task",
-    "mail.task",
-    "retention.task",
-    "preview-tools.task",
-]
+contents = "docs/USER_GUIDE.md"
 references = [
     "README.md#namensregeln-bearbeiten",
-    "docs/guide/mail.md",
-    "docs/guide/retention.md",
 ]
 
 [operator]
 title = "Betrieb und Fehlerbehebung"
 lang = "de"
-sections = [
-    "start.troubleshooting",
-    "rules.troubleshooting",
-    "import.troubleshooting",
-    "identity.troubleshooting",
-    "trash.troubleshooting",
-    "search.troubleshooting",
-    "reading.troubleshooting",
-    "preview.troubleshooting",
-    "mail.troubleshooting",
-    "retention.troubleshooting",
-    "preview-tools.troubleshooting",
+contents = "docs/OPERATIONS.md"
+link_only = [
+    "mail.task",
 ]
 references = [
     "README.md#neitzel-designer-einrichten",
-    "docs/guide/mail.md",
 ]
 
 [developer]
 title = "Entwicklerhandbuch"
 lang = "de"
-sections = [
-    "start.implementation",
-    "rules.implementation",
-    "import.implementation",
-    "identity.implementation",
-    "trash.implementation",
-    "search.implementation",
-    "reading.implementation",
-    "preview.implementation",
-    "mail.implementation",
-    "retention.implementation",
-    "preview-tools.implementation",
-]
+contents = "docs/DEVELOPMENT.md"
 references = [
     "README.md#ordnerregeln",
     "neitzel-fx-designer.json",
@@ -101,16 +63,4 @@ references = [
 [specification]
 title = "Fachliche Spezifikation"
 lang = "de"
-chapters = [
-    "docs/guide/start.md",
-    "docs/guide/rules.md",
-    "docs/guide/import.md",
-    "docs/guide/identity.md",
-    "docs/guide/trash.md",
-    "docs/guide/search.md",
-    "docs/guide/reading.md",
-    "docs/guide/preview.md",
-    "docs/guide/mail.md",
-    "docs/guide/retention.md",
-    "docs/guide/preview-tools.md",
-]
+chapters = ["docs/SPECIFICATION.md"]

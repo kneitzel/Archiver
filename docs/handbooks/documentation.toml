@@ -1,4 +1,8 @@
 [documentation]
+continuous = true
+specification = "docs/SPECIFICATION.md"
+assessments = "docs/VERIFICATION.md"
+language = "de"
 handbooks = "docs/handbooks/editions.toml"
 index = "docs/README.md"
 
