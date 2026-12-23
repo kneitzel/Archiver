@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: java-${{ github.event_name == 'workflow_dispatch' && format('preview-{0}', github.run_id) || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   APP_NAME: Archiver
@@ -90,6 +90,7 @@ jobs:
 
       - name: Verify the application on Windows
         if: runner.os == 'Windows'
+        shell: pwsh
         run: .\mvnw.cmd -B -ntp clean verify
 
       - name: Check and archive the macOS image
@@ -154,6 +155,7 @@ jobs:
 
       - name: Check and archive the Windows image
         if: runner.os == 'Windows'
+        shell: pwsh
         env:
           PACKAGE_IMAGE: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
         run: |
@@ -212,3 +214,20 @@ jobs:
             "$APP_NAME-$GITHUB_REF_NAME-windows-x64.zip"
           )
           bash ../.github/scripts/release.sh publish-builds 3 "${assets[@]}"
+
+  quality-gate:
+    name: ${{ github.event_name == 'pull_request' && 'CI Quality Gate' || 'PR gate (not applicable)' }}
+    needs: [build]
+    if: always() && github.event_name == 'pull_request'
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Require successful verification
+        env:
+          RESULT_1: ${{ needs['build'].result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "build = $RESULT_1"
+          test "$RESULT_1" = success
